@@ -326,7 +326,7 @@ class PanelStartTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
-    """GET reports; POST starts only from the tailnet (or root on the socket)."""
+    """GET reports; POST starts the update (Konsol answers only another tailnet device, generation 3)."""
 
     def setUp(self):
         started = self.started = []
@@ -343,30 +343,22 @@ class RouteTests(unittest.TestCase):
             def gate(self):
                 return panel.ACTOR
 
-            def channel(self):
-                return self.headers.get("X-Test-Kanal", "tailscale")
-
         Handler.panel = FakePanel()
         _server, self.sock = test_resources.start_unix(self, Handler)
 
-    def request(self, method, path, kanal, body=None):
-        headers = {"X-Konsol": "1", "X-Test-Kanal": kanal}
+    def request(self, method, path, body=None):
+        headers = {"X-Konsol": "1"}
         if body is not None:
             headers["Content-Type"] = "application/json"
         status, _headers, raw = test_resources.unix_get(self.sock, path, headers, method, json.dumps(body) if body is not None else None)
         return status, json.loads(raw)
 
-    def test_get_marks_whether_this_channel_may_start(self):
-        self.assertEqual(self.request("GET", "/api/konsol/guncelleme", "tailscale"), (200, {"yeni": True, "force": False, "baslatilabilir": True}))
-        self.assertEqual(self.request("GET", "/api/konsol/guncelleme?yenile=1", "internet")[1]["baslatilabilir"], False)
-        self.assertEqual(self.request("GET", "/api/konsol/guncelleme?yenile=1", "internet")[1]["force"], True)
+    def test_get_reports_and_checks_again_on_request(self):
+        self.assertEqual(self.request("GET", "/api/konsol/guncelleme"), (200, {"yeni": True, "force": False}))
+        self.assertEqual(self.request("GET", "/api/konsol/guncelleme?yenile=1")[1]["force"], True)
 
-    def test_internet_cannot_start(self):
-        status, body = self.request("POST", "/api/konsol/guncelleme", "internet", {"surum": NEW, "commit": SHA})
-        self.assertEqual(status, 403)
-        self.assertIn("Tailscale", body["error"])
-        self.assertEqual(self.started, [])
-        self.assertEqual(self.request("POST", "/api/konsol/guncelleme", "tailscale", {"surum": NEW, "commit": SHA}), (202, {"surum": NEW}))
+    def test_post_starts_the_confirmed_version(self):
+        self.assertEqual(self.request("POST", "/api/konsol/guncelleme", {"surum": NEW, "commit": SHA}), (202, {"surum": NEW}))
         self.assertEqual(self.started, [{"surum": NEW, "commit": SHA}])
 
 

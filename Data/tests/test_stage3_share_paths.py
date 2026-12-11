@@ -1,15 +1,31 @@
 """Stage 3 actionable share conflicts retain fail-closed configuration reads."""
 from pathlib import Path
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
-import test_share_manager_networks as fixture
-
-s = fixture.s
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+import master_shares as s
 
 
 class Stage3SharePathTests(unittest.TestCase):
-    setUp = fixture.NetworkManagerTests.setUp
-    offline = fixture.NetworkManagerTests.offline
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="share-paths-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        for name in ("srv/alpha", "run"):
+            (root / name).mkdir(parents=True)
+        env = dict(SHARE_STATE_FILE=str(root / "registry"), RUNTIME_DIR=str(root / "run"),
+                   SERVER_ROOT=str(root / "srv"), FILES_PANEL_TRASH=".cop",
+                   SETTINGS_PENDING_FILE=str(root / "settings-pending"),
+                   SHARE_PORT="61010", TAILSCALE_IPV4="100.64.0.2")
+        state = root / "state.env"
+        state.write_text("".join(k + "=" + v + "\n" for k, v in env.items()))
+        self.m = s.Manager(state)
+        with patch.object(self.m, "restart"):
+            self.m.change("save", dict(path="alpha", username="reader", password="Test12345"))
+        self.item = self.m.read()["items"][0]
 
     def test_internal_conflict_names_the_reserved_path_and_leaves_registry_untouched(self):
         before = Path(self.m.path).read_bytes()

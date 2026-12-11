@@ -2,16 +2,13 @@
 """obhut (DD-268): the server's state and its recovery over SSH, as root.
 
 It speaks to Konsol's root backend over its own Unix socket (the same routes the interface uses,
-DD-259; the socket's caller is "yerel", DD-180) and to the existing root tools: master-onar for checks
-and repairs (it works while the backend is down), master-konsol for the Konsol account. When the
-backend does not answer, `durum` reads the units from systemd and says how to repair.
+DD-259; the socket's caller is "yerel", DD-180) and to master-onar for checks and repairs (it works
+while the backend is down). When the backend does not answer, `durum` reads the units from systemd and
+says how to repair.
 
     sudo obhut durum [--json]
     sudo obhut denetle | onar
     sudo obhut guncelle [--evet]
-    sudo obhut hesap durum | sifirla
-    sudo obhut uygulama liste [--json] | baslat|durdur|yeniden-baslat <ad>
-    sudo obhut erisim liste [--json] | kapat <satır>|--hepsi
     sudo obhut geri-al
 
 Python standard library only; operator text is Turkish.
@@ -70,8 +67,8 @@ class Konsol:
         self.host = "panel.%s" % env.get("LOCAL_DOMAIN", "")
         self.timeout = timeout
 
-    def call(self, method, route, data=None, timeout=None):
-        conn = Socket(self.path, timeout or self.timeout)
+    def call(self, method, route, data=None):
+        conn = Socket(self.path, self.timeout)
         headers = {"Host": self.host, "X-Konsol": "1", "Connection": "close"}
         body = None
         if data is not None:
@@ -97,12 +94,12 @@ class Konsol:
     def get(self, route):
         return self.call("GET", route)
 
-    def post(self, route, data, timeout=None):
-        return self.call("POST", route, data, timeout)
+    def post(self, route, data):
+        return self.call("POST", route, data)
 
 
 def run_tool(name, *args):
-    """A root tool beside this one (master-onar, master-konsol); its output goes straight to the terminal."""
+    """A root tool beside this one (master-onar); its output goes straight to the terminal."""
     path = os.path.join(SBIN, name)
     if not os.access(path, os.X_OK):
         raise ObhutError("%s bulunamadı; kurulumu yeniden çalıştırın." % path)
@@ -133,7 +130,6 @@ def cmd_durum(konsol, args):
     try:
         res = konsol.get("/api/konsol/kaynaklar")
         health = konsol.get("/api/konsol/saglik")
-        apps = konsol.get("/api/konsol/uygulamalar")
         pending = konsol.get("/api/konsol/bekleyen")
         update = konsol.get("/api/konsol/guncelleme")
     except ObhutError as err:
@@ -143,7 +139,7 @@ def cmd_durum(konsol, args):
         lines.append("Onarmak için: sudo obhut onar")
         show({"konsol": False, "hata": str(err), "servisler": states}, args.json, lines)
         return 1
-    data = {"kaynaklar": res, "saglik": health, "uygulamalar": apps, "bekleyen": pending, "guncelleme": update}
+    data = {"kaynaklar": res, "saglik": health, "bekleyen": pending, "guncelleme": update}
     net = res.get("net") or {}
     lines = ["Obhut %s (yapı %s) · %s" % (res.get("surum") or "?", res.get("version") or "?", res.get("host") or "?"),
              "Konsol: http://panel.%s (Tailscale)" % (res.get("domain") or "?"),
@@ -155,9 +151,6 @@ def cmd_durum(konsol, args):
     for check in health.get("checks") or []:
         if check.get("status") != "ok":
             lines.append("  ! %s: %s" % (check.get("name"), check.get("detail")))
-    lines.append("Uygulamalar:")
-    for item in apps.get("items") or []:
-        lines.append("  %-28s %s" % (item.get("ad"), item.get("durum")))
     if pending.get("bekleyen"):
         lines.append("Onay bekleyen bir ayar değişikliği var (geri almak için: sudo obhut geri-al).")
     show(data, args.json, lines)
@@ -170,10 +163,6 @@ def cmd_denetle(konsol, args):
 
 def cmd_onar(konsol, args):
     return run_tool("master-onar")
-
-
-def cmd_hesap(konsol, args):
-    return run_tool("master-konsol", args.eylem)
 
 
 def cmd_guncelle(konsol, args):
@@ -201,95 +190,6 @@ def cmd_guncelle(konsol, args):
     return 0
 
 
-def cmd_uygulama(konsol, args):
-    apps = konsol.get("/api/konsol/uygulamalar")
-    items = apps.get("items") or []
-    if args.eylem == "liste":
-        lines = ["%-30s %-12s %s" % (i.get("ad"), i.get("durum"),
-                                     ", ".join("%s %s" % (s.get("ad"), s.get("durum")) for s in i.get("servisler") or []))
-                 for i in items]
-        show(apps, args.json, lines or ["Kurulu uygulama yok."])
-        return 0
-    item = next((i for i in items if i.get("ad") == args.id), None)
-    if item is None:
-        raise ObhutError("Uygulama bulunamadı: %s (sudo obhut uygulama liste)" % args.id)
-    if args.eylem not in (item.get("eylemler") or []):
-        verb = {"baslat": "başlatılamaz", "durdur": "durdurulamaz", "yeniden-baslat": "yeniden başlatılamaz"}[args.eylem]
-        raise ObhutError("%s şu an %s (durum: %s)." % (item.get("ad"), verb, item.get("durum")))
-    konsol.post("/api/konsol/uygulamalar/%s/islem" % item["ad"], {"eylem": args.eylem, "revizyon": item.get("revizyon", "")})
-    print("%s: %s isteği gönderildi; durumu: sudo obhut uygulama liste" % (item.get("ad"), args.eylem))
-    return 0
-
-
-ACCESS_ROW_KINDS = ("konsol", "paylasim", "uygulama")
-
-
-def access_rows(view):
-    """Erişim's access rows: Konsol, WebDAV and every application port (rebuild phase 4)."""
-    return [r for r in view.get("hizmetler") or [] if r.get("tur") in ACCESS_ROW_KINDS]
-
-
-def cell_text(cell):
-    cell = cell or {}
-    if cell.get("durum") in ("acik", "kismen", "hata"):
-        text = ", ".join(cell.get("adresler") or []) or "açık"
-        return text + (" (hata)" if cell.get("durum") == "hata" else "")
-    return "kapalı"
-
-
-def closing(row):
-    """The settings request that closes a row's internet side (decision 1: it commits at once), or None when the row
-    is not open to the internet: Konsol's or WebDAV's internet name switched off (the name is remembered), an
-    application's internet name removed, a raw port open to the internet closed."""
-    web, access = row.get("web"), row.get("satir")
-    if row.get("tur") in ("konsol", "paylasim"):
-        if not web or not web.get("enabled"):
-            return None
-        return {"web": {"service": row["id"], "tail": bool(web.get("tail")), "enabled": False, "domain": web.get("domain") or ""}}
-    if not access or not row.get("uygulama") or not row.get("anahtar"):
-        return None
-    if access.get("tur") == "adres" and access.get("internet"):
-        new = dict(access, internet="")
-    elif access.get("tur") == "ham" and access.get("kapsam") == "internet":
-        new = dict(access, kapsam="kapali")
-    else:
-        return None
-    return {"erisim": {"uygulama": row["uygulama"], "anahtar": row["anahtar"], "satir": new}}
-
-
-def cmd_erisim(konsol, args):
-    view = konsol.get("/api/konsol/erisim")
-    rows = access_rows(view)
-    if args.eylem == "liste":
-        lines = ["%-44s Tailscale %s · internet %s" % (r.get("id"), cell_text(r.get("tailscale")), cell_text(r.get("internet")))
-                 for r in rows]
-        lines += ["! %s" % e for e in view.get("hatalar") or []]
-        show({"satirlar": rows, "hatalar": view.get("hatalar") or []}, args.json, lines or ["Erişim satırı yok."])
-        return 0
-    if args.hepsi:
-        targets = rows
-    else:
-        targets = [r for r in rows if r.get("id") == args.id]
-        if not targets:
-            raise ObhutError("Erişim satırı bulunamadı: %s (sudo obhut erisim liste)" % args.id)
-    targets = [(r, closing(r)) for r in targets]
-    targets = [(r, request) for r, request in targets if request]
-    if not targets:
-        print("İnternete açık erişim satırı yok; değişen bir şey olmadı.")
-        return 0
-    # An application row's change may restart its container and wait for it: the settings worker's limit.
-    from master_settings import ERISIM_WORKER_SECONDS
-    revision = view.get("revizyon") or ""
-    for index, (row, request) in enumerate(targets):
-        # Each write changes the revision; the next one reads it again.
-        if index:
-            revision = konsol.get("/api/konsol/erisim").get("revizyon") or ""
-        konsol.post("/api/konsol/ayarlar/uygula", dict(request, revision=revision),
-                    timeout=ERISIM_WORKER_SECONDS + 10 if "erisim" in request else None)
-        print("%s: internet erişimi kapatıldı." % row.get("id"))
-    return 0
-
-
 def cmd_geri_al(konsol, args):
     pending = (konsol.get("/api/konsol/bekleyen") or {}).get("bekleyen")
     if not pending:
@@ -303,7 +203,7 @@ def cmd_geri_al(konsol, args):
 def parser():
     p = argparse.ArgumentParser(prog="obhut", description="Sunucunun durumu ve kurtarma (root).")
     sub = p.add_subparsers(dest="komut", required=True, metavar="komut")
-    s = sub.add_parser("durum", help="sürüm, sağlık, uygulamalar ve bekleyen değişiklik")
+    s = sub.add_parser("durum", help="sürüm, sağlık ve bekleyen değişiklik")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_durum)
     sub.add_parser("denetle", help="denetim (master-onar --denetle)").set_defaults(run=cmd_denetle)
@@ -311,32 +211,12 @@ def parser():
     s = sub.add_parser("guncelle", help="yeni sürüm varsa güncellemeyi başlatır")
     s.add_argument("--evet", action="store_true", help="sormadan başlat")
     s.set_defaults(run=cmd_guncelle)
-    s = sub.add_parser("hesap", help="Konsol hesabı (master-konsol)")
-    s.add_argument("eylem", choices=("durum", "sifirla"))
-    s.set_defaults(run=cmd_hesap)
-    s = sub.add_parser("uygulama", help="uygulamalar: liste, başlat, durdur, yeniden başlat")
-    s.add_argument("eylem", choices=("liste", "baslat", "durdur", "yeniden-baslat"))
-    s.add_argument("id", nargs="?", default="")
-    s.add_argument("--json", action="store_true")
-    s.set_defaults(run=cmd_uygulama)
-    s = sub.add_parser("erisim", help="erişim satırları: liste; bir satırın ya da hepsinin internet erişimini kapat")
-    s.add_argument("eylem", choices=("liste", "kapat"))
-    s.add_argument("id", nargs="?", default="")
-    s.add_argument("--hepsi", action="store_true")
-    s.add_argument("--json", action="store_true")
-    s.set_defaults(run=cmd_erisim)
     sub.add_parser("geri-al", help="onay bekleyen ayar değişikliğini geri alır").set_defaults(run=cmd_geri_al)
     return p
 
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    if getattr(args, "eylem", None) in ("baslat", "durdur", "yeniden-baslat") and not args.id:
-        print("obhut: uygulamanın adını yazın (sudo obhut uygulama liste).", file=sys.stderr)
-        return 2
-    if args.komut == "erisim" and args.eylem == "kapat" and not (args.id or args.hepsi):
-        print("obhut: erişim satırının kimliğini ya da --hepsi yazın (sudo obhut erisim liste).", file=sys.stderr)
-        return 2
     if os.geteuid() != 0:
         print("obhut: root olarak çalıştırın: sudo obhut %s" % " ".join(argv if argv is not None else sys.argv[1:]), file=sys.stderr)
         return 2

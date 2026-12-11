@@ -16,9 +16,8 @@ WireGuard is installed with the base and off (K6): with no network it is not set
 network created in Konsol turns it on. "Stopped" is WG_STOPPED_FILE (master-wg durdur / baslat,
 DD-229): the networks are down and the firewall drops their ports, forwarding and NAT.
 
-The backend gives the class four callables: env() → state.env as a dict; run(argv, binary, timeout)
-→ (rc, out, message); ports(env) → the port catalogue rows; changed() → drop the backend's settings
-view after a change. Errors are WireGuardError(status, message). Python standard library only.
+The backend gives the class three callables: env() → state.env as a dict; run(argv, binary, timeout)
+→ (rc, out, message); ports(env) → the port catalogue rows. Errors are WireGuardError(status, message). Python standard library only.
 """
 import hashlib
 import ipaddress
@@ -230,10 +229,6 @@ def new_network(env, ag, nets):
     for name, value in taken + [(n["iface"], str(n["port"])) for n in nets]:
         if value and str(value).strip() == str(port):
             raise WireGuardError(400, "UDP %d kullanılıyor (%s); başka bir port seçin" % (port, name))
-    # Rebuild phase 4: an application's open raw port (TCP or UDP, on Tailscale or the WAN) holds its number.
-    owner = app_ports(env).get(port)
-    if owner:
-        raise WireGuardError(400, "UDP %d bir uygulamanın erişim satırında kullanılıyor (%s); başka bir port seçin" % (port, owner))
     limit = num_or(env["WG_NETWORKS_MAX"], 9) + 1
     names = {n["iface"] for n in nets}
     free = [i for i in range(min(limit, 10)) if "wg%d" % i not in names
@@ -242,20 +237,6 @@ def new_network(env, ag, nets):
         raise WireGuardError(400, "en çok %d ağ oluşturulabilir" % limit)
     return "wg%d" % free[0], {"port": port, "dns": dns, "label": label,
                               "subnet4": "%s.%d.0/24" % (env["WG_ADDR_BASE4"], free[0])}
-
-
-def app_ports(env):
-    """{port: row id} of the applications' open raw ports (either protocol, either scope): a WireGuard network may
-    not take one of their numbers. A record that cannot be read refuses (fail closed)."""
-    if not env.get("UYGULAMA_STATE_DIR"):
-        return {}
-    import master_publications
-    import master_settings
-    try:
-        rows = master_publications.app_rows(env)
-    except master_settings.SettingsError as err:
-        raise WireGuardError(400, str(err)) from err
-    return {r["satir"]["port"]: r["id"] for r in rows if r["satir"]["tur"] == "ham" and r["satir"]["kapsam"] != "kapali"}
 
 
 def suggest_port(env, networks, reserved):
@@ -355,11 +336,10 @@ def plan_notes(change):
 
 
 class WireGuard:
-    def __init__(self, env, run, ports, changed, log=print):
+    def __init__(self, env, run, ports, log=print):
         self.env = env
         self.run_tool = run
         self.ports = ports
-        self.changed = changed
         self.log = log
         self.activity = {}
         self.activity_lock = threading.Lock()
@@ -408,7 +388,7 @@ class WireGuard:
         return rows
 
     def networks(self):
-        """The networks for Erişim, the firewall view, the port catalogue and listener scopes (no keys).
+        """The networks for the port catalogue and the health check (no keys).
         A stopped WireGuard has none: its ports, forwarding and NAT are gone (DD-229). open: the network's
         unit is enabled, the state the firewall admits a network by (a closed one has no port)."""
         try:
@@ -496,10 +476,6 @@ class WireGuard:
         reserved = {p["port"] for p in self.ports(env) if p.get("port")}
         reserved |= {num_or(env.get("DNS_PORT"), 53), num_or(env.get("CADDY_HTTP_PORT"), 80)}
         reserved |= {n["port"] for n in networks if n["port"]}
-        try:
-            reserved |= set(app_ports(env))
-        except WireGuardError:
-            pass  # the section refuses with the reason when a network is added
         return {
             "kurulu": installed,
             "durduruldu": stopped(env),
@@ -528,7 +504,6 @@ class WireGuard:
         addresses = dns_addresses(dns)
         args = ("net-settings", dns, revision) + ((label,) if "label" in data else ())
         rc, _, message = self.run(*args, net=net)
-        self.changed()
         audit("ag-ayarlar", net, rc == 0)
         if rc != 0:
             raise WireGuardError(409, message or "Ağ ayarları kaydedilemedi")

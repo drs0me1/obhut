@@ -26,7 +26,7 @@ def main():
         state.write_text("".join(k + '="' + v + '"\n' for k, v in e.items()))
         m = s.Manager(state)
         s.save_json(m.pending_path, dict(id="timer-test", phase="awaiting", boot=s.boot_id(), until=time.monotonic() + 1,
-                    candidate=s.DEFAULT, files={}, q_active=False, changes=dict(firewall=False, dns=False, domain=False)))
+                    candidate=s.DEFAULT, files={}, files_active=False, old_domain="ayc", changes=dict(dns=False, domain=False, wireguard=False)))
         unit = "konsol-test-" + root.name
         try:
             subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=" + unit, "--on-active=2s",
@@ -45,7 +45,7 @@ def main():
             # DD-275: a stale page's exit status passes through systemd-run --wait; the backend answers 409.
             stale = subprocess.run(["systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--property=UMask=0077",
                                     "--property=RuntimeMaxSec=150", "--setenv=PYTHONDONTWRITEBYTECODE=1", "/usr/bin/python3", str(HELPER),
-                                    "--state", str(state), "apply"], input='{"revision":"stale","firewall":[]}', capture_output=True,
+                                    "--state", str(state), "apply"], input='{"revision":"stale","dns":{"records":[],"forward":false,"servers":[]}}', capture_output=True,
                                    text=True, timeout=20)
             assert stale.returncode == s.STALE_EXIT and "error" in json.loads(stale.stdout), (stale.returncode, stale.stderr)
             text = (DATA / "systemd/master-settings-guard.service").read_text().replace("__SBIN_DIR__", str(HELPER.parent)).replace("__STATE_FILE__", str(state))

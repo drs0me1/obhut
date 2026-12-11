@@ -92,8 +92,7 @@ def prepare():
         os.chmod(folder, 0o775)
         data = dict(path=str(folder.relative_to(env["SERVER_ROOT"])), username=root.name + "-" + name,
                     password=state["password"] if name == "reader" else state["writer_password"],
-                    connections={"tailscale": {"permission": "ro" if name == "reader" else "rw",
-                                                "days": 7, "ack_write": True}})
+                    permission="ro" if name == "reader" else "rw", days=7, ack_write=True)
         result = api("kaydet", data)
         item = next(i for i in result["items"] if i["path"] == data["path"])
         state["items"].append(item)
@@ -136,10 +135,9 @@ def prepare():
     time.sleep(.3)
     dav(a, p, "GET", "hello.txt", expected=401)
     dav(a, state["password"], "GET", "hello.txt")
-    result = api("kaydet", dict(id=b["id"], connections={
-        "tailscale": {"enabled": False}, "wan": {"enabled": False}}))
+    result = api("kaydet", dict(id=b["id"], enabled=False))
     paused = next(i for i in result["items"] if i["id"] == b["id"])
-    assert not paused["urls"] and not any(c["active"] for c in paused["connections"].values())
+    assert not paused["enabled"] and not paused["active"]
     time.sleep(.3)
     dav(b, q, "GET", "hello.txt", expected=403)
     state["registry_digest"] = hashlib.sha256(Path(env["SHARE_STATE_FILE"]).read_bytes()).hexdigest()
@@ -151,8 +149,8 @@ def prepare():
 def verify(manifest):
     state = json.loads(Path(manifest).read_text())
     a, b = state["items"]
-    current = api()
-    assert current["running"]
+    assert {a["id"], b["id"]} <= {i["id"] for i in api()["items"]}
+    assert subprocess.run(["systemctl", "is-active", "--quiet", "master-paylasim"]).returncode == 0
     assert hashlib.sha256(Path(env["SHARE_STATE_FILE"]).read_bytes()).hexdigest() == state["registry_digest"]
     assert Path(env["SHARE_STATE_FILE"]).stat().st_mode & 0o777 == 0o600
     assert dav(a, state["password"], "GET", "hello.txt") == b"abcdefghij"
@@ -165,7 +163,7 @@ def verify(manifest):
                                          "-u", "master-panel", "--no-pager", "-o", "cat"])
     for secret in (state["password"], state.get("writer_password", state["password"])):
         assert secret.encode() not in inspected, "Plaintext test credential exposed"
-    print("PASS: IDs/hashes/per-connection policies preserved; active reader and disabled writer verified.")
+    print("PASS: IDs/hashes/policies preserved; active reader and disabled writer verified.")
 
 
 def cleanup(manifest):

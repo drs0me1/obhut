@@ -26,23 +26,36 @@ class DnsTests(unittest.TestCase):
         self.m = self.fixture.m
         self.root = self.fixture.root
         self.env = {**self.fixture.env, "TAILSCALE_IPV6": "fd7a:115c:a1e0::2"}
+        with self.fixture.state.open("a") as fh:
+            fh.write("TAILSCALE_IPV6=%s\n" % self.env["TAILSCALE_IPV6"])
         self.m.e.update(self.env)
-        self.p = panel.Panel(types.SimpleNamespace())
+        # Yerel adlar' read model (GET /api/konsol/adlar) reads the same state file.
+        self.p = panel.Panel(types.SimpleNamespace(state=str(self.fixture.state)))
+
+    def adlar(self):
+        answer = self.p.adlar()
+        panel.master_api.check(panel.master_api.ref("Adlar"), answer)
+        return answer
 
     def test_published_templates_limit_answers_without_changing_dns_listeners(self):
-        for relative, name in (("templates/dnsmasq.conf", "panel"), ("templates/paylasim-dnsmasq.conf", "paylas")):
+        for relative, target in (("templates/dnsmasq.conf", self.env["DNSMASQ_CONF_FILE"]),
+                                 ("templates/paylasim-dnsmasq.conf", self.env["DNSMASQ_CONF_DIR"] + "/modul-paylasim.conf")):
             text = (DATA / relative).read_text().replace("__LOCAL_DOMAIN__", "ayc").replace("__TAILSCALE_IF__", "tailscale0")
-            record = panel.parse_dnsmasq(text, "base")["names"]
-            self.assertEqual(record, [dict(name=name + ".ayc", iface="tailscale0", family=4, source="base")])
-            if name == "panel":
-                parsed = panel.parse_dnsmasq(text, "base")
-                self.assertEqual(parsed["listen"], ["lo", "tailscale0"])
-                self.assertEqual(parsed["domains"], ["ayc"])
-                self.assertFalse(parsed["dhcp"])
+            Path(target).write_text(text)
+            if relative == "templates/dnsmasq.conf":
+                lines = text.splitlines()
+                self.assertEqual([line for line in lines if line.startswith("interface=")], ["interface=lo", "interface=tailscale0"])
+                self.assertEqual([line for line in lines if line.startswith("local=")], ["local=/ayc/"])
+                self.assertFalse([line for line in lines if line.startswith("dhcp-range")])
                 self.assertIn("no-resolv\n", text)
                 self.assertIn("bind-dynamic\n", text)
+        self.assertEqual(self.m.dns_names(), [
+            dict(name="panel.ayc", iface="tailscale0", family=4, target="tailscale", source="base"),
+            dict(name="paylas.ayc", iface="tailscale0", family=4, target="tailscale", source="paylasim")])
+        self.assertEqual([(n["ad"], n["aile"], n["hedef"], n["kaynak"]) for n in self.adlar()["adlar"]],
+                         [("panel.ayc", 4, "tailscale", "base"), ("paylas.ayc", 4, "tailscale", "paylasim")])
 
-    def test_parser_and_view_separate_interface_from_family_and_keep_fixed_ipv6(self):
+    def test_names_separate_interface_from_family_and_follow_the_ipv6_address(self):
         base = Path(self.env["DNSMASQ_CONF_FILE"])
         base.write_text("interface-name=v4.ayc,tailscale0/4\n"
                         "interface-name=v6.ayc,tailscale0/6\n"
@@ -50,21 +63,24 @@ class DnsTests(unittest.TestCase):
                         "interface-name=other.ayc,eth0/4\n"
                         "host-record=fixed.ayc,2001:db8::9\n"
                         "# interface-name=off.ayc,tailscale0/4\n")
-        parsed = {n["name"]: n for n in self.p.dns_view(self.env)["names"]}
-        for name, family, address in (("v4", 4, self.env["TAILSCALE_IPV4"]),
-                                      ("v6", 6, self.env["TAILSCALE_IPV6"]),
-                                      ("dual", None, self.env["TAILSCALE_IPV4"] + ", " + self.env["TAILSCALE_IPV6"]),
-                                      ("other", 4, ""), ("fixed", 6, "2001:db8::9")):
-            with self.subTest(name=name):
-                row = parsed[name + ".ayc"]
-                self.assertEqual((row["family"], row["address"]), (family, address))
-                self.assertNotIn("/", row["iface"])
-        self.assertNotIn("off.ayc", parsed)
         names = {n["name"]: n for n in self.m.dns_names()}
-        self.assertEqual((names["v4.ayc"]["iface"], names["v4.ayc"]["target"]), ("tailscale0", "tailscale"))
-        self.assertEqual(names["v6.ayc"]["target"], self.env["TAILSCALE_IPV6"])
-        # A commented-out line is no name in either view.
-        self.assertNotIn("off.ayc", names)
+        self.assertEqual(sorted(names), ["dual.ayc", "other.ayc", "v4.ayc", "v6.ayc"],
+                         "a host-record or a commented-out line is no managed name")
+        for name, iface, family, target in (("v4", "tailscale0", 4, "tailscale"), ("v6", "tailscale0", 6, self.env["TAILSCALE_IPV6"]),
+                                            ("dual", "tailscale0", None, "tailscale"), ("other", "eth0", 4, "tailscale")):
+            with self.subTest(name=name):
+                row = names[name + ".ayc"]
+                self.assertEqual((row["iface"], row["family"], row["target"]), (iface, family, target))
+        shown = {n["ad"]: n for n in self.adlar()["adlar"]}
+        self.assertEqual(sorted(shown), sorted(names))
+        self.assertEqual((shown["v6.ayc"]["aile"], shown["v6.ayc"]["hedef"]), (6, self.env["TAILSCALE_IPV6"]))
+        self.assertEqual((shown["dual.ayc"]["aile"], shown["dual.ayc"]["hedef"]), (None, "tailscale"))
+
+    def test_an_unreadable_settings_file_is_an_error_line_not_a_failed_page(self):
+        self.m.config_path.write_text("{")
+        answer = self.adlar()
+        self.assertEqual((answer["revizyon"], answer["adlar"], answer["kayitlar"]), ("", [], []))
+        self.assertEqual(len(answer["hatalar"]), 1)
 
     def test_explicit_ipv6_choices_survive_projection(self):
         base = Path(self.env["DNSMASQ_CONF_FILE"])
@@ -87,10 +103,10 @@ class DnsTests(unittest.TestCase):
         self.assertEqual(module.read_text(), "interface-name=paylas.ayc,tailscale0/4\n")
         self.m.project_dns()
         self.assertEqual(self.m.dns_file.read_text(), expected)
-        shown = {n["name"]: n for n in self.p.dns_view(self.env)["names"]}
-        self.assertEqual(shown["auto.ayc"]["address"], self.env["TAILSCALE_IPV4"])
-        self.assertEqual(shown["v6.ayc"]["address"], "2001:db8::9")
-        self.assertEqual(shown["paylas.ayc"]["address"], self.env["TAILSCALE_IPV4"])
+        shown = self.adlar()
+        self.assertEqual([(n["ad"], n["kaynak"]) for n in shown["adlar"]], [("panel.ayc", "base"), ("paylas.ayc", "paylasim")])
+        self.assertEqual((shown["kayitlar"], shown["yonlendirme"], shown["sunucular"]), (records, True, ["2606:4700:4700::1111"]))
+        self.assertEqual((shown["alan"], shown["revizyon"], shown["hatalar"]), ("ayc", self.m.revision(), []))
         self.assertEqual(self.m.current()["dns"]["records"], records)
 
     def test_domain_apply_and_rollback_keep_family_and_custom_ipv6(self):

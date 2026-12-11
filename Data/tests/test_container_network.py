@@ -1,20 +1,13 @@
-"""The container guard's owned nft policy (DD-223, DD-224, DD-229) and its input, the application records with
-their access rows (rebuild DD-271, phases 3 and 4): the per-address ingress permit of a raw publication (DD-217),
-none for an address the host does not have, and fail closed for anything else; no host mutations."""
+"""The container guard's owned nft policy (DD-223, DD-224, DD-229, DD-294) and its input, services(env) (generation 3:
+the base's bridges, none yet): the per-address ingress permit of a raw publication (DD-217), none for an address the
+host does not have, and fail closed for a missing value; no host mutations."""
 import copy
 import importlib.util
 import json
-import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import app_fixtures  # noqa: E402
-import master_applications as apps  # noqa: E402
 
 SPEC = importlib.util.spec_from_file_location("container_network", Path(__file__).resolve().parents[1] / "panel/master_container_network.py")
 network = importlib.util.module_from_spec(SPEC)
@@ -23,7 +16,7 @@ DATA = Path(__file__).resolve().parents[1]
 
 
 def app_row(app, *pools, raw=()):
-    """A guard_input row: pool ports on 127.0.0.1, raw publications as (scope, address, protocol, host port, port)."""
+    """A services(env) row: pool ports on 127.0.0.1, raw publications as (scope, address, protocol, host port, port)."""
     return {"app": app, "interface": "ksl" + "%010x" % (abs(hash(app)) % 16 ** 10),
             "publications": [{"service": "web", "port": 8080 + n, "protocol": "tcp", "scope": "local", "host_ip": "127.0.0.1",
                               "host_port": pool} for n, pool in enumerate(pools)]
@@ -53,7 +46,9 @@ class NetworkTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        self.env = dict(app_fixtures.env(self.root), VPN_BLOCK_DEST4=network.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"])
+        self.env = {"KONTEYNER_BRIDGE_PREFIX": "ksl", "KONTEYNER_NFT_TABLE": "master_containers", "TAILSCALE_IF": "tailscale0",
+                    "WAN_INTERFACE": "eth0", "RUNTIME_DIR": str(self.root / "run"), "TAILSCALE_IPV4": TAIL, "WAN_IPV4": WAN,
+                    "VPN_BLOCK_DEST4": network.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"]}
         (self.root / "run").mkdir()
         self.calls = []
         self.applied = None
@@ -96,66 +91,22 @@ class NetworkTests(unittest.TestCase):
         for value in ("62100", "62101", "62102", '"ip6"', '"accept": null'):
             self.assertNotIn(value, text, "the host reaches 127.0.0.1 through OUTPUT DNAT; nothing else is opened")
 
-    def test_the_guard_reads_the_application_records(self):
-        record = app_fixtures.record(self.env)
-        rows = network.applications(self.env)
-        self.assertEqual(rows, [{"app": "notlar", "interface": apps.interface(self.env, "notlar"),
-                                 "publications": [{"service": "web", "port": 8080, "protocol": "tcp", "scope": "local",
-                                                   "host_ip": "127.0.0.1", "host_port": record["places"]["ports"]["web:8080/tcp"]}]}])
-        self.assertRegex(rows[0]["interface"], r"^ksl[0-9a-f]{10}$")
+    def test_the_base_has_no_bridges_yet_and_apply_and_check_build_from_its_services(self):
+        # Generation 3, phase 1: no application records; the guard's input is services(env), empty for now.
+        self.assertEqual(network.services(self.env), [])
         network.apply(self.env, run=self.runner)
         self.assertTrue(network.check(self.env, run=self.runner))
-        self.assertIn(rows[0]["interface"], json.dumps(self.applied))
-        # Removing the record leaves the applied rules stale: the check says so; a new apply drops the bridge.
-        apps.Records(self.env).remove("notlar")
-        with self.assertRaises(network.NetworkError) as err:
-            network.check(self.env, run=self.runner)
-        self.assertEqual(err.exception.status, 503)
-        network.apply(self.env, run=self.runner)
-        self.assertNotIn(rows[0]["interface"], json.dumps(self.applied))
-
-    def test_an_install_without_its_places_yet_is_left_out_and_anything_unreadable_fails_closed(self):
-        app_fixtures.record(self.env)
-        partial = Path(self.env["UYGULAMA_STATE_DIR"]) / "yeni"
-        partial.mkdir(mode=0o700)
-        self.assertEqual([r["app"] for r in network.applications(self.env)], ["notlar"], "stricter, never wider")
-        places = partial / "yerler.json"
-        for bad in ("{", json.dumps({"revision": "x"}), json.dumps({"revision": "a" * 32, "stopped": False, "images": {},
-                                                                   "secrets": {}, "ports": {"web:8080/tcp": "62100"}})):
-            with self.subTest(bad=bad):
-                places.write_text(bad)
-                places.chmod(0o600)
-                with self.assertRaises(network.NetworkError) as err:
-                    network.applications(self.env)
-                self.assertEqual(err.exception.status, 503)
-        places.unlink()
-        (Path(self.env["UYGULAMA_STATE_DIR"]) / "Bozuk_ad").mkdir(mode=0o700)
-        with self.assertRaises(network.NetworkError):
-            network.applications(self.env)
-        os.rmdir(Path(self.env["UYGULAMA_STATE_DIR"]) / "Bozuk_ad")
-        with self.assertRaises(network.NetworkError):
-            network.applications(dict(self.env, UYGULAMA_STATE_DIR=""))
-
-    def test_any_other_publication_fails_closed(self):
+        self.assertEqual([o for o in self.applied if "rule" in o], [o for o in network.policy(self.env, []) if "rule" in o])
+        # A bridge appearing in services(env) makes the applied table stale: the check says so; a new apply adds it.
         row = app_row("notlar", 62100)
-        bad = [{"host_ip": address} for address in ("0.0.0.0", "100.64.0.2", "192.0.2.1", "", "::1")]
-        bad += [{"protocol": "udp"}, {"protocol": "sctp"}, {"scope": "public"}, {"scope": None}, {"host_port": 0},
-                {"port": 70000}, {"host_port": "62100"}, {"extra": 1}]
-        bad += [{"scope": scope, "host_ip": address} for scope in ("tailscale", "internet")
-                for address in ("127.0.0.1", "0.0.0.0", "224.0.0.1", "169.254.169.254", "fd7a:115c:a1e0::1", " " + TAIL, 7)]
-        for change in bad:
-            pub = dict(row["publications"][0], **change)
-            with self.subTest(change=change), patch.object(apps, "guard_input", return_value=[dict(row, publications=[pub])]), \
-                    self.assertRaises(network.NetworkError) as err:
-                network.applications(self.env)
+        with patch.object(network, "services", return_value=[row]):
+            with self.assertRaises(network.NetworkError) as err:
+                network.check(self.env, run=self.runner)
             self.assertEqual(err.exception.status, 503)
-        missing = {k: v for k, v in row["publications"][0].items() if k != "scope"}
-        with patch.object(apps, "guard_input", return_value=[dict(row, publications=[missing])]), \
-                self.assertRaises(network.NetworkError):
-            network.applications(self.env)
-        with patch.object(apps, "guard_input", return_value=[dict(app_row("notlar"), interface="eth0")]), \
-                self.assertRaises(network.NetworkError):
-            network.applications(self.env)
+            network.apply(self.env, run=self.runner)
+            self.assertIn(row["interface"], json.dumps(self.applied))
+        network.apply(self.env, run=self.runner)
+        self.assertNotIn(row["interface"], json.dumps(self.applied))
 
     def permits(self, policy):
         return [r for r in self.egress_rules(policy) if r[-1] == {"return": None} and any(e.get("match", {}).get("right") == "dnat" for e in r)]
@@ -197,7 +148,7 @@ class NetworkTests(unittest.TestCase):
         # The guard reads the host's addresses itself, never from state.env.
         self.assertIn(["ip", "-j", "address", "show", "dev", "tailscale0"], self.calls)
         self.assertIn(["ip", "-j", "route", "show", "default"], self.calls)
-        with patch.object(apps, "guard_input", return_value=[row]):
+        with patch.object(network, "services", return_value=[row]):
             network.apply(self.env, run=self.runner)
             self.assertTrue(network.check(self.env, run=self.runner))
         # Without a raw publication no address is read.
@@ -222,32 +173,11 @@ class NetworkTests(unittest.TestCase):
                 self.assertEqual([r[1]["match"]["right"] for r in permits], ingress)
         # A changed address changes the expected policy: the check fails and the next apply follows it.
         self.ip = addresses()
-        with patch.object(apps, "guard_input", return_value=[row]):
+        with patch.object(network, "services", return_value=[row]):
             network.apply(self.env, run=self.runner)
             self.ip = addresses(tail=("100.64.0.9",))
             with self.assertRaises(network.NetworkError):
                 network.check(self.env, run=self.runner)
-
-    def test_the_guard_reads_the_open_raw_rows_on_the_addresses_state_env_names(self):
-        rows = {"web:8080/tcp": {"tur": "adres", "ad": "notlar", "tailscale_portu": None, "internet": ""},
-                "db:5432/tcp": {"tur": "ham", "kapsam": "kapali", "port": 5432}}
-        app_fixtures.record(self.env, rows=rows)
-        self.assertEqual([p["scope"] for p in network.applications(self.env)[0]["publications"]], ["local"], "closed: nothing")
-        records = apps.Records(self.env)
-        for scope, address in (("tailscale", self.env["TAILSCALE_IPV4"]), ("internet", self.env["WAN_IPV4"])):
-            with self.subTest(scope=scope):
-                records.write("notlar", rows=dict(rows, **{"db:5432/tcp": {"tur": "ham", "kapsam": scope, "port": 15432}}))
-                [_local, raw] = network.applications(self.env)[0]["publications"]
-                self.assertEqual(raw, {"service": "db", "port": 5432, "protocol": "tcp", "scope": scope, "host_ip": address,
-                                       "host_port": 15432})
-        # An open raw row whose address state.env does not hold stops the guard (fail closed).
-        with self.assertRaises(network.NetworkError) as err:
-            network.applications(dict(self.env, WAN_IPV4=""))
-        self.assertEqual(err.exception.status, 503)
-        # A pool port without its address row, or rows without the file, fail closed too.
-        (records.dir("notlar") / "erisim.json").unlink()
-        with self.assertRaises(network.NetworkError):
-            network.applications(self.env)
 
     def test_policy_identity_fails_closed(self):
         with self.assertRaises(network.NetworkError):

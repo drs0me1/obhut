@@ -1,5 +1,5 @@
 [Unit]
-Description=Close expired WebDAV WAN publications
+Description=Finish an interrupted WebDAV share change
 
 [Timer]
 OnBootSec=30s

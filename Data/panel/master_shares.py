@@ -7,18 +7,15 @@ eylemler dışında komut çalıştırmaz; JSON kayıt 0600 ve servis LoadCreden
 import argparse
 import contextlib
 import ctypes
-import errno
 import fcntl
 import hashlib
 import hmac
 import http.client
-import ipaddress
 import json
 import math
 import os
 import re
 import secrets
-import socket
 import stat
 import struct
 import subprocess
@@ -31,19 +28,13 @@ ID_RE = re.compile(r"[0-9a-f]{24}\Z")
 USER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,31}\Z")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-# DD-180: auth_* (per client IP) and share_* (per share, all IPs) apply to both listeners.
+# DD-180: auth_* (per client IP) and share_* (per share, all IPs).
 # DD-181: 64 tailnet slots, so Caddy's pool of idle upstream connections cannot fill them.
-DEFAULT_LIMITS = {"wan_connections": 8, "wan_connections_per_ip": 4,
-                  "tail_connections": 64, "wan_auth_parallel": 4, "tail_auth_parallel": 2,
+DEFAULT_LIMITS = {"tail_connections": 64, "tail_auth_parallel": 2,
                   "auth_failures": 5, "auth_window_seconds": 60,
                   "auth_block_seconds": 300, "auth_entries": 4096,
                   "share_failures": 100, "share_window_seconds": 3600,
-                  "share_block_seconds": 3600,
-                  "wan_timeout_seconds": 30}
-# Edge sockets include unauthenticated/idle connections, before proxy admission.
-WAN_SOCKET_PER_IP = 16
-WAN_SOCKET_TOTAL = 64
-SCOPES = ("tailscale", "wan")
+                  "share_block_seconds": 3600}
 
 
 class ShareError(Exception):
@@ -51,26 +42,10 @@ class ShareError(Exception):
 
 
 def output_reason(text):
-    """The cause a failed command printed, short enough for Konsol (DD-254). Caddy's "Error: …"
-    line wins, then its last JSON log line at error level (read by its message), then the last
-    plain line without the installer-style "[hh:mm:ss] HATA: " prefix; "" when nothing printed."""
-    final, logged, plain = "", "", ""
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            item = json.loads(line)
-        except ValueError:
-            item = None
-        if isinstance(item, dict):
-            if item.get("level") in ("error", "fatal") and item.get("msg"):
-                logged = str(item["msg"]) + (": %s" % item["error"] if item.get("error") else "")
-            continue
-        if line.startswith("Error: "):
-            final = line[len("Error: "):]
-        plain = re.sub(r"^\[[0-9:]+\]\s*", "", line).removeprefix("HATA: ")
-    reason = final or logged or plain
+    """The cause a failed command printed, short enough for Konsol (DD-254): its last
+    non-empty line; "" when nothing printed."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    reason = lines[-1] if lines else ""
     return reason if len(reason) <= 300 else reason[:299] + "…"
 
 
@@ -135,19 +110,6 @@ def identity(fd):
     return [st.st_dev, st.st_ino, birth]
 
 
-def assigned(address):
-    """DD-182: is this IPv4 address still on this host? Only a local address can be bound;
-    no port is reserved. Errors other than "not local" keep the current behaviour."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            with contextlib.suppress(OSError):
-                probe.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_BIND_ADDRESS_NO_PORT", 24), 1)
-            probe.bind((address, 0))
-    except OSError as err:
-        return err.errno != errno.EADDRNOTAVAIL
-    return True
-
-
 def password_hash(password, salt=None):
     salt = salt or secrets.token_hex(16)
     digest = hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt),
@@ -171,36 +133,27 @@ def load(path):
     return normalize_registry(data)
 
 
-def validate_connection(value):
-    if (not isinstance(value, dict) or set(value) != {"enabled", "permission", "expires"}
-            or type(value["enabled"]) is not bool or value["permission"] not in ("ro", "rw")):
-        raise ShareError("Bağlantı ayarı geçersiz.")
-    expires = value["expires"]
-    if expires is not None and (type(expires) not in (int, float) or expires <= 0
-                                or (isinstance(expires, float) and not math.isfinite(expires))):
-        raise ShareError("Bağlantının bitiş zamanı geçersiz.")
-    return value
-
-
 REGISTRY_KEYS = {"schema", "limits", "root", "items", "blocked"}
-ITEM_KEYS = {"id", "created", "changed", "path", "identity", "name", "username", "connections", "salt", "hash"}
+ITEM_KEYS = {"id", "created", "changed", "path", "identity", "name", "username", "enabled", "permission",
+             "expires", "salt", "hash"}
 
 
 def normalize_registry(data):
-    """DD-192: schema 4 only, one policy per trusted listener; any other schema, and any key this
-    version does not write, fails closed (DD-271)."""
+    """Schema 5 only, one policy per folder; any other schema, and any key this version does
+    not write, fails closed (DD-271)."""
     if (not isinstance(data, dict) or type(data.get("schema")) is not int
-            or data["schema"] != 4 or not isinstance(data.get("items"), list)
+            or data["schema"] != 5 or not isinstance(data.get("items"), list)
             or not set(data) <= REGISTRY_KEYS):
         raise ShareError("Paylaşım kaydı desteklenmiyor.")
     for item in data["items"]:
         if not isinstance(item, dict) or set(item) != ITEM_KEYS:
             raise ShareError("Paylaşım kaydı desteklenmiyor.")
-        connections = item.get("connections")
-        if not isinstance(connections, dict) or set(connections) != set(SCOPES):
-            raise ShareError("Paylaşımın iki bağlantı kaydı da gerekli.")
-        for policy in connections.values():
-            validate_connection(policy)
+        if type(item["enabled"]) is not bool or item["permission"] not in ("ro", "rw"):
+            raise ShareError("Paylaşım ayarı geçersiz.")
+        expires = item["expires"]
+        if expires is not None and (type(expires) not in (int, float) or expires <= 0
+                                    or (isinstance(expires, float) and not math.isfinite(expires))):
+            raise ShareError("Paylaşımın bitiş zamanı geçersiz.")
     data["limits"] = dict(DEFAULT_LIMITS)
     return data
 
@@ -224,12 +177,6 @@ def atomic(path, data):
             os.unlink(temp)
 
 
-def dns_check(env):
-    """dnsmasq's configuration check (the distribution's helper when it has one, as master_settings.dns_test)."""
-    helper = "/usr/share/dnsmasq/systemd-helper"
-    return [helper, "checkconfig"] if os.path.exists(helper) else ["dnsmasq", "--test", "--conf-dir=" + env["DNSMASQ_CONF_DIR"]]
-
-
 class Manager:
     def __init__(self, state):
         self.state = str(state)
@@ -237,18 +184,9 @@ class Manager:
         self.path = self.env["SHARE_STATE_FILE"]
         self.pending = self.path + ".pending"
 
-    @classmethod
-    def from_env(cls, env):
-        """Read-only views for callers that hold the parsed state (master_publications)."""
-        manager = cls.__new__(cls)
-        manager.state, manager.env = "", dict(env)
-        manager.path = env["SHARE_STATE_FILE"]
-        manager.pending = manager.path + ".pending"
-        return manager
-
     def initial(self):
         e = self.env
-        return {"schema": 4, "limits": dict(DEFAULT_LIMITS), "root": e["SERVER_ROOT"], "items": [],
+        return {"schema": 5, "limits": dict(DEFAULT_LIMITS), "root": e["SERVER_ROOT"], "items": [],
                 "blocked": [e["FILES_PANEL_TRASH"]]}
 
     def read(self):
@@ -257,24 +195,14 @@ class Manager:
         except FileNotFoundError:
             return self.initial()
 
-    def tail_available(self):
-        """DD-191 global gate: Erişim → Adresler can close WebDAV on Tailscale."""
-        from master_publications import config as publication_config
-        from master_settings import SettingsError
-        try:
-            return bool(publication_config(self.env)["paylasim"]["tail"])
-        except (SettingsError, ValueError, KeyError, TypeError) as err:
-            raise ShareError("Caddy yayın kaydı okunamadı.") from err
-
     def public(self):
         data = self.read()
         result = []
         base = "http://%s:%s" % (self.env["TAILSCALE_IPV4"], self.env["SHARE_PORT"])
-        wan = self.wan_info()
-        tail_enabled = self.tail_available()
         for item in data["items"]:
-            row = {k: item[k] for k in ("id", "path", "name", "username", "created", "changed")}
-            row.update(type="dir", available=False, connections={}, urls={})
+            row = {k: item[k] for k in ("id", "path", "name", "username", "created", "changed",
+                                        "enabled", "permission", "expires")}
+            row.update(type="dir", available=False)
             try:
                 fd = open_dir(data["root"], parts(item["path"]))
                 try:
@@ -283,91 +211,16 @@ class Manager:
                     os.close(fd)
             except (OSError, ShareError):
                 pass
-            for scope, saved in item["connections"].items():
-                transport = tail_enabled if scope == "tailscale" else wan["available"]
-                expired = bool(saved["expires"] and time.time() >= saved["expires"])
-                if not row["available"]:
-                    reason = "Klasör bulunamadı veya değiştirildi."
-                elif not transport:
-                    reason = "Erişim → Adresler bölümünde Tailscale erişimi kapalı." if scope == "tailscale" else wan["reason"]
-                elif expired:
-                    reason = "Süresi doldu; yeniden süre seçin."
-                else:
-                    reason = "Bağlantı kapalı." if not saved["enabled"] else ""
-                url = ""
-                if transport:
-                    origin = base if scope == "tailscale" else (
-                        "https://" + wan["domain"] + (":" + str(wan["port"]) if wan["port"] != 443 else "") if wan["mode"] == "https" else
-                        "http://%s:%s" % (wan["address"], wan["port"]))
-                    url = origin + "/s/" + item["id"] + "/"
-                active = not reason
-                row["connections"][scope] = dict(saved, expired=expired, available=bool(transport),
-                                                  active=active, reason=reason, url=url)
-                if active:
-                    row["urls"][scope] = url
-            row["url"] = next(iter(row["urls"].values()), "")
+            expired = bool(item["expires"] and time.time() >= item["expires"])
+            if not row["available"]:
+                reason = "Klasör bulunamadı veya değiştirildi."
+            elif expired:
+                reason = "Süresi doldu; yeniden süre seçin."
+            else:
+                reason = "Paylaşım kapalı." if not item["enabled"] else ""
+            row.update(expired=expired, active=not reason, reason=reason, url=base + "/s/" + item["id"] + "/")
             result.append(row)
-        return {"host": base, "items": result, "max": 32, "wan": wan, "tail_enabled": tail_enabled,
-                "limits": dict(DEFAULT_LIMITS)}
-
-    def wan_info(self):
-        from master_https import config
-        from master_settings import SettingsError
-        try:
-            cfg = config(self.env)
-        except (SettingsError, ValueError, KeyError, TypeError) as err:
-            raise ShareError("HTTPS yapılandırması okunamadı; WAN erişimi uygulanmadı.") from err
-        address = self.env.get("WAN_IPV4", "")
-        try:
-            ip = ipaddress.IPv4Address(address)
-            available = ip.is_global and not ip.is_multicast and not ip.is_reserved
-        except ValueError:
-            available = False
-        reason = "" if available else "WAN paylaşımı için sunucuya atanmış genel IPv4 gerekli."
-        # DD-182: the provider can take the address away; Caddy could then not bind it.
-        if available and not assigned(address):
-            available = False
-            reason = "Sunucunun internet IPv4 adresi değişti (%s artık bu sunucuda değil); kurulumu yeniden çalıştırın." % address
-        if cfg["mode"] == "off":
-            available, reason = False, "İnternet paylaşımı kapalı. Erişim → Adresler bölümünde HTTPS alan adı kaydedin."
-        elif available and cfg["mode"] == "http":
-            # One WAN port for Caddy publications (contract §3.1): while Konsol or an application's internet
-            # name is published over HTTPS (TCP 443), plaintext WebDAV on SHARE_PORT stays closed.
-            from master_publications import https_apps_enabled
-            try:
-                conflict = https_apps_enabled(self.env)
-            except (SettingsError, ValueError, KeyError, TypeError) as err:
-                raise ShareError("HTTPS yapılandırması okunamadı; WAN erişimi uygulanmadı.") from err
-            if conflict:
-                available = False
-                reason = ("Konsol'un ya da bir uygulamanın internet adı açıkken WebDAV internet erişimi için HTTPS alan adı "
-                          "gerekir; Erişim → Adresler bölümünde kaydedin.")
-        return {"available": available, "address": address if available else "",
-                **cfg, "reason": reason}
-
-    def wan_active(self):
-        wan = self.wan_info()
-        if not wan["available"]:
-            return False
-        data = self.read()
-        # TLS-ALPN issuance/renewal needs the HTTPS listener even with no active
-        # folder. The WAN backend still authenticates and checks each folder.
-        if wan["mode"] == "https":
-            return True
-        for item in data["items"]:
-            policy = item["connections"]["wan"]
-            if not policy["enabled"] or (policy["expires"] and time.time() >= policy["expires"]):
-                continue
-            try:
-                fd = open_dir(data["root"], parts(item["path"]))
-                try:
-                    if identity(fd) == item["identity"]:
-                        return True
-                finally:
-                    os.close(fd)
-            except (OSError, ShareError):
-                pass
-        return False
+        return {"host": base, "items": result, "max": 32, "limits": dict(DEFAULT_LIMITS)}
 
     def validate_path(self, data, path, exclude=""):
         pp = parts(path)
@@ -389,7 +242,8 @@ class Manager:
     def change(self, action, request):
         if not isinstance(request, dict) or action not in ("save", "remove"):
             raise ShareError("Geçersiz paylaşım işlemi.")
-        allowed = {"id", "path", "username", "password", "connections", "ack_wan_http"} if action == "save" else {"id"}
+        allowed = ({"id", "path", "username", "password", "enabled", "permission", "days", "ack_write"}
+                   if action == "save" else {"id"})
         if set(request) - allowed:
             raise ShareError("Geçersiz paylaşım alanı.")
         with contextlib.ExitStack() as stack:
@@ -425,41 +279,21 @@ class Manager:
                 if (password or item is None) and len(password) < 8:
                     raise ShareError("Yeni parola en az 8 karakter olmalı.")
                 now = int(time.time())
-                # DD-193: a new folder starts on Tailscale only while that transport is published.
-                connections = item["connections"] if item else {
-                    scope: {"enabled": scope == "tailscale" and self.tail_available(), "permission": "ro",
-                            "expires": now + 7 * 86400}
-                    for scope in SCOPES}
-                patches = request.get("connections", {})
-                if (not isinstance(patches, dict) or set(patches) - set(SCOPES)
-                        or ("connections" in request and not patches)):
-                    raise ShareError("Geçersiz bağlantı seçimi.")
-                for scope, patch in patches.items():
-                    if (not isinstance(patch, dict) or not patch
-                            or set(patch) - {"enabled", "permission", "days", "ack_write"}):
-                        raise ShareError("Geçersiz bağlantı ayarı.")
-                    policy = connections[scope]
-                    enabled = patch.get("enabled", policy["enabled"])
-                    permission = patch.get("permission", policy["permission"])
-                    if type(enabled) is not bool or permission not in ("ro", "rw"):
-                        raise ShareError("Geçersiz bağlantı izni.")
-                    if permission == "rw" and "permission" in patch and patch.get("ack_write") is not True:
-                        raise ShareError("Yazma izninin silmeyi de kapsadığını bu bağlantı için onaylayın.")
-                    expires = policy["expires"]
-                    if "days" in patch:
-                        days = patch["days"]
-                        if type(days) is not int or days not in (0, 1, 7, 30):
-                            raise ShareError("Süre 1, 7, 30 gün veya süresiz olabilir.")
-                        expires = now + days * 86400 if days else None
-                    if scope == "tailscale" and enabled and not policy["enabled"] and not self.tail_available():
-                        raise ShareError("Erişim → Adresler bölümünde WebDAV için Tailscale erişimi kapalı; önce orada açın.")
-                    if scope == "wan" and enabled and not policy["enabled"]:
-                        info = self.wan_info()
-                        if not info["available"]:
-                            raise ShareError(info["reason"])
-                        if info["mode"] == "http" and request.get("ack_wan_http") is not True:
-                            raise ShareError("WAN üzerinden HTTP'nin parola ve dosyaları şifrelemediğini onaylayın.")
-                    connections[scope] = {"enabled": enabled, "permission": permission, "expires": expires}
+                # A new share starts on, read-only, for seven days; an edit keeps what it does not name.
+                policy = ({k: item[k] for k in ("enabled", "permission", "expires")} if item else
+                          {"enabled": True, "permission": "ro", "expires": now + 7 * 86400})
+                enabled = request.get("enabled", policy["enabled"])
+                permission = request.get("permission", policy["permission"])
+                if type(enabled) is not bool or permission not in ("ro", "rw"):
+                    raise ShareError("Geçersiz paylaşım izni.")
+                if permission == "rw" and "permission" in request and request.get("ack_write") is not True:
+                    raise ShareError("Yazma izninin silmeyi de kapsadığını onaylayın.")
+                expires = policy["expires"]
+                if "days" in request:
+                    days = request["days"]
+                    if type(days) is not int or days not in (0, 1, 7, 30):
+                        raise ShareError("Süre 1, 7, 30 gün veya süresiz olabilir.")
+                    expires = now + days * 86400 if days else None
                 # List controls change only access/expiry; never rebind a replaced folder
                 # or overwrite credentials from stale browser metadata.
                 if item is None or "path" in request:
@@ -470,7 +304,7 @@ class Manager:
                     item = {"id": secrets.token_hex(12), "created": now}
                     items.append(item)
                 item.update(path=path, identity=ident, name=path.rsplit("/", 1)[-1], username=user,
-                            connections=connections, changed=now)
+                            enabled=enabled, permission=permission, expires=expires, changed=now)
                 if password:
                     item["salt"], item["hash"] = password_hash(password)
             elif action == "remove" and item is not None:
@@ -481,158 +315,20 @@ class Manager:
             atomic(self.path, data)
             try:
                 self.restart()
-                self.publish()
             except (subprocess.SubprocessError, OSError, ShareError) as err:
                 cause = str(err) if isinstance(err, ShareError) else "WebDAV yeniden başlatılamadı: " + failure_reason(err)
                 atomic(self.path, old)
                 try:
                     self.restart()
-                    self.publish()
                 except (subprocess.SubprocessError, OSError, ShareError):
                     raise ShareError("Önceki kayıt geri yüklendi ancak WebDAV başlamadı. Sunucuda master-paylasim günlüğünü kontrol edin.")
                 os.unlink(self.pending)
-                raise ShareError("Paylaşım/ağ ayarı uygulanamadı; önceki kayıt geri yüklendi. Neden: %s" % cause)
+                raise ShareError("Paylaşım ayarı uygulanamadı; önceki kayıt geri yüklendi. Neden: %s" % cause)
             os.unlink(self.pending)
             return self.public()
 
-    def publish(self):
-        """The access projection (DD-191, DD-195; rebuild phase 4): WebDAV's internet site, the fixed rows' and the
-        applications' Caddy sites (master_publications.extra_sites) and the applications' local names
-        (master_publications.dns_text, DNSMASQ_CONF_DIR/modul-uygulama.conf), then caddy validate, the firewall,
-        dnsmasq's restart when the names changed and Caddy's reload. Any failure puts every previous file back
-        and names its step (DD-254). The caller owns the installer and share locks."""
-        e = self.env
-        active = self.wan_active()
-        target = os.path.join(e["CADDY_MODULES_DIR"], "paylasim-wan.caddy")
-        marker = os.path.join(e["RUNTIME_DIR"], "share-network-applied.json")
-        text = ""
-        if active:
-            from master_https import site
-            text = site(e, self.wan_info())
-        from master_publications import dns_path, dns_text, extra_sites, https_apps_active
-        from master_settings import SettingsError, atomic as atomic_text, read_regular
-        try:
-            extras = extra_sites(e)
-            apps_wan = https_apps_active(e)
-            names_path, names = dns_path(e), dns_text(e)
-            previous_extras = {}
-            for name in extras:
-                try:
-                    previous_extras[name] = read_regular(os.path.join(e["CADDY_MODULES_DIR"], name))[0].decode()
-                except FileNotFoundError:
-                    previous_extras[name] = ""
-            try:
-                previous_names = read_regular(names_path)[0].decode()
-            except FileNotFoundError:
-                previous_names = ""
-        except (SettingsError, OSError, ValueError, KeyError) as err:
-            raise ShareError("Caddy yayın kaydı uygulanamadı%s." % (": " + str(err) if isinstance(err, SettingsError) else "")) from err
-        try:
-            with open(target, encoding="utf-8") as stream:
-                previous = stream.read()
-        except FileNotFoundError:
-            previous = ""
-        # A removed file is an empty entry only until it is gone; the signature holds the files that exist.
-        signature = {"config": text, "wan": active, "extra": {k: v for k, v in extras.items() if v}, "apps_wan": apps_wan,
-                     "names": names}
-        try:
-            with open(marker, encoding="utf-8") as stream:
-                applied = json.load(stream)
-        except (OSError, ValueError):
-            applied = None
-        if previous == text and previous_extras == extras and previous_names == names and applied == signature:
-            return
-        # Always remove the success marker first: interrupted reloads retry, even
-        # when the disk projection already matches. Credential rollback is separate.
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(marker)
-        def write_config(content):
-            if not content:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(target)
-                return
-            fd, temp = tempfile.mkstemp(prefix=".share-wan-", dir=e["CADDY_MODULES_DIR"])
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    stream.write(content)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                    os.fchmod(stream.fileno(), 0o644)
-                os.replace(temp, target)
-            finally:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(temp)
-        env = dict(os.environ, TAILSCALE_IPV4=e["TAILSCALE_IPV4"], STATE_FILE=self.state)
-        def write_extras(values):
-            for name, content in values.items():
-                path = os.path.join(e["CADDY_MODULES_DIR"], name)
-                if content:
-                    atomic_text(path, content, 0o644)
-                else:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(path)
-        def write_names(content):
-            if content:
-                atomic_text(names_path, content, 0o644)
-            else:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(names_path)
-        # dnsmasq reads its names at start: restart it when the file changes, and when the last applied projection
-        # had other names (a settings rollback puts the previous file back before it publishes again).
-        names_changed = previous_names != names or (isinstance(applied, dict) and applied.get("names", names) != names)
-        names_restarted = False
-        # DD-254: the operator sees which step failed and the reason its tool printed.
-        step = "Caddy dosyaları yazılamadı"
-        try:
-            write_config(text)
-            write_extras(extras)
-            write_names(names)
-            if names_changed:
-                step = "yerel ad yapılandırması geçersiz"
-                subprocess.run(dns_check(e), check=True, timeout=15, capture_output=True)
-            step = "Caddy yapılandırması geçersiz"
-            subprocess.run(["caddy", "validate", "--config", e["CADDYFILE"], "--adapter", "caddyfile"],
-                           check=True, timeout=15, capture_output=True, env=env)
-            # Apply restrictions before opening a listener; existing manual denials
-            # stay ahead of the base permission. Caddy reload never opens panel ports.
-            step = "güvenlik duvarı uygulanamadı"
-            subprocess.run([os.path.join(e["SBIN_DIR"], "master-firewall")], check=True, timeout=30, capture_output=True, env=env)
-            if names_changed:
-                step = "yerel adlar (dnsmasq) yeniden başlatılamadı"
-                names_restarted = True
-                subprocess.run(["systemctl", "restart", "dnsmasq"], check=True, timeout=20, capture_output=True)
-            step = "Caddy yeniden yüklenemedi"
-            reload_started = int(time.time())
-            try:
-                subprocess.run(["systemctl", "reload", "caddy"], check=True, timeout=30, capture_output=True)
-            except subprocess.CalledProcessError as err:
-                if subprocess.run(["systemctl", "is-active", "--quiet", "caddy"], timeout=10).returncode == 0:
-                    # systemctl only says the job failed; Caddy's own reason is in its journal.
-                    with contextlib.suppress(OSError, subprocess.SubprocessError):
-                        journal = subprocess.run(["journalctl", "-u", "caddy", "--since", "@%d" % reload_started,
-                                                  "-o", "cat", "-n", "50", "--no-pager"],
-                                                 timeout=10, capture_output=True, text=True).stdout
-                        err.stderr = (journal or "").encode("utf-8") or err.stderr
-                    raise
-                # DD-182: Caddy is down, e.g. it could not bind a WAN address the provider
-                # took away. Start it with this projection; the next guard run confirms it.
-                subprocess.run(["systemctl", "reset-failed", "caddy"], timeout=10, capture_output=True)
-                subprocess.run(["systemctl", "start", "--no-block", "caddy"], timeout=10, capture_output=True)
-                return
-            atomic(marker, signature)
-        except (OSError, SettingsError, subprocess.SubprocessError) as err:
-            write_config(previous)
-            write_extras(previous_extras)
-            write_names(previous_names)
-            if names_restarted:
-                # dnsmasq answers the previous names again (best effort; the error below names the step).
-                with contextlib.suppress(OSError, subprocess.SubprocessError):
-                    subprocess.run(["systemctl", "restart", "dnsmasq"], timeout=20, capture_output=True)
-            reason = failure_reason(err)
-            raise ShareError("WAN dinleyicisi/güvenlik duvarı uygulanamadı (%s%s); önceki yayın geri yüklendi."
-                             % (step, ": " + reason if reason else "")) from err
-
     def guard(self):
+        """Finishes an interrupted share change from its snapshot; the timer runs it."""
         with contextlib.ExitStack() as stack:
             for name in ("install.lock", "paylasim.lock"):
                 stream = stack.enter_context(open(os.path.join(self.env["RUNTIME_DIR"], name), "a"))
@@ -645,10 +341,7 @@ class Manager:
             if os.path.exists(self.pending):
                 atomic(self.path, load(self.pending))
                 self.restart()
-                self.publish()
                 os.unlink(self.pending)
-            else:
-                self.publish()
 
     def restart(self):
         # Explicit user changes must not exhaust the automatic crash restart limit.
@@ -685,30 +378,18 @@ class Manager:
 
 
 def main():
-    from master_settings import SettingsError
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", default=os.environ.get("STATE_FILE", "/etc/master-stack/state.env"))
-    parser.add_argument("action", choices=("prepare", "status", "save", "remove", "publish", "guard", "wan-firewall"))
+    parser.add_argument("action", choices=("prepare", "status", "save", "remove", "guard"))
     args = parser.parse_args()
     try:
         manager = Manager(args.state)
-        if args.action == "wan-firewall":
-            # Konsol and the applications' internet names (DD-195, rebuild phase 4) share the HTTPS port with
-            # WebDAV and its budgets.
-            from master_publications import https_apps_active
-            https_apps = bool(https_apps_active(manager.env))
-            print(int(manager.wan_active() or https_apps), WAN_SOCKET_PER_IP, WAN_SOCKET_TOTAL,
-                  int(manager.env["SHARE_HTTPS_PORT"]) if https_apps else manager.wan_info()["port"])
-            return
-        if args.action in ("publish", "guard"):
+        if args.action in ("prepare", "guard"):
             getattr(manager, args.action)()
-            return
-        if args.action == "prepare":
-            manager.prepare()
             return
         result = manager.public() if args.action == "status" else manager.change(args.action, json.loads(sys.stdin.read(65537)))
         print(json.dumps(result, ensure_ascii=False))
-    except (ShareError, SettingsError, OSError, ValueError, KeyError, TypeError, RecursionError) as err:
+    except (ShareError, OSError, ValueError, KeyError, TypeError, RecursionError) as err:
         print(json.dumps({"error": str(err) if isinstance(err, ShareError) else "Paylaşım kaydı işlenemedi; kurulumu kontrol edin."}, ensure_ascii=False))
         sys.exit(1)
 

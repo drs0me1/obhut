@@ -4,26 +4,22 @@
 Netavark owns DNAT/SNAT. We own only one nft inet table with a forward and an input
 chain at priority -10; an ACCEPT in Netavark/Tailscale's filter chains cannot bypass
 its DROP. The input chain closes the host itself to containers (DD-229). No foreign
-table is flushed. The locked writers (master-firewall and the container worker) install it;
-container units only check it before they start, including at boot, and retry until it is in
-place (DD-223).
+table is flushed. The locked writer (master-firewall) installs it; a container unit only checks
+it before it starts, including at boot, and retries until it is in place (DD-223).
 
-Its input is the application records (master_applications.guard_input): each application's bridge
-and its publications. An address row's pool port is published on 127.0.0.1, which the host reaches
-through OUTPUT DNAT and needs no forward rule. An open raw row (rebuild phase 4) is published on the
-Tailscale or the WAN IPv4 address: it gets one ingress permit per publication (out to the application's
-bridge, in from tailscale0 or the WAN interface, IPv4, its protocol, a DNAT of exactly that original
-address and host port to the container port; DD-217's rule). The permit is written only while the
-address is the host's now (read from the interfaces, not from state.env): one the host no longer has
-gets none, so nothing reaches it (DD-217's lesson: refusing such a mismatch stopped the firewall), and
-the address refresh (master_container_worker --adres-yenile) moves the unit. Any other publication
-(another scope, an address that is not an IPv4 address, a pool port off loopback) fails the whole guard
-closed. IPv6 ingress to managed bridges is denied.
+Its input is services(env): each bridge of the base and its publications. A port published on
+127.0.0.1 is reached by the host through OUTPUT DNAT and needs no forward rule. A port published on
+the Tailscale or the WAN IPv4 address gets one ingress permit per publication (out to its bridge, in
+from tailscale0 or the WAN interface, IPv4, its protocol, a DNAT of exactly that original address and
+host port to the container port; DD-217's rule). The permit is written only while the address is the
+host's now (read from the interfaces, not from state.env): one the host no longer has gets none, so
+nothing reaches it (DD-217's lesson: refusing such a mismatch stopped the firewall). IPv6 ingress to
+the bridges is denied.
 
-DD-294: Konsol manages every container now, also one it did not install, and such a container may publish a
-port on any address; Netavark's DNAT then takes the connection past the host's input rules. A connection that
-came in on the WAN interface and was DNAT'd to anything but Konsol's own bridges is dropped (from Tailscale it
-passes); a missing or invalid WAN interface fails the guard closed like any other missing value.
+DD-294: a container the base did not install may publish a port on any address; Netavark's DNAT then
+takes the connection past the host's input rules. A connection that came in on the WAN interface and
+was DNAT'd to anything but the base's own bridges is dropped (from Tailscale it passes); a missing or
+invalid WAN interface fails the guard closed like any other missing value.
 
   apply(env, run=runner); check(env, run=runner)
 runner(argv, timeout=20) returns CompletedProcess or (rc, stdout, stderr).
@@ -167,42 +163,9 @@ def env_read(path):
     return out
 
 
-SCOPES = ("local", "tailscale", "internet")
-
-
-def _publication(pub):
-    """A publication the guard understands: a pool port on 127.0.0.1 (TCP) or a raw port on an IPv4 address."""
-    def port(value):
-        return type(value) is int and 0 < value < 65536
-    if not (isinstance(pub, dict) and set(pub) == {"service", "port", "protocol", "scope", "host_ip", "host_port"}
-            and pub["scope"] in SCOPES and pub["protocol"] in ("tcp", "udp") and port(pub["port"]) and port(pub["host_port"])):
-        return False
-    if pub["scope"] == "local":
-        return pub["host_ip"] == "127.0.0.1" and pub["protocol"] == "tcp"
-    try:
-        address = ipaddress.IPv4Address(pub["host_ip"])
-    except (ValueError, TypeError):
-        return False
-    return str(address) == pub["host_ip"] and not (address.is_loopback or address.is_unspecified or address.is_multicast
-                                                   or address.is_link_local)
-
-
-def applications(env):
-    """Each application's bridge and publications, from its record (fail closed on anything unreadable)."""
-    import master_applications
-    try:
-        rows = master_applications.guard_input(env)
-    except Exception as err:  # noqa: BLE001 - fail closed: a record the guard cannot read keeps the old rules
-        raise NetworkError("Uygulama kayıtları okunamadı; ağ kuralları korunuyor.", 503) from err
-    _, prefix = _config(env)
-    for row in rows:
-        if not re.fullmatch(re.escape(prefix) + r"[0-9a-f]{10}", str(row.get("interface", ""))):
-            raise NetworkError("Uygulama köprüsünün adı geçersiz.", 503)
-        for pub in row.get("publications", []):
-            if not _publication(pub):
-                raise NetworkError("Uygulama yayını yalnız 127.0.0.1 ya da sunucunun Tailscale veya internet IPv4 "
-                                   "adresi üzerinde olabilir; ağ kuralları korunuyor.", 503)
-    return rows
+def services(env):
+    """[{"app", "interface", "publications"}]: the base's bridges. It has none."""
+    return []
 
 
 def _match(left, right, op="=="):
@@ -251,8 +214,8 @@ def policy(env, apps, run=None):
                    _match({"fib": {"result": "type", "flags": ["daddr", "iif"]}}, "local"), {"return": None})
     input_rule({"drop": None})
     # DD-294: a port published by a container Obhut did not install is not reachable from the internet: a connection
-    # in on the WAN interface, DNAT'd to anything but Konsol's bridges, is dropped before any other rule. Konsol's own
-    # raw rows reach their bridges through the permits below; the exit node and WireGuard are never DNAT'd.
+    # in on the WAN interface, DNAT'd to anything but the base's bridges, is dropped before any other rule. The base's own
+    # publications reach their bridges through the permits below; the exit node and WireGuard are never DNAT'd.
     rule(_match(meta("iifname"), _iface(env.get("WAN_INTERFACE", ""))), _match(meta("oifname"), prefix + "*", "!="),
          _match(ct("direction"), "original"), _match(ct("status"), "dnat", "in"), {"drop": None})
     # DD-181/DD-224: traffic that neither leaves nor enters a bridge (exit node, WireGuard) passes after one rule.
@@ -273,7 +236,7 @@ def policy(env, apps, run=None):
                                address if block.prefixlen == 32 else {"prefix": {"addr": address, "len": block.prefixlen}}),
              {"drop": None})
     rule(_match(meta("oifname"), prefix + "*", "!="), {"return": None})
-    # Bridge-local peers (an application's services) are governed by Netavark's network isolation; no
+    # Bridge-local peers (one bridge's containers) are governed by Netavark's network isolation; no
     # blanket interbridge permit. Publications on 127.0.0.1 reach the bridge from the host's OUTPUT path.
     for bridge in sorted({row["interface"] for row in apps}):
         rule(_match(meta("iifname"), bridge), _match(meta("oifname"), bridge), {"return": None})
@@ -350,7 +313,7 @@ def same_policy(expected, actual):
 
 def check(env, run=None):
     table, _ = _config(env)
-    expected = policy(env, applications(env), run=run)
+    expected = policy(env, services(env), run=run)
     rc, out, err = _result(run, ["nft", "-j", "list", "table", "inet", table])
     if rc and re.search(r"No such file|does not exist", err, re.I):
         raise NetworkError("Konteyner yönlendirme koruması eksik veya güncel değil.", 503)
@@ -367,7 +330,7 @@ def check(env, run=None):
 
 def apply(env, run=None):
     table, _ = _config(env)
-    objects = policy(env, applications(env), run=run)
+    objects = policy(env, services(env), run=run)
     rc, _, err = _result(run, ["nft", "-j", "list", "table", "inet", table])
     if rc and not re.search(r"No such file|does not exist", err, re.I):
         raise NetworkError("Konteyner güvenlik duvarı okunamadı.", 503)

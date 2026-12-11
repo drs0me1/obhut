@@ -4,7 +4,8 @@
 # DD-272: WireGuard ağlarını bu betik kendisi okur (WG_NETWORKS_FILE) ve kuralları yalnız o
 # yazar ve denetler: her ağ için WAN UDP ucu, tailnet izni, internet-only yönlendirme (DD-177) ve
 # NAT. WireGuard durdurulmuşsa (WG_STOPPED_FILE, DD-229) hiçbiri yoktur; a network closed on its own
-# (its wg-quick unit disabled) has none either. Bozuk bir kayıt satırı
+# (its wg-quick unit disabled) has none either. WAN'dan yalnız SSH, Tailscale'in UDP portu ve açık
+# WireGuard ağlarının UDP portları açıktır. Bozuk bir kayıt satırı
 # hiçbir kuralı değiştirmez; korumasız açılışta kurtarma erişimi kalır.
 set -Eeuo pipefail
 
@@ -35,6 +36,7 @@ source "$STATE_FILE"
 # (resolve_wan_interface). Diğer değerler state'ten zorunlu (DD-66).
 : "${TAILSCALE_IF:?}"
 : "${CHAIN_INPUT:?}"
+: "${CHAIN_SETTINGS:?}"
 : "${CHAIN_STAGING_PREFIX:?}"
 : "${SSH_PUBLIC_PORT:?}"
 : "${TAILSCALE_UDP_PORT:?}"
@@ -59,22 +61,6 @@ ICMP6_TYPES=(destination-unreachable packet-too-big time-exceeded parameter-prob
 # WireGuard'ın kayıttaki ağları: arayüz, UDP portu, alt ağ IPv4/IPv6. Önce kayıt doğrulanır;
 # bozuk kayıt mevcut korumayı tutar.
 VPN_IFACES=() VPN_PORTS=() VPN_NET4=() VPN_NET6=()
-SHARE_WAN_ACTIVE=0 SHARE_SOCKET_IP=0 SHARE_SOCKET_TOTAL=0 SHARE_WAN_PORT=0
-load_share_wan() {
-    local values pattern
-    [[ -n "${SHARE_WAN_BACKEND:-}" ]] || return 0
-    values="$(python3 "$SBIN_DIR/master_shares.py" --state "$STATE_FILE" wan-firewall)" ||
-        die "WebDAV WAN kaydı okunamadı; kurallar değiştirilmedi"
-    # Exactly one four-field record; a missing port must never reopen plain HTTP.
-    pattern='^[01][[:blank:]]+[1-9][0-9]{0,9}[[:blank:]]+[1-9][0-9]{0,9}[[:blank:]]+[1-9][0-9]{0,4}$'
-    [[ "$values" =~ $pattern ]] || die "WebDAV WAN sınırları veya portu geçersiz"
-    read -r SHARE_WAN_ACTIVE SHARE_SOCKET_IP SHARE_SOCKET_TOTAL SHARE_WAN_PORT <<<"$values"
-    [[ "$SHARE_WAN_PORT" -le 65535 &&
-        ( "$SHARE_WAN_PORT" == "${SHARE_PORT:-}" || "$SHARE_WAN_PORT" == "${SHARE_HTTPS_PORT:-}" ) ]] ||
-        die "WebDAV WAN portu geçersiz"
-    [[ "$SHARE_SOCKET_IP" -le "$SHARE_SOCKET_TOTAL" && "$SHARE_SOCKET_TOTAL" -le 4294967295 ]] ||
-        die "WebDAV WAN sınırları geçersiz"
-}
 # DD-136/143: kayıt satırı (sekmeyle) arayüz, UDP portu, sabit inet alanı (DD-177), sunucu IPv4, alt
 # ağ IPv4, sunucu IPv6, alt ağ IPv6, varsayılan DNS ve etikettir. DD-229: durdurulmuş WireGuard'ın
 # kaydı korunur ama hiçbir portu ya da kuralı açılmaz. Kayıt dışı bir kapsam ya da eksik alan betiği
@@ -307,9 +293,6 @@ apply_input4() {
     for ((i = 0; i < ${#VPN_IFACES[@]}; i++)); do
         "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p udp --dport "${VPN_PORTS[i]}" -j ACCEPT
     done
-    if [[ "$SHARE_WAN_ACTIVE" == 1 ]]; then
-        "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p tcp --dport "$SHARE_WAN_PORT" -j ACCEPT
-    fi
     "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -j DROP
     "$bin" -w 5 -A "$staging" -j DROP
     activate_named "$bin" INPUT "$staging" "$CHAIN_INPUT"
@@ -487,7 +470,6 @@ check_chain_shape() {
 wan_allow_pairs() {
     printf '%s\n' "udp $TAILSCALE_UDP_PORT" "tcp $SSH_PUBLIC_PORT"
     [[ "$1" == v4 ]] || return 0
-    [[ "$SHARE_WAN_ACTIVE" != 1 ]] || printf 'tcp %s\n' "$SHARE_WAN_PORT"
     # Ağ yoksa dizi boştur; bash 3.2'de "boş dizi + set -u" hata verir (DD-143).
     [[ "${#VPN_PORTS[@]}" -eq 0 ]] || printf 'udp %s\n' "${VPN_PORTS[@]}"
     return 0
@@ -608,53 +590,39 @@ check_nat_chain() {
     check_rule_count "$bin" "$CHAIN_NAT" "$#"
 }
 
-# DD-156: structured operator rules are separate from the fixed baseline and
-# precede ts-input (whose blanket tailnet ACCEPT would otherwise bypass denies).
-# No Tailscale-owned chain is edited. Values are emitted by the validated helper;
-# no eval, shell commands or arbitrary match expressions are accepted.
+# DD-172: the tailnet allowlist sits in CHAIN_SETTINGS at position 1 of INPUT, before ts-input, whose
+# blanket tailnet ACCEPT would otherwise admit every new tailnet connection to the host (CHAIN_INPUT runs
+# behind ts-input). The same chain drops every WireGuard interface first: ts-input also accepts its UDP
+# port from any interface. No Tailscale-owned chain is edited. Values are emitted by the validated
+# helper; no eval, shell commands or arbitrary match expressions are accepted.
 SETTINGS4="" SETTINGS6=""
 load_settings_rules() {
-    local ports family proto port line core4="" core6=""
-    [[ -n "${SETTINGS_FILE:-}" ]] || return 0
-    SETTINGS4="$(python3 "$SBIN_DIR/master_settings.py" rules 4 "$WAN_INTERFACE")" || die "Konsol IPv4 kuralları okunamadı"
-    SETTINGS6="$(python3 "$SBIN_DIR/master_settings.py" rules 6 "$WAN_INTERFACE")" || die "Konsol IPv6 kuralları okunamadı"
-    if [[ "$SHARE_WAN_ACTIVE" == 1 ]]; then
-        # Before operator ACCEPT rules: cap even unauthenticated idle TCP sockets.
-        # Existing manual DENY rules remain effective; no third-party chains touched.
-        line="-i $WAN_INTERFACE -p tcp --dport $SHARE_WAN_PORT -m connlimit --connlimit-above $SHARE_SOCKET_TOTAL --connlimit-mask 0 --connlimit-saddr -m comment --comment konsol-base:share-total -j REJECT --reject-with tcp-reset"
-        core4="$line"$'\n'
-        line="-i $WAN_INTERFACE -p tcp --dport $SHARE_WAN_PORT -m connlimit --connlimit-above $SHARE_SOCKET_IP --connlimit-mask 32 --connlimit-saddr -m comment --comment konsol-base:share-ip -j REJECT --reject-with tcp-reset"
-        SETTINGS4="$core4$line"$'\n'"$SETTINGS4"
-        core4=""
-    fi
+    local ports family proto port line
     ports="$(python3 "$SBIN_DIR/master_settings.py" tailnet-ports)" || die "Tailscale izinleri okunamadı"
     while read -r family proto port; do
         [[ "$family" =~ ^[46]$ && "$proto" =~ ^(tcp|udp)$ && "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] ||
             die "Tailscale port kaydı geçersiz; kurallar değiştirilmedi"
         line="-i $TAILSCALE_IF -p $proto --dport $port -m comment --comment konsol-base:tail-$proto-$port -j RETURN"
-        if [[ "$family" == 4 ]]; then core4+="$line"$'\n'; else core6+="$line"$'\n'; fi
+        if [[ "$family" == 4 ]]; then SETTINGS4+="$line"$'\n'; else SETTINGS6+="$line"$'\n'; fi
     done <<<"$ports"
     # Registered WireGuard endpoints are requirements, including access over tailnet.
     # Do not infer obsolescence from peer counts or traffic counters.
     for port in ${VPN_PORTS[@]+"${VPN_PORTS[@]}"}; do
         line="-i $TAILSCALE_IF -p udp --dport $port -m comment --comment konsol-base:wg-$port -j RETURN"
-        core4+="$line"$'\n'; core6+="$line"$'\n'
+        SETTINGS4+="$line"$'\n'; SETTINGS6+="$line"$'\n'
     done
     # Ping/error control traffic has no service port; IPv6 PMTU/NDP must survive.
-    core4+="-i $TAILSCALE_IF -p icmp -m comment --comment konsol-base:icmp -j RETURN"$'\n'
-    core6+="-i $TAILSCALE_IF -p ipv6-icmp -m comment --comment konsol-base:icmp -j RETURN"$'\n'
+    SETTINGS4+="-i $TAILSCALE_IF -p icmp -m comment --comment konsol-base:icmp -j RETURN"$'\n'
+    SETTINGS6+="-i $TAILSCALE_IF -p ipv6-icmp -m comment --comment konsol-base:icmp -j RETURN"$'\n'
     line="-i $TAILSCALE_IF -m comment --comment konsol-base:tail-drop -j DROP"
-    # Operator overrides remain first; the default deny MUST precede ts-input,
-    # whose blanket ACCEPT would bypass a restriction inside CHAIN_INPUT.
-    SETTINGS4+=$'\n'"$core4$line"
-    SETTINGS6+=$'\n'"$core6$line"
+    SETTINGS4+="$line"
+    SETTINGS6+="$line"
 }
 apply_settings_rules() {
     local bin="$1" rules="$2" staging line i
     local -a args
-    [[ -n "${SETTINGS_FILE:-}" ]] || return 0
     staging="$(create_staging "$bin" "${CHAIN_STAGING_PREFIX}USER-")"
-    # Before established/ICMP and ts-input: no old flow or override bypass.
+    # Before established/ICMP and ts-input: no old flow bypasses the WireGuard drop.
     for ((i = 0; i < ${#VPN_IFACES[@]}; i++)); do
         "$bin" -w 5 -A "$staging" -i "${VPN_IFACES[i]}" -j DROP
     done
@@ -678,9 +646,8 @@ apply_settings_rules() {
 check_settings_rules() {
     local bin="$1" rules="$2" line expected=2 actual listing ids="" actual_ids i
     local -a args
-    [[ -n "${SETTINGS_FILE:-}" ]] || return 0
     check_jump_exactly_one "$bin" INPUT "$CHAIN_SETTINGS"
-    [[ "$(input_line "$bin" "$CHAIN_SETTINGS")" == 1 ]] || die "$bin: Konsol kuralları INPUT başında değil"
+    [[ "$(input_line "$bin" "$CHAIN_SETTINGS")" == 1 ]] || die "$bin: tailnet izin listesi INPUT başında değil"
     for ((i = 0; i < ${#VPN_IFACES[@]}; i++)); do
         check_rule "$bin" "$CHAIN_SETTINGS" -i "${VPN_IFACES[i]}" -j DROP
         expected=$((expected + 1))
@@ -691,20 +658,20 @@ check_settings_rules() {
         [[ -n "$line" ]] || continue
         read -r -a args <<<"$line"
         check_rule "$bin" "$CHAIN_SETTINGS" "${args[@]}"
-        ids="$ids$(sed -n 's/.*--comment \(konsol\(-base\)\{0,1\}:[a-zA-Z0-9_-]*\).*/\1/p' <<<"$line") "
+        ids="$ids$(sed -n 's/.*--comment \(konsol-base:[a-zA-Z0-9_-]*\).*/\1/p' <<<"$line") "
         expected=$((expected + 1))
     done <<<"$rules"
     listing="$("$bin" -w 5 -S "$CHAIN_SETTINGS" | grep "^-A $CHAIN_SETTINGS " || true)"
     actual="$(grep -c . <<<"$listing" || true)"
-    [[ "$actual" -eq "$expected" ]] || die "$bin: Konsol zincirinde beklenmeyen kural var"
+    [[ "$actual" -eq "$expected" ]] || die "$bin: tailnet zincirinde beklenmeyen kural var"
     for ((i = 0; i < ${#VPN_IFACES[@]}; i++)); do
         [[ "$(sed -n "$((i + 1))p" <<<"$listing")" == "-A $CHAIN_SETTINGS -i ${VPN_IFACES[i]} -j DROP" ]] ||
-            die "$bin: VPN engeli Konsol zincirinin başında değil"
+            die "$bin: VPN engeli tailnet zincirinin başında değil"
     done
     [[ "$(sed -n "$((${#VPN_IFACES[@]} + 1))p" <<<"$listing")" == "-A $CHAIN_SETTINGS -i lo -j RETURN" &&
-        "$(sed -n "$((${#VPN_IFACES[@]} + 2))p" <<<"$listing")" == "-A $CHAIN_SETTINGS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN" ]] || die "$bin: Konsol koruma kurallarının sırası bozuk"
-    actual_ids="$(sed -n 's/.*--comment "\{0,1\}\(konsol\(-base\)\{0,1\}:[a-zA-Z0-9_-]*\)"\{0,1\}.*/\1/p' <<<"$listing" | tr '\n' ' ')"
-    [[ "$actual_ids" == "$ids" ]] || die "$bin: Konsol kullanıcı kurallarının sırası bozuk"
+        "$(sed -n "$((${#VPN_IFACES[@]} + 2))p" <<<"$listing")" == "-A $CHAIN_SETTINGS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN" ]] || die "$bin: tailnet zincirinin koruma kurallarının sırası bozuk"
+    actual_ids="$(sed -n 's/.*--comment "\{0,1\}\(konsol-base:[a-zA-Z0-9_-]*\)"\{0,1\}.*/\1/p' <<<"$listing" | tr '\n' ' ')"
+    [[ "$actual_ids" == "$ids" ]] || die "$bin: tailnet izin listesinin sırası bozuk"
 }
 
 # Each recovery chain is all-or-nothing: an incomplete INPUT guard is never
@@ -740,7 +707,7 @@ startup_forward_guard() {
 }
 
 # An unreadable registry must not leave a fresh boot unfiltered. Existing owned
-# policies (including manual denies) stay intact. A cold family gets a minimal
+# policies stay intact. A cold family gets a minimal
 # recovery guard BEFORE ts-input; full --check still fails, keeping Caddy/WG shut.
 startup_failure() {
     local rc=$? bin
@@ -749,7 +716,7 @@ startup_failure() {
     for bin in iptables ip6tables; do
         if "$bin" -w 5 -C INPUT -j "$CHAIN_INPUT" 2>/dev/null &&
             "$bin" -w 5 -C "$CHAIN_INPUT" -j DROP 2>/dev/null &&
-            { [[ -z "${SETTINGS_FILE:-}" ]] || [[ "$(input_line "$bin" "$CHAIN_SETTINGS")" == 1 ]]; }; then
+            [[ "$(input_line "$bin" "$CHAIN_SETTINGS")" == 1 ]]; then
             continue
         fi
         if startup_input_guard "$bin"; then
@@ -771,10 +738,9 @@ fi
 trap startup_failure EXIT
 container_dns_iface >/dev/null
 load_wireguard_rules
-load_share_wan
 resolve_wan_interface
 load_settings_rules
-if [[ -n "${KONTEYNER_STATE_DIR:-}" ]]; then
+if [[ -n "${KONTEYNER_NFT_TABLE:-}" ]]; then
     # Netavark kendi NAT kurallarını tutar. Yalnız Konsol köprülerine gelen trafiğin
     # kapsamını ayrı inet tablosuyla sınırlarız; başka yazılımın zincirine dokunulmaz.
     if [[ "$MODE" == check ]]; then

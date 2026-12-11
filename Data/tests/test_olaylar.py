@@ -1,7 +1,7 @@
 """DD-259: Konsol's live events. The producer (one reader for every open stream, changed topics only,
 slow topics in their own thread, a per-channel stream limit); the activity drawer's operations and the
 pending change; and the stream through the real handler on a temporary Unix socket: headers, frames,
-heartbeat, the end of a stream, the limit and an internet session that ends while it is open."""
+heartbeat, the end of a stream and the limit. Generation 3: the jobs are the update and the repair only."""
 import json
 from pathlib import Path
 import socket
@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import test_resources
-from test_overview import Fixture
+from test_api import Fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import master_api  # noqa: E402
@@ -80,9 +80,9 @@ class ProducerTests(unittest.TestCase):
         events.subscribe("tailscale")
         with self.assertRaises(TooMany):
             events.subscribe("tailscale")
-        events.subscribe("internet")
+        events.subscribe("yerel")
         self.assertEqual(events.wait(0, 5)[1][0][0], "a")
-        for channel in ("tailscale", "tailscale", "internet"):
+        for channel in ("tailscale", "tailscale", "yerel"):
             events.unsubscribe(channel)
         events.thread.join(5)
         self.assertFalse(events.thread.is_alive())
@@ -111,23 +111,6 @@ class JobsTests(Fixture):
         master_api.check(master_api.ref("Islemler"), result)
         return result["items"]
 
-    def test_application_and_resource_jobs_from_the_dispatch_records(self):
-        now = int(time.time())
-        self.p.containers.jobs.update({
-            "a" * 32: {"id": "a" * 32, "action": "temizlik", "name": "Podman", "state": "running",
-                       "step": "Kaldırılıyor: ornek-veri", "updated_at": now - 5},
-            "b" * 32: {"id": "b" * 32, "action": "uygulama-yeniden-baslat", "name": "notlar", "state": "done", "updated_at": now - 10},
-            "c" * 32: {"id": "c" * 32, "action": "uygulama-kaldir", "name": "eski", "state": "failed", "error": "Kaldırma başarısız.",
-                       "updated_at": now - 20},
-            "d" * 32: {"id": "d" * 32, "action": "uygulama-baslat", "name": "dun", "state": "done", "updated_at": now - 3600}})
-        items = self.jobs(now=now)
-        self.assertEqual([(i["tur"], i["ad"], i["durum"], i["adim"], i["bitis"]) for i in items], [
-            ("uygulama", "eski · Kaldırma", "hata", "Kaldırma başarısız.", now - 20),
-            ("uygulama", "notlar · Yeniden başlatma", "tamam", "", now - 10),
-            ("konteyner", "Podman · Temizlik", "calisiyor", "Kaldırılıyor: ornek-veri", None)])
-        self.assertEqual([i["durum"] for i in self.jobs(now=now + panel.JOB_KEEP_SECONDS)], ["calisiyor"],
-                         "a finished operation is dropped in time; a running one stays")
-
     def test_the_update_and_the_repair(self):
         now = int(time.time())
         self.update_state.write_text("durum=calisiyor\nhedef=v2-300\n")
@@ -148,6 +131,11 @@ class JobsTests(Fixture):
                          [("hata", "İndirme başarısız", now - 30), ("tamam", "", now - 60)])
         self.assertEqual(self.jobs(now=now + panel.JOB_KEEP_SECONDS + 60), [])
 
+    def test_only_the_update_and_the_repair_are_jobs(self):
+        self.assertEqual(self.jobs(), [])
+        self.assertFalse(hasattr(self.p, "containers"), "no application or Podman operations any more")
+        self.assertEqual(master_api.SCHEMAS["Islem"]["properties"]["tur"]["enum"], ["guncelleme", "onarim"])
+
 
 class PendingTests(Fixture):
     def test_the_pending_change(self):
@@ -157,13 +145,29 @@ class PendingTests(Fixture):
             fh.write("SETTINGS_FILE=%s\nSETTINGS_PENDING_FILE=%s\nSETTINGS_DNS_FILE=%s\n"
                      % (self.root / "settings.json", pending, self.root / "dns.conf"))
         self.assertEqual(self.p.pending(), {"bekleyen": None})
-        pending.write_text(json.dumps({"id": "x1", "phase": "awaiting", "until": time.monotonic() + 42, "boot": "b",
-                                       "changes": {"web": True}}))
+        record = {"id": "x1", "phase": "awaiting", "until": time.monotonic() + 42, "boot": "b", "old_domain": "test",
+                  "candidate": {"domain": "ev"}, "changes": {"dns": False, "domain": True, "wireguard": False}}
+        pending.write_text(json.dumps(record))
         with patch.object(master_settings, "boot_id", return_value="b"):
             result = self.p.pending()
         master_api.check(master_api.ref("Bekleyen"), result)
-        self.assertEqual((result["bekleyen"]["id"], result["bekleyen"]["phase"], result["bekleyen"]["web"]), ("x1", "awaiting", True))
+        self.assertEqual((result["bekleyen"]["id"], result["bekleyen"]["phase"], result["bekleyen"]["domain"]),
+                         ("x1", "awaiting", {"old": "test", "new": "ev"}))
         self.assertIn(result["bekleyen"]["seconds"], (40, 41, 42))
+        self.assertNotIn("wireguard", result["bekleyen"])
+        # A WireGuard opening waiting for its 60 s confirmation names its action; after a reboot no time is left.
+        record["changes"] = {"dns": False, "domain": False, "wireguard": {"eylem": "ag-ac", "iface": "wg1"}}
+        pending.write_text(json.dumps(record))
+        with patch.object(master_settings, "boot_id", return_value="other"):
+            result = self.p.pending()
+        master_api.check(master_api.ref("Bekleyen"), result)
+        self.assertEqual((result["bekleyen"]["wireguard"], result["bekleyen"]["seconds"]), ({"eylem": "ag-ac", "iface": "wg1"}, 0))
+        self.assertNotIn("domain", result["bekleyen"])
+
+    def test_the_panel_publishes_every_topic_the_route_declares(self):
+        topics = {topic.name for topic in self.p.events.topics}
+        events = next(r for r in master_api.ROUTES if r.name == "olaylar").events
+        self.assertEqual(topics | {"kapat"}, set(events))
 
 
 def read_stream(sock_path, headers, timeout=6):
@@ -204,7 +208,7 @@ class StreamTests(Fixture):
                 pass
         Handler.panel = self.p
         _server, self.sock = test_resources.start_unix(self, Handler)
-        for name, value in (("STREAM_SECONDS", 1.2), ("STREAM_HEARTBEAT_SECONDS", 0.3), ("STREAM_CHECK_SECONDS", 0.2)):
+        for name, value in (("STREAM_SECONDS", 1.2), ("STREAM_HEARTBEAT_SECONDS", 0.3)):
             patch.object(panel, name, value).start()
         self.addCleanup(patch.stopall)
         self.value = {"cpu": [1.5], "sampled_at": 1}
@@ -244,25 +248,6 @@ class StreamTests(Fixture):
         self.assertEqual(status, 503)
         self.assertIn("canlı akış", json.loads(body)["error"])
         self.assertEqual(test_resources.unix_get(self.sock, "/api/konsol/olaylar", {})[0], 403, "X-Konsol stays required")
-
-    def test_an_internet_stream_ends_with_its_session(self):
-        sessions = {"user": "operator"}
-
-        class Store:
-            @staticmethod
-            def user_for(token):
-                return sessions["user"] if token == "t0k3n" else None
-        patch.object(self.p, "public_open", return_value=True).start()
-        patch.object(self.p, "auth", return_value=Store()).start()
-        timer = threading.Timer(0.35, lambda: sessions.update(user=None))
-        timer.start()
-        self.addCleanup(timer.cancel)
-        start = time.monotonic()
-        head, body = read_stream(self.sock, {"X-Konsol": "1", "X-Forwarded-For": "198.51.100.7", "X-Konsol-Kanal": "internet",
-                                             "Cookie": "%s=t0k3n" % panel.master_auth.COOKIE})
-        self.assertEqual(head[0], "HTTP/1.1 200 OK")
-        self.assertEqual(frames(body)[-1], ("kapat", {"neden": "oturum"}))
-        self.assertLess(time.monotonic() - start, 1.0, "it ended before the stream's time was up")
 
 
 if __name__ == "__main__":

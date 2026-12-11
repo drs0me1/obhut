@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.0.0] — 2026-12-11
+
+Generation 3, phase 1 (docs/nesil-3.md): the generic application engine and everything that served the public
+internet are removed. Build v2-283. Generation 3 installs only on a clean operating system: stage 0 stops,
+before any write, on a server that holds generation 2.
+
+- The application engine is gone: the Compose and Kubernetes readers, the inspector, the generator, the
+  application records and their workers, the loopback pool, drafts, jobs and image cleanup, and Podman's API
+  socket with Konsol's live container events. The container guard and the bind anchors stay.
+- Konsol is reached only from another Tailscale device, with no account and no sign-in: Caddy asks the backend's
+  device check (`/cihaz-denetle`) before every request. The Konsol account, its sessions, the sign-in page and
+  `master-konsol` are removed, and so is Konsol's internet name.
+- Nothing is served on the internet any more except SSH, Tailscale's UDP port and the open WireGuard networks' UDP
+  ports: no internet names for applications, Konsol or folder shares, no certificates, no TLS on 443, no plain-HTTP
+  WebDAV on the WAN and no public sign-in or socket budgets. Folder shares are on the tailnet only.
+- The firewall is fixed: the rule editor and its operator rules are removed. The tailnet allowlist stays at the
+  head of INPUT.
+- Sistem dosyaları (the root file view, its unit and socket), İşlem geçmişi, Gelişmiş and Erişim's read model are
+  removed.
+- `sudo obhut` keeps `durum`, `denetle`, `onar`, `guncelle` and `geri-al`; `hesap`, `uygulama` and `erisim` are
+  removed. Denetle ve onar no longer checks the system files unit, the account folder or Podman's API socket.
+
 ## [2.2.0] — 2026-10-29
 
 Podman, live and fully managed (DD-294). Build v2-282.

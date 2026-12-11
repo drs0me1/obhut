@@ -17,22 +17,19 @@ import test_files_upload as fixture
 fp = fixture.fp
 
 # Rebuild §2.3 and §7.4: the file backend has no route table of its own, so these are every path it answers.
-# Nothing else answers, the session check and the sign-in included (Caddy asks the root backend, DD-194). The
-# system view (DD-235) answers the same names under /api/sistem/, without the trash and with delete.
+# Nothing else answers, the session check and the sign-in included (Caddy asks the root backend, DD-194).
 GET_ROUTES = {"/api/state", "/api/list", "/api/trash", "/api/text", "/api/download"}
 POST_ROUTES = {"/api/upload", "/api/mkdir", "/api/rename", "/api/move", "/api/trash", "/api/trash/restore",
                "/api/trash/purge", "/api/trash/empty", "/api/text/save"}
-SYSTEM_GET_ROUTES = {"/api/state", "/api/list", "/api/text", "/api/download"}
-SYSTEM_POST_ROUTES = {"/api/upload", "/api/mkdir", "/api/rename", "/api/move", "/api/delete", "/api/text/save"}
 PROBES = {"/", "/api", "/api/", "/api/x", "/API/state", "/api/state/", "/api/state/x", "/api/list/x", "/api/trash/x",
           "/api/text/save/x", "/api/download/x", "/oturum-denetle", "/api/konsol/oturum/giris", "/api/konsol/kaynaklar",
-          "/api/sistem/state", "/giris.html", "/index.html"}
+          "/giris.html", "/index.html"}
 
 
 def unanswered(get_routes, post_routes):
     """Every (method, path) the backend must answer with 404: the probes and each method's routes for the
     other methods (HEAD is GET)."""
-    paths = PROBES | GET_ROUTES | POST_ROUTES | SYSTEM_GET_ROUTES | SYSTEM_POST_ROUTES
+    paths = PROBES | GET_ROUTES | POST_ROUTES
     return sorted((method, path) for method in ("GET", "HEAD", "POST") for path in paths
                   if path not in (post_routes if method == "POST" else get_routes))
 
@@ -69,8 +66,7 @@ class Stage3FilesTests(unittest.TestCase):
     def test_nothing_outside_its_routes_answers(self):
         # A route the lists below do not name fails here first: every quoted /api/ path in the source is one.
         source = fixture.SOURCE.read_text()
-        self.assertEqual(set(re.findall(r'"(/api/[a-z/]*)"', source)) - {"/api/", "/api/sistem"},
-                         GET_ROUTES | POST_ROUTES | SYSTEM_GET_ROUTES | SYSTEM_POST_ROUTES)
+        self.assertEqual(set(re.findall(r'"(/api/[a-z/]*)"', source)) - {"/api/"}, GET_ROUTES | POST_ROUTES)
         self.assertEqual({name for name in dir(fp.Handler) if name.startswith("do_")}, {"do_GET", "do_HEAD", "do_POST"})
         (self.root / "a.txt").write_text("x")
         files = Mock(spec=self.handler.panel.files)

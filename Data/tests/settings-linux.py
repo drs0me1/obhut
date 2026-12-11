@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""DD-156: real Linux binaries in a disposable network namespace and profile.
+"""DD-156: real Linux binaries in a disposable network namespace and profile: dnsmasq with the settings
+transaction's DNS section (generation 3 has no firewall rule editor; the firewall has its own suites).
 
 Run as root: unshare --net --fork python3 Data/tests/settings-linux.py
 Never uses the installed stack's configuration or controls its services.
@@ -7,7 +8,6 @@ Never uses the installed stack's configuration or controls its services.
 import copy
 import os
 from pathlib import Path
-import shutil
 import socket
 import struct
 import subprocess
@@ -49,27 +49,19 @@ def main():
         cmd("ip", "link", "set", name, "up")
     cmd("ip", "route", "add", "default", "dev", "eth0")
     cmd("ip", "addr", "add", "9.9.9.9/32", "dev", "lo")
-    for binary in ("iptables", "ip6tables"):
-        cmd(binary, "-N", "ts-input")
-        cmd(binary, "-A", "ts-input", "-i", "tailscale0", "-j", "ACCEPT")
-        cmd(binary, "-A", "INPUT", "-j", "ts-input")
     with tempfile.TemporaryDirectory(prefix="konsol-linux-") as temp:
         root = Path(temp)
         root.chmod(0o755)
         e = settings.env_read(DATA / "config/defaults.env")
         paths = {"SETTINGS_FILE": "etc/settings.json", "SETTINGS_PENDING_FILE": "etc/pending.json",
                  "SETTINGS_DNS_FILE": "dns/konsol.conf", "DNSMASQ_CONF_FILE": "dns/base.conf", "DNSMASQ_CONF_DIR": "dns",
-                 "UNIT_DIR": "units", "KONTEYNER_BIRIM_DIR": "quadlet", "RUNTIME_DIR": "run", "SERVER_ROOT": "srv",
-                 "DOWNLOADS_PATH": "srv/downloads", "SBIN_DIR": "bin", "SHARE_STATE_FILE": "etc/webdav.json",
-                 "WG_NETWORKS_FILE": "etc/networks", "WG_STOPPED_FILE": "etc/.durduruldu",
-                 "UYGULAMA_STATE_DIR": "etc/uygulamalar", "UYGULAMA_VERI_DIR": "veri"}
+                 "UNIT_DIR": "units", "RUNTIME_DIR": "run", "SERVER_ROOT": "srv",
+                 "DOWNLOADS_PATH": "srv/downloads", "SBIN_DIR": "bin",
+                 "WG_NETWORKS_FILE": "etc/networks", "WG_STOPPED_FILE": "etc/.durduruldu"}
         e.update({k: str(root / v) for k, v in paths.items()})
-        # The container guard has its own suite (containers-network-linux.py); the applications' records are this
-        # run's own, never the host's.
-        e["KONTEYNER_STATE_DIR"] = ""
         e.update(LOCAL_DOMAIN="ayc", WAN_INTERFACE="eth0", WAN_IPV4="192.0.2.1", TAILSCALE_IPV4="100.64.0.2",
                  DOWNLOADS_UID="1000", DOWNLOADS_GID="1000")
-        for name in ("etc", "bin", "dns", "units", "quadlet", "run", "srv/downloads", "srv/media"):
+        for name in ("etc", "bin", "dns", "units", "run", "srv/downloads", "srv/media"):
             (root / name).mkdir(parents=True, exist_ok=True)
         for p in [root / "srv", *(root / "srv").rglob("*")]:
             os.chown(p, 1000, 1000)
@@ -77,12 +69,6 @@ def main():
         e["STATE_FILE"] = str(state)
         state.write_text("".join(k + '="' + v + '"\n' for k, v in e.items()))
         (root / "etc/networks").write_text("")
-        shutil.copy(DATA / "scripts/firewall.sh", root / "bin/master-firewall")
-        (root / "bin/master-firewall").chmod(0o755)
-        # The installer's helpers as stage 4 places them: firewall.sh asks master_settings.py (rules, tailnet ports
-        # with the applications' Tailscale ports) and master_shares.py (DD-179: a WAN share is active).
-        for module in sorted((DATA / "panel").glob("master_*.py")):
-            shutil.copy(module, root / "bin" / module.name)
         def render(source):
             text = (DATA / source).read_text()
             for key, value in e.items():
@@ -107,10 +93,6 @@ def main():
             return cmd("dig", "@127.0.0.1", "-p", "15353", "+noedns", "+time=1", "+tries=1", name, "A")
         def adapter(argv, **kwargs):
             if argv[0] != "systemctl":
-                if argv[0] == e["SBIN_DIR"] + "/master-firewall":
-                    result = real_run(argv, **dict(kwargs, check=False))
-                    assert result.returncode == 0, result.stderr
-                    return result
                 return real_run(argv, **kwargs)
             action = argv[1]
             if argv[-1] == "master-settings-guard.timer":
@@ -130,9 +112,6 @@ def main():
         def apply(**data):
             with m.locked():
                 return m.apply(dict(revision=m.revision(), **data))
-        def confirm():
-            with m.locked():
-                m.confirm({"id": m.pending()["id"], "client": "100.64.0.9", "kanal": "tailscale"})
         forwarded = []
         upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         upstream.bind(("9.9.9.9", 53))
@@ -156,39 +135,19 @@ def main():
         thread.start()
         try:
             with patch.object(settings, "run", side_effect=adapter), patch.object(m, "dns_test", side_effect=dns_test):
-                m.firewall_apply()
-                ts_before = cmd("iptables", "-S", "ts-input")
-                rules = [dict(id="specific", name="Test", family=4, scope="wan", proto="tcp", port=12345, source="192.0.2.3/32", allow=True),
-                         dict(id="general", name="Test", family=4, scope="wan", proto="tcp", port=12345, source="", allow=False),
-                         dict(id="ipv6", name="Test6", family=6, scope="tail", proto="udp", port=12346, source="", allow=False)]
-                apply(firewall=rules)
-                for family, binary in ((4, "iptables"), (6, "ip6tables")):
-                    for row in m.rules(family):
-                        cmd(binary, "-C", e["CHAIN_SETTINGS"], *row)
-                    assert cmd(binary, "-S", "INPUT").splitlines()[1] == "-A INPUT -j " + e["CHAIN_SETTINGS"]
-                assert ts_before == cmd("iptables", "-S", "ts-input")
-                confirm()
-                m.firewall_apply()
-                cmd("iptables", "-D", e["CHAIN_SETTINGS"], *m.rules(4)[0])
-                cmd("iptables", "-I", e["CHAIN_SETTINGS"], "4", *m.rules(4)[0])
-                broken = real_run([e["SBIN_DIR"] + "/master-firewall", "--check"], env={"STATE_FILE": str(state)}, check=False)
-                assert broken.returncode != 0, "Kural sırası bozulması fark edilmedi"
-                m.firewall_apply()
-                apply(firewall=[])
-                m.rollback()
-                assert m.current()["firewall"] == rules
-                print("PASS real IPv4/IPv6 firewall, ordering, persistence, rollback, Tailscale ownership", flush=True)
                 start("dns")
                 assert "REFUSED" in dig("public.example")
                 d = copy.deepcopy(settings.DEFAULT["dns"])
-                # Rebuild phase 6: no managed name is switched off here (WebDAV's is Paylaşımlar' row's); the DNS
-                # object has no "disabled" key.
-                try:
-                    apply(dns=dict(copy.deepcopy(settings.DEFAULT["dns"]), disabled=["paylas.ayc"]))
-                except settings.SettingsError as err:
-                    assert str(err) == "DNS biçimi geçersiz.", err
-                else:
-                    raise AssertionError("the DNS settings took a disabled key")
+                # Rebuild phase 6: no managed name is switched off here; the DNS object has no "disabled" key.
+                # Generation 3: the firewall rules are no settings section any more.
+                for data, message in ((dict(dns=dict(copy.deepcopy(settings.DEFAULT["dns"]), disabled=["paylas.ayc"])),
+                                       "DNS biçimi geçersiz."), (dict(firewall=[]), "Bilinmeyen ayar alanı.")):
+                    try:
+                        apply(**data)
+                    except settings.SettingsError as err:
+                        assert str(err) == message, err
+                    else:
+                        raise AssertionError("the settings took %r" % data)
                 assert m.pending() is None
                 d.update(records=[dict(name="nas.ayc", target="192.0.2.10", enabled=True)], forward=True, servers=["9.9.9.9"])
                 result = apply(dns=d)

@@ -7,15 +7,15 @@ This exercises our actual nft guard with Netavark-shaped DNAT/SNAT and permissiv
 foreign filter chains, including what a container may open itself (DD-224): the
 internet yes; tailnet, WireGuard, private, link-local and IPv6 destinations no.
 DD-229: the container opens nothing on the host itself, only DNS on its bridge gateway.
-DD-271 (phases 3 and 4): the guard's input is an application record with its access rows. The
-address row is published on 127.0.0.1; an open raw row on the Tailscale or the WAN address passes
-only as its own DNAT, from its own interface (TCP and UDP); a closed raw row, another interface,
-another address or port, a direct packet to the bridge and an address the host no longer has find
-no permit; a publication the guard does not understand keeps the previous table.
+Generation 3: the guard's input is services(env) (the base's bridges and their publications; none yet,
+so this suite sets it). A port published on 127.0.0.1 needs no permit; a publication on the Tailscale
+or the WAN address passes only as its own DNAT, from its own interface (TCP and UDP); a port without
+a publication, another interface, another address or port, a direct packet to the bridge and an
+address the host no longer has find no permit; a missing value stops the apply and keeps the previous
+table.
 Real Podman/Quadlet lifecycle is a separate live check.
 """
 import importlib.util
-import json
 import os
 from pathlib import Path
 import socket
@@ -140,12 +140,10 @@ def main():
         probes += 1
     try:
         with tempfile.TemporaryDirectory(prefix="container-network-") as root:
-            env = dict(KONTEYNER_STATE_DIR=root, RUNTIME_DIR=root, UYGULAMA_STATE_DIR=root + "/uygulamalar",
-                       KONTEYNER_BRIDGE_PREFIX="ksl", KONTEYNER_NFT_TABLE="master_containers", TAILSCALE_IF="tailscale0", WAN_INTERFACE="eth0",
+            env = dict(RUNTIME_DIR=root, KONTEYNER_BRIDGE_PREFIX="ksl", KONTEYNER_NFT_TABLE="master_containers", TAILSCALE_IF="tailscale0", WAN_INTERFACE="eth0",
                        TAILSCALE_IPV4="100.64.0.1", WAN_IPV4="192.0.2.1",
                        VPN_BLOCK_DEST4=net.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"])
-            import master_applications
-            bridge = master_applications.interface(env, "probe")
+            bridge = "ksl0000000001"
             wan = peer("eth0", "192.0.2", "2001:db8:1")
             tail = peer("tailscale0", "100.64.0", "fd7a:115c:a1e0:1")
             wg = peer("wg0", "10.8.0", "fd00:3")
@@ -168,26 +166,18 @@ def main():
                         if time.monotonic() > deadline:
                             raise AssertionError("fixture echo server not ready: %d" % port)
                         time.sleep(.05)
-            # The application record the guard reads: an address on the loopback pool (8080/tcp), raw rows open to
-            # Tailscale (8081, TCP and UDP, host port 18081) and to the internet (8082, host port 18082), and a
-            # closed raw row (8080/udp) that a foreign NAT rule points at anyway.
-            directory = Path(env["UYGULAMA_STATE_DIR"]) / "probe"
-            directory.mkdir(parents=True, mode=0o700)
-            Path(env["UYGULAMA_STATE_DIR"]).chmod(0o700)
-            path, rows_path = directory / "yerler.json", directory / "erisim.json"
-            path.write_text(json.dumps({"revision": "a" * 32, "stopped": False, "ports": {"web:8080/tcp": 18080},
-                                        "secrets": {}, "images": {}}))
-            path.chmod(0o600)
-            rows = {"web:8080/tcp": {"tur": "adres", "ad": "probe", "tailscale_portu": None, "internet": ""},
-                    "web:8080/udp": {"tur": "ham", "kapsam": "kapali", "port": 18084}}
+            # What services(env) gives the guard: a port on 127.0.0.1 (8080/tcp, host port 18080), publications on the
+            # Tailscale address (8081, TCP and UDP, host port 18081) and on the WAN address (8082, host port 18082). 8080/udp
+            # has no publication, though a foreign NAT rule points at it anyway.
+            def publication(port, protocol, scope, address, host_port):
+                return {"service": "web", "port": port, "protocol": protocol, "scope": scope, "host_ip": address,
+                        "host_port": host_port}
+            open_rows = [publication(8080, "tcp", "local", "127.0.0.1", 18080)]
             for protocol in ("tcp", "udp"):
-                rows["web:8081/%s" % protocol] = {"tur": "ham", "kapsam": "tailscale", "port": 18081}
-                rows["web:8082/%s" % protocol] = {"tur": "ham", "kapsam": "internet", "port": 18082}
-
-            def write_rows(value):
-                rows_path.write_text(json.dumps({"satirlar": value}))
-                rows_path.chmod(0o600)
-            write_rows(rows)
+                open_rows.append(publication(8081, protocol, "tailscale", "100.64.0.1", 18081))
+                open_rows.append(publication(8082, protocol, "internet", "192.0.2.1", 18082))
+            current = [[{"app": "probe", "interface": bridge, "publications": open_rows}]]
+            net.services = lambda _env: current[0]
             # Prefix guards must win over both earlier and later foreign ACCEPT chains.
             nat = ["table inet fixture {",
                    "chain early { type filter hook forward priority -20; policy accept; accept; }",
@@ -274,36 +264,35 @@ def main():
                 # Exit-node/transit packets with the same port never count as a publication.
                 probe(tail, "203.0.113.88", 18082, protocol, False)
                 probe(wg, "203.0.113.88", 18082, protocol, False)
-            # Closing the rows closes the doors at the next apply.
-            write_rows({k: (dict(v, kapsam="kapali") if v["tur"] == "ham" else v) for k, v in rows.items()})
+            # Withdrawing the publications closes the doors at the next apply.
+            current[0] = [{"app": "probe", "interface": bridge, "publications": open_rows[:1]}]
             net.apply(env)
             assert net.check(env)
             for protocol in ("tcp", "udp"):
                 probe(tail, "100.64.0.1", 18081, protocol, False)
                 probe(wan, "192.0.2.1", 18082, protocol, False)
             # An address the host no longer has gets no permit; the rest of the guard stays (DD-217's lesson).
-            write_rows(rows)
-            stale = dict(env, TAILSCALE_IPV4="100.64.0.9")
-            net.apply(stale)
-            assert net.check(stale)
+            current[0] = [{"app": "probe", "interface": bridge, "publications": [
+                dict(row, host_ip="100.64.0.9") if row["scope"] == "tailscale" else row for row in open_rows]}]
+            net.apply(env)
+            assert net.check(env)
             for protocol in ("tcp", "udp"):
                 probe(tail, "100.64.0.1", 18081, protocol, False)
                 probe(wan, "192.0.2.1", 18082, protocol, True)
+            current[0] = [{"app": "probe", "interface": bridge, "publications": open_rows}]
             net.apply(env)
-            # A publication the guard does not understand stops the apply; the previous table stays.
+            # A missing value (the block list) stops the apply; the previous table stays.
             before = cmd("nft", "-j", "list", "table", "inet", env["KONTEYNER_NFT_TABLE"])
             try:
-                net.apply(dict(env, WAN_IPV4="0.0.0.0"))
+                net.apply(dict(env, VPN_BLOCK_DEST4=""))
             except net.NetworkError:
                 pass
             else:
-                raise AssertionError("the guard took a publication on 0.0.0.0")
+                raise AssertionError("the guard was written without its block list")
             assert before == cmd("nft", "-j", "list", "table", "inet", env["KONTEYNER_NFT_TABLE"]), "the table changed"
             probe(tail, "100.64.0.1", 18081, "tcp", True)
-            # Removing the record removes the bridge's own rules at the next apply.
-            path.unlink()
-            rows_path.unlink()
-            directory.rmdir()
+            # A bridge that services(env) no longer names loses its own rules at the next apply.
+            current[0] = []
             net.apply(env)
             assert bridge not in cmd("nft", "-j", "list", "table", "inet", env["KONTEYNER_NFT_TABLE"])
             assert outsiders == cmd("nft", "-j", "list", "table", "inet", "fixture"), "foreign table changed"
@@ -324,7 +313,7 @@ def main():
                 pass
             else:
                 raise AssertionError("health accepted a changed input chain")
-            print(f"PASS: {probes} TCP/UDP IPv4/IPv6 packet probes (the loopback publication, raw Tailscale and WAN publications, container egress and the closed host side), closed and stale rows, a refused publication, record removal, foreign chains preserved, rule-integrity check")
+            print(f"PASS: {probes} TCP/UDP IPv4/IPv6 packet probes (the loopback publication, raw Tailscale and WAN publications, container egress and the closed host side), withdrawn and stale publications, a refused apply, bridge removal, foreign chains preserved, rule-integrity check")
     finally:
         for child in reversed(children):
             if child.poll() is None:

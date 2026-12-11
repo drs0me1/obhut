@@ -12,7 +12,7 @@ User=__DOWNLOADS_UID__
 Group=__DOWNLOADS_GID__
 LoadCredential=registry:__SHARE_STATE_FILE__
 Environment=HOME=/tmp
-ExecStart=/usr/bin/python3 __SBIN_DIR__/master_webdav.py --registry=%d/registry --port=__SHARE_PORT__ --wan-listen=__SHARE_WAN_BACKEND__
+ExecStart=/usr/bin/python3 __SBIN_DIR__/master_webdav.py --registry=%d/registry --port=__SHARE_PORT__
 Restart=on-failure
 RestartSec=3s
 UMask=0002
@@ -45,7 +45,7 @@ RestrictNamespaces=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true
-# 72 connection workers + two listener threads; hashes use those same workers.
+# 64 connection workers + the listener thread; hashes use those same workers.
 TasksMax=96
 # Includes reclaimable filesystem cache as well as the bounded transfer/hash buffers.
 MemoryMax=512M

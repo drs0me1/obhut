@@ -30,7 +30,7 @@ import master_wireguard
 
 STATE_FILE = os.environ.get("STATE_FILE", "/etc/master-stack/state.env")
 BASE_UNITS = ("caddy.service", "dnsmasq.service", "master-panel.service", "master-files-panel.service",
-              "master-sistem-dosya.service", "master-paylasim.service", "tailscale-udp-gro.service")
+              "master-paylasim.service", "tailscale-udp-gro.service")
 # DD-241: the installer's timers; each must be enabled and waiting.
 TIMERS = ("refresh-tailnet-config.timer", "master-duvar-denetim.timer", "master-settings-guard.timer",
           "master-share-network.timer", "apt-daily.timer", "apt-daily-upgrade.timer")
@@ -280,7 +280,7 @@ class Repair:
         return ""
 
     def wan(self):
-        """B: the WAN IPv4 the firewall, shares and WireGuard endpoints were built for."""
+        """B: the WAN IPv4 the firewall and WireGuard endpoints were built for."""
         iface, saved = self.env.get("WAN_INTERFACE", ""), self.env.get("WAN_IPV4", "")
         if not iface or not saved:
             return "atlandi", "WAN arayüzü kayıtlı değil"
@@ -323,7 +323,7 @@ class Repair:
         for unit in wanted:
             p = props.get(unit, {})
             if p.get("LoadState") != "loaded":
-                continue  # not installed here (e.g. no system view)
+                continue  # not installed here
             if unit in networks and p.get("UnitFileState") not in ("enabled", "enabled-runtime"):
                 continue  # Konsol's network switch disabled it on purpose
             if p.get("ActiveState") != "active":
@@ -395,7 +395,7 @@ class Repair:
         domain, ip, sock = self.env.get("LOCAL_DOMAIN", ""), self.env.get("TAILSCALE_IPV4", ""), self.env.get("PANEL_SOCKET", "")
         if not domain or not ip:
             return "atlandi", "Alan adı ya da Tailscale adresi kayıtlı değil"
-        backend = lambda: http_code(["--unix-socket", sock, "-H", "Host: panel." + domain, "http://konsol/api/konsol/oturum"]) if sock else "200"
+        backend = lambda: http_code(["--unix-socket", sock, "-H", "Host: panel." + domain, "http://konsol/api/konsol/kaynaklar"]) if sock else "200"
         caddy = lambda: http_code(["-H", "Host: panel." + domain, "http://%s/" % ip])
         backend_ok, caddy_ok = answered(backend()), answered(caddy())
         if backend_ok and caddy_ok:
@@ -437,7 +437,7 @@ class Repair:
     # -- files and disks
     def modes(self):
         """A9: the private records keep their modes (root, no group or world access)."""
-        want = [(self.env.get("CONFIG_FILE", ""), 0o600), (STATE_FILE, 0o600), (self.env.get("KONSOL_AUTH_DIR", ""), 0o700),
+        want = [(self.env.get("CONFIG_FILE", ""), 0o600), (STATE_FILE, 0o600),
                 (self.env.get("ONARIM_DURUM_FILE", ""), 0o600), (self.env.get("GUNCELLEME_LOG_FILE", ""), 0o600)]
         wrong = []
         for path, mode in want:
@@ -533,22 +533,10 @@ class Repair:
             return "atlandi", "podman kurulu değil"
         if rc != 0:
             return "sorun", "podman çalışmıyor (%s)" % last_line(err)
-        # DD-294: the API socket Konsol follows Podman's events through; enabled again when it is off.
-        fixed = ""
-        if run(["systemctl", "is-enabled", "--quiet", "podman.socket"], timeout=15)[0] != 0 or \
-                run(["systemctl", "is-active", "--quiet", "podman.socket"], timeout=15)[0] != 0:
-            if not self.fix:
-                return "sorun", "Podman API soketi kapalı; Konsol Podman'daki değişiklikleri canlı göremez"
-            rc, _, err = run(["systemctl", "enable", "--now", "podman.socket"], timeout=60)
-            if rc != 0:
-                return "hata", "Podman API soketi açılamadı (%s)" % (last_line(err) or rc)
-            fixed = "Podman API soketi yeniden açıldı"
         table = self.env.get("KONTEYNER_NFT_TABLE", "")
         if table and run(["nft", "list", "table", "inet", table], timeout=15)[0] != 0:
-            return "sorun", "Konteyner koruma tablosu (inet %s) yok; bir konteyner işlemi ya da kurulum yeniden kurar" % table
-        if fixed:
-            return "onarildi", fixed
-        return "ok", "Podman çalışıyor, API soketi açık" + (", konteyner koruması yerinde" if table else "")
+            return "sorun", "Konteyner koruma tablosu (inet %s) yok; güvenlik duvarı yeniden kurulunca gelir (Onar)" % table
+        return "ok", "Podman çalışıyor" + (", konteyner koruması yerinde" if table else "")
 
     def wireguard(self):
         try:

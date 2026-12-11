@@ -3,7 +3,6 @@
 
 export interface Hata {
   error: string;
-  giris?: boolean;
 }
 
 export interface Kaynaklar {
@@ -50,7 +49,7 @@ export interface Saglik {
 }
 
 export interface Islem {
-  tur: "uygulama" | "konteyner" | "guncelleme" | "onarim";
+  tur: "guncelleme" | "onarim";
   id: string;
   ad: string;
   durum: "calisiyor" | "tamam" | "hata";
@@ -73,8 +72,6 @@ export interface BekleyenDegisiklik {
     old: string;
     new: string;
   };
-  web?: boolean;
-  erisim?: string;
   wireguard?: {
     eylem: WireGuardEylemi;
     iface: string | null;
@@ -86,47 +83,7 @@ export interface Bekleyen {
 }
 
 export interface Kapat {
-  neden: "sure" | "oturum";
-}
-
-export type ErisimDurumu = "acik" | "kismen" | "kapali" | "yok" | "hata";
-
-export interface ErisimHucresi {
-  durum: ErisimDurumu;
-  adresler: string[];
-  not: string;
-  uyari: string;
-}
-
-export interface Hizmet {
-  id: string;
-  ad: string;
-  tur: "konsol" | "uygulama" | "konteyner" | "paylasim" | "sistem" | "vpn" | "kural";
-  aciklama: string;
-  uygulama: string | null;
-  servis: string | null;
-  anahtar: string | null;
-  calisiyor: boolean | null;
-  yerel: ErisimHucresi;
-  tailscale: ErisimHucresi;
-  wireguard: ErisimHucresi;
-  internet: ErisimHucresi;
-  satir: ErisimSatiri | null;
-  web: {
-    tail: boolean;
-    enabled: boolean;
-    domain: string;
-  } | null;
-}
-
-export interface Uyari {
-  seviye: "warn" | "bad";
-  hizmet: string;
-  metin: string;
-  duzelt: {
-    bolum: "adresler" | "uygulama";
-    hedef: string;
-  } | null;
+  neden: "sure";
 }
 
 export interface OnarimAdimi {
@@ -139,7 +96,6 @@ export interface OnarimAdimi {
 export interface Onarim {
   calisiyor: boolean;
   kurulu: boolean;
-  baslatilabilir: boolean;
   rapor: {
     durum: "calisiyor" | "tamam" | "hata";
     kip: "onar" | "denetle";
@@ -177,70 +133,6 @@ export interface Guncelleme {
   denetlendi: number | null;
   hata: string;
   is: GuncellemeIsi;
-  baslatilabilir: boolean;
-  uygulamalar: {
-    sayi: number;
-    adlar: string[];
-    denetlendi: number | null;
-  };
-}
-
-export interface Erisim {
-  read_at: number;
-  alan: string;
-  revizyon: string;
-  ozet: {
-    tailscale: {
-      ipv4: string;
-      ipv6: string;
-      durum: "bagli" | "bagli-degil" | "bilinmiyor";
-      anahtar_bitis: number | null;
-      ad: string;
-      surum: string;
-      cikis_dugumu: boolean | null;
-    };
-    internet: {
-      ipv4: string;
-      ipv6: string;
-      acik: ({
-        ad: string;
-        port: number;
-        proto: string;
-        aileler: number[];
-        kaynak: "temel" | "kural";
-      })[];
-    };
-    wireguard: {
-      kurulu: boolean;
-      durduruldu: boolean;
-      aglar: {
-        arayuz: string;
-        ad: string;
-        etkin: boolean;
-        port: number;
-      }[];
-    };
-    sertifikalar: ({
-      ad: string;
-      hizmet: string;
-      durum: "gecerli" | "hazir-degil";
-      bitis: number | null;
-    })[];
-  };
-  hizmetler: Hizmet[];
-  uyarilar: Uyari[];
-  hatalar: string[];
-}
-
-export interface KuralTaslagi {
-  id: string;
-  name: string;
-  family: number;
-  scope: "wan" | "tail";
-  proto: "tcp" | "udp";
-  port: number;
-  source: string;
-  allow: boolean;
 }
 
 export interface DnsKaydi {
@@ -255,25 +147,9 @@ export interface DnsTaslagi {
   servers: string[];
 }
 
-export interface WebSatiri {
-  service: "panel" | "paylasim";
-  tail: boolean;
-  enabled: boolean;
-  domain: string;
-  confirm?: string;
-}
-
-export interface ErisimIstegi {
-  uygulama: string;
-  anahtar: string;
-  satir: ErisimSatiri;
-  internet_onayi?: boolean;
-}
-
-export interface AyarKurallari {
+export interface AyarDns {
   revision: string;
-  firewall?: KuralTaslagi[];
-  dns?: DnsTaslagi;
+  dns: DnsTaslagi;
 }
 
 export interface AyarAlanAdi {
@@ -281,25 +157,15 @@ export interface AyarAlanAdi {
   domain: string;
 }
 
-export interface AyarWeb {
-  revision: string;
-  web: WebSatiri;
-}
-
-export interface AyarErisim {
-  revision: string;
-  erisim: ErisimIstegi;
-}
-
 export interface AyarWireGuard {
   revision: string;
   wireguard: WireGuardIstegi;
 }
 
-export type AyarIstegi = AyarKurallari | AyarAlanAdi | AyarWeb | AyarErisim | AyarWireGuard;
+export type AyarIstegi = AyarDns | AyarAlanAdi | AyarWireGuard;
 
 export interface PlanDegisikligi {
-  alan: "guvenlik-duvari" | "dns" | "alan-adi" | "erisim" | "wireguard";
+  alan: "dns" | "alan-adi" | "wireguard";
   islem: "ekle" | "kaldir" | "degistir" | "ac" | "kapat";
   nesne: string;
   once: string | null;
@@ -336,47 +202,6 @@ export interface Tamam {
   [key: string]: unknown;
 }
 
-export interface GuvenlikDuvari {
-  revizyon: string;
-  denetim: {
-    ok: boolean;
-    metin: string;
-  };
-  kurallar: KuralTaslagi[];
-  portlar: ({
-    ad: string;
-    aile: number;
-    proto: string;
-    port: number;
-    kapsam: "wan" | "tail" | "lo";
-    sabit: boolean;
-    satir: string | null;
-  })[];
-  dinleyiciler: {
-    proto: string;
-    aile: number;
-    port: number;
-    adres: string;
-    kapsam: string;
-  }[] | null;
-  teknik: {
-    aile: number;
-    tablo: string;
-    zincir: string;
-    sira: string;
-    paket: number;
-    bayt: number;
-    kural: string;
-    sahip: string;
-  }[];
-  aglar: {
-    arayuz: string;
-    ad: string;
-    etkin: boolean;
-  }[];
-  hatalar: string[];
-}
-
 export interface Adlar {
   revizyon: string;
   alan: string;
@@ -385,217 +210,11 @@ export interface Adlar {
     aile: number | null;
     hedef: string;
     kaynak: string;
-    satir: string | null;
   })[];
   kayitlar: DnsKaydi[];
   yonlendirme: boolean;
   sunucular: string[];
   hatalar: string[];
-}
-
-export interface IsSatiri {
-  t: number;
-  tur: "adim" | "bilgi" | "cikti" | "hata" | "tamam";
-  ileti: string;
-}
-
-export interface KonteynerIsi {
-  id?: string;
-  action?: string;
-  name?: string;
-  state?: string;
-  step?: string;
-  error?: string;
-  failed_step?: string;
-  soru?: string;
-  gunluk?: IsSatiri[];
-  [key: string]: unknown;
-}
-
-export interface KonteynerPortu {
-  host_ip?: string;
-  host_port?: number;
-  container_port?: number;
-  protocol?: string;
-  scope?: string;
-  [key: string]: unknown;
-}
-
-export interface KonteynerSatiri {
-  id?: string;
-  name?: string;
-  image?: string;
-  state?: string;
-  status?: string;
-  unit?: string;
-  network?: string;
-  ports?: KonteynerPortu[];
-  created?: number | null;
-  started?: number | null;
-  exit_code?: number;
-  restarts?: number;
-  health?: string;
-  live?: boolean;
-  source?: "uygulama" | "external";
-  uygulama?: string | null;
-  cpu_percent?: number | null;
-  memory_bytes?: number | null;
-  busy?: string | null;
-  listening?: {
-    address: string;
-    port: number;
-    protocol: string;
-    scope: string;
-  }[] | null;
-  pod?: string;
-  yonetim?: KonteynerYonetimi;
-  [key: string]: unknown;
-}
-
-export interface KonteynerYonetimi {
-  tur: "uygulama" | "birim" | "compose" | "pod" | "podman";
-  ad: string;
-  eylemler: ("baslat" | "durdur" | "yeniden-baslat" | "kaldir")[];
-  dosya?: string;
-}
-
-export interface KonteynerAyrintisi {
-  read_at: number;
-  ad: string;
-  id: string;
-  imaj: string;
-  imaj_id: string;
-  durum: string;
-  saglik: string;
-  cikis_kodu: number;
-  hata: string;
-  olusturuldu: number | null;
-  basladi: number | null;
-  yeniden_baslama: number;
-  politika: string;
-  ag_kipi: string;
-  pod: string;
-  portlar: KonteynerPortu[];
-  baglamalar: {
-    tur: string;
-    kaynak: string;
-    hedef: string;
-    ad: string;
-    salt_okunur: boolean;
-  }[];
-  aglar: {
-    ad: string;
-    ipv4: string;
-    ipv6: string;
-  }[];
-  etiketler: {
-    ad: string;
-    deger: string;
-  }[];
-  cpu: number | null;
-  bellek: number | null;
-  gunluk_kaynagi: "journald" | "birim" | "dosya" | "yok";
-  yonetim: KonteynerYonetimi;
-  is: string | null;
-  uygulama: string | null;
-}
-
-export interface KonteynerGunlugu {
-  satirlar: string[];
-  kesik: boolean;
-  kaynak: "journald" | "birim" | "dosya" | "yok";
-}
-
-export interface KonteynerEylemi {
-  ad: string;
-  eylem: "baslat" | "durdur" | "yeniden-baslat" | "kaldir";
-  onay?: string;
-  birim_dosyasi?: boolean;
-  birimler?: boolean;
-}
-
-export interface KonteynerEylemIsi {
-  is: string;
-}
-
-export interface PodmanDegisimi {
-  surum: string;
-  canli: boolean;
-}
-
-export interface KonteynerListesi {
-  read_at?: number;
-  runtime?: {
-    version: string;
-    ok: boolean;
-    error: string;
-  };
-  containers?: KonteynerSatiri[];
-  images?: ({
-    id?: string;
-    name?: string;
-    size?: number | null;
-    created?: number | null;
-    used_by?: string[];
-    managed?: boolean;
-    [key: string]: unknown;
-  })[];
-  volumes?: ({
-    name?: string;
-    driver?: string;
-    size?: number | null;
-    used_by?: string[];
-    managed?: boolean;
-    [key: string]: unknown;
-  })[];
-  networks?: {
-    name?: string;
-    id?: string;
-    driver?: string;
-    subnets?: string[];
-    used_by?: string[];
-    managed?: boolean;
-    internal?: boolean;
-    [key: string]: unknown;
-  }[];
-  storage?: {
-    images?: number;
-    containers?: number;
-    size?: number | null;
-    types?: ({
-      type: "images" | "containers" | "volumes";
-      count: number;
-      active: number;
-      size: number;
-      reclaimable: number | null;
-    })[];
-    [key: string]: unknown;
-  };
-  resource_errors?: {
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
-}
-
-export interface Oturum {
-  durum: "kurulum" | "acik" | "giris";
-  kullanici?: string;
-  oturum_gun?: number;
-  kanal: "yerel" | "tailscale" | "internet";
-}
-
-export interface HesapKur {
-  kullanici: string;
-  parola: string;
-}
-
-export interface ParolaDegistir {
-  eski?: string;
-  yeni: string;
-}
-
-export interface HesapSonucu {
-  durum: "kuruldu" | "degisti" | "cikis";
 }
 
 export interface Bos {
@@ -614,31 +233,6 @@ export interface GuncellemeBasladi {
   surum: string;
 }
 
-export interface KayitSatiri {
-  at: number;
-  source: string;
-  user: string;
-  client: string;
-  action: string;
-  detail: string;
-  ok: boolean;
-}
-
-export interface Kayitlar {
-  items: KayitSatiri[];
-}
-
-export interface PaylasimBaglantisi {
-  enabled: boolean;
-  permission: "ro" | "rw";
-  expires: number | null;
-  expired: boolean;
-  available: boolean;
-  active: boolean;
-  reason: string;
-  url: string;
-}
-
 export interface Paylasim {
   id: string;
   path: string;
@@ -648,15 +242,12 @@ export interface Paylasim {
   changed: number | null;
   type: string;
   available: boolean;
-  connections: {
-    tailscale?: PaylasimBaglantisi;
-    wan?: PaylasimBaglantisi;
-  };
-  urls: {
-    tailscale?: string;
-    wan?: string;
-    [key: string]: unknown;
-  };
+  enabled: boolean;
+  permission: "ro" | "rw";
+  expires: number | null;
+  expired: boolean;
+  active: boolean;
+  reason: string;
   url: string;
 }
 
@@ -664,16 +255,6 @@ export interface Paylasimlar {
   host: string;
   items: Paylasim[];
   max: number;
-  wan: {
-    available?: boolean;
-    address?: string;
-    reason?: string;
-    mode?: string;
-    domain?: string;
-    port?: number;
-    [key: string]: unknown;
-  };
-  tail_enabled: boolean;
   limits: {
     [key: string]: unknown;
   };
@@ -684,10 +265,10 @@ export interface PaylasimKaydi {
   path?: string;
   username?: string;
   password?: string;
-  connections?: {
-    [key: string]: unknown;
-  };
-  ack_wan_http?: boolean;
+  enabled?: boolean;
+  permission?: "ro" | "rw";
+  days?: number;
+  ack_write?: boolean;
   [key: string]: unknown;
 }
 
@@ -695,111 +276,18 @@ export interface PaylasimKimligi {
   id: string;
 }
 
-export interface VeriKlasoru {
-  ad: string;
-  yol: string;
-  boyut: number | null;
-  neden: string;
-  hedefler: string[];
-}
-
-export interface UygulamaVerisi {
-  ad: string;
-  yol: string;
-  boyut: number | null;
-  neden: string;
-  olculdu: number | null;
-  klasorler: VeriKlasoru[];
-}
-
 export interface Depolama {
   read_at: number;
   kok: string;
-  kullananlar: ({
+  kullananlar: {
     yol: string;
     id: string;
     ad: string;
-    tur: "uygulama" | "paylasim";
+    tur: "paylasim";
     hedef: string;
     yazilabilir: boolean;
-  })[];
-  uygulamalar: UygulamaVerisi[];
-  hatalar: string[];
-}
-
-export interface YapilandirmaDosyasi {
-  file: string;
-  text: string;
-}
-
-export interface Gelismis {
-  read_at: number;
-  caddy: {
-    entries: ({
-      address: string;
-      source: string;
-      routes: ({
-        path: string;
-        kind: "proxy" | "files" | "respond" | "redirect";
-        to: string;
-      })[];
-      access: "tailscale" | "wan";
-      scheme: string;
-    })[];
-    raw: YapilandirmaDosyasi[];
-  };
-  dnsmasq: {
-    listen: string[];
-    domains: string[];
-    dhcp: boolean;
-    names: ({
-      name?: string;
-      iface?: string;
-      family?: number | null;
-      address?: string;
-      source?: string;
-      [key: string]: unknown;
-    })[];
-    raw: YapilandirmaDosyasi[];
-  };
-}
-
-export interface Temizlik {
-  read_at: number;
-  imajlar: ({
-    id: string;
-    etiketler: string[];
-    boyut: number | null;
-    olusturuldu: number | null;
-  })[];
-  aglar: {
-    ad: string;
-    surucu: string;
-    arayuz: string;
   }[];
-  birimler: ({
-    ad: string;
-    surucu: string;
-    olusturuldu: number | null;
-  })[];
-  klasorler: ({
-    ad: string;
-    yol: string;
-    boyut: number | null;
-    neden: string;
-  })[];
   hatalar: string[];
-}
-
-export interface TemizlikIstegi {
-  imajlar?: string[];
-  aglar?: string[];
-  birimler?: string[];
-  klasorler?: string[];
-}
-
-export interface TemizlikIsi {
-  is: string;
 }
 
 export interface WireGuardCihazi {
@@ -903,667 +391,20 @@ export interface Acik {
   on: boolean;
 }
 
-export interface Bulgu {
-  line: number;
-  key: string;
-  text: string;
-}
-
-export interface Isaret {
-  line: number;
-  kind: "refuse" | "question" | "note";
-  text: string;
-}
-
-export interface ModelOrtami {
-  name: string;
-  value: string;
-  line: number;
-  secret_ref: boolean;
-  secret_key: string | null;
-}
-
-export interface ModelPortu {
-  port: number;
-  protocol: "tcp" | "udp";
-  host_port: number | null;
-  line: number;
-}
-
-export interface ModelBaglamasi {
-  kind: "named" | "relative" | "absolute" | "tmpfs";
-  source: string;
-  target: string;
-  read_only: boolean;
-  line: number;
-}
-
-export interface SaglikDenetimi {
-  test: string[];
-  interval: string | null;
-  timeout: string | null;
-  retries: number | null;
-  start_period: string | null;
-}
-
-export interface Bagimlilik {
-  service: string;
-  condition: "started" | "healthy";
-}
-
-export interface Sinirlar {
-  cpus: number | null;
-  memory: number | null;
-  pids: number | null;
-  ulimits: {
-    [key: string]: {
-      soft: number;
-      hard: number;
-    };
-  };
-}
-
-export type YenidenBaslatmaKurali = "no" | "always" | "on-failure" | "unless-stopped";
-
-export interface ModelServisi {
-  name: string;
-  line: number;
-  image: string;
-  image_line: number;
-  command: string[] | null;
-  entrypoint: string[] | null;
-  workdir: string | null;
-  user: string | null;
-  environment: ModelOrtami[];
-  ports: ModelPortu[];
-  mounts: ModelBaglamasi[];
-  health: SaglikDenetimi | null;
-  restart: YenidenBaslatmaKurali;
-  depends_on: Bagimlilik[];
-  caps_add: string[];
-  caps_drop: string[];
-  no_new_privileges: boolean;
-  read_only: boolean;
-  init: boolean;
-  hostname: string | null;
-  shm_size: number | null;
-  limits: Sinirlar;
-  labels: {
-    [key: string]: string;
-  };
-  stop_signal: string | null;
-  stop_grace: string | null;
-}
-
-export interface ModelDegiskeni {
-  name: string;
-  default: string | null;
-  required: boolean;
-  line: number;
-  uses: ({
-    service: string | null;
-    field: string;
-    line: number;
-  })[];
-}
-
-export interface SoruAd {
-  id: string;
-  kind: "name";
-  line: number;
-  title: string;
-  why: string;
-  suggest: string;
-}
-
-export interface SoruPort {
-  id: string;
-  kind: "port";
-  line: number;
-  title: string;
-  why: string;
-  service: string;
-  port: number;
-  protocol: "tcp" | "udp";
-  guess: "web" | "raw";
-  choices: ("caddy" | "raw")[];
-  suggest: string | null;
-  host_port: number | null;
-}
-
-export interface SoruDegisken {
-  id: string;
-  kind: "var";
-  line: number;
-  title: string;
-  why: string;
-  name: string;
-  secret: boolean;
-  generate: boolean;
-  default: string | null;
-  required: boolean;
-  services: string[];
-}
-
-export interface SoruGizli {
-  id: string;
-  kind: "secret";
-  line: number;
-  title: string;
-  why: string;
-  service: string;
-  env: string;
-  generate: boolean;
-  services: string[];
-  uses: {
-    service: string;
-    env: string;
-  }[];
-}
-
-export interface SoruKlasor {
-  id: string;
-  kind: "mount";
-  line: number;
-  title: string;
-  why: string;
-  service: string;
-  target: string;
-  source: string;
-  source_kind: "named" | "relative" | "absolute";
-  read_only: boolean;
-  suggest: "app" | "srv";
-  folder: string;
-  srv_path: string | null;
-}
-
-export interface SoruBaslangic {
-  id: string;
-  kind: "start";
-  line: number;
-  title: string;
-  why: string;
-  service: string;
-  suggest: "direct" | "root";
-  user: string | null;
-  direct_user: string;
-  caps_add: string[];
-  open_caps: string[];
-}
-
-export type Soru = SoruAd | SoruPort | SoruDegisken | SoruGizli | SoruKlasor | SoruBaslangic;
-
-export interface Inceleme {
-  format: "compose" | "kubernetes" | null;
-  name: string;
-  pod: boolean;
-  services: ModelServisi[];
-  variables: ModelDegiskeni[];
-  refusals: Bulgu[];
-  notes: Bulgu[];
-  questions: Soru[];
-  marks: Isaret[];
-}
-
-export interface YanitAdres {
-  use: "caddy";
-  tailscale_name: string;
-}
-
-export interface YanitHamPort {
-  use: "raw";
-}
-
-export interface YanitDeger {
-  value: string;
-}
-
-export interface YanitUygulamaKlasoru {
-  to: "app";
-}
-
-export interface YanitSrvKlasoru {
-  to: "srv";
-  path: string;
-  read_only: boolean;
-}
-
-export interface YanitBaslangic {
-  mode: "direct" | "root";
-}
-
-export type Yanit = YanitAdres | YanitHamPort | YanitDeger | YanitUygulamaKlasoru | YanitSrvKlasoru | YanitBaslangic;
-
-export interface Yanitlar {
-  name: string;
-  answers: {
-    [key: string]: Yanit;
-  };
-}
-
-export type TanimOrtami = {
-  name: string;
-  value: string;
-} | {
-  name: string;
-  secret: string;
-};
-
-export interface TanimPortu {
-  port: number;
-  protocol: "tcp" | "udp";
-  use: "caddy" | "raw";
-  tailscale_name: string | null;
-}
-
-export type TanimBaglamasi = {
-  target: string;
-  to: "app";
-  folder: string;
-  read_only: boolean;
-} | {
-  target: string;
-  to: "srv";
-  path: string;
-  read_only: boolean;
-} | {
-  target: string;
-  to: "tmpfs";
-};
-
-export interface TanimServisi {
-  name: string;
-  image: string;
-  command: string[] | null;
-  entrypoint: string[] | null;
-  workdir: string | null;
-  health: SaglikDenetimi | null;
-  restart: YenidenBaslatmaKurali;
-  depends_on: Bagimlilik[];
-  labels: {
-    [key: string]: string;
-  };
-  stop_signal: string | null;
-  stop_grace: string | null;
-  start: "direct" | "root";
-  user: string | null;
-  caps_drop: string[] | "all";
-  caps_add: string[];
-  no_new_privileges: boolean;
-  read_only: boolean;
-  init: boolean;
-  hostname: string | null;
-  shm_size: number | null;
-  limits: Sinirlar;
-  environment: TanimOrtami[];
-  ports: TanimPortu[];
-  mounts: TanimBaglamasi[];
-}
-
-export interface Tanim {
-  name: string;
-  format: "compose" | "kubernetes";
-  pod: boolean;
-  services: TanimServisi[];
-  secrets: {
-    name: string;
-    services: string[];
-    keep?: boolean;
-  }[];
-  warnings: {
-    service: string;
-    text: string;
-  }[];
-}
-
-export interface DenetimIstegi {
-  metin: string;
-  yanitlar?: Yanitlar;
-}
-
-export interface Denetim {
-  inceleme: Inceleme;
-  tanim?: Tanim;
-  hatalar?: {
-    [key: string]: string;
-  };
-}
-
-export type UygulamaDurumu = "calisiyor" | "durduruldu" | "kismen" | "hata" | "islemde";
-
-export type GuncellemeDurumu = "guncel" | "yeni" | "denetlenemedi" | "bilinmiyor" | "sabit";
-
-export type KaynakTuru = "dosya" | "adres" | "imaj";
-
-export interface UygulamaServisi {
-  ad: string;
-  durum: UygulamaDurumu;
-  imaj: string;
-  guncelleme: GuncellemeDurumu;
-}
-
-export interface Uygulama {
-  ad: string;
-  durum: UygulamaDurumu;
-  bicim: "compose" | "kubernetes";
-  servisler: UygulamaServisi[];
-  kaynak: {
-    cpu: number | null;
-    bellek: number | null;
-  };
-  guncelleme: GuncellemeDurumu;
-  eylemler: ("baslat" | "durdur" | "yeniden-baslat" | "guncelle")[];
-  revizyon: string;
-  is: string | null;
-  koken: KaynakTuru;
-  durduruldu: boolean;
-  uyari: number;
-  ag: {
-    indirme: number;
-    yukleme: number;
-    toplam: {
-      indirme: number;
-      yukleme: number;
-    };
-  } | null;
-  adres: string | null;
-}
-
-export interface Uygulamalar {
-  read_at: number;
-  items: Uygulama[];
-  hatalar: string[];
-}
-
-export interface YanitSakli {
-  set: boolean;
-}
-
-export interface KayitliYanitlar {
-  name: string;
-  answers: {
-    [key: string]: Yanit | YanitSakli;
-  };
-}
-
-export interface ErisimAdresi {
-  tur: "adres";
-  ad: string;
-  tailscale_portu: number | null;
-  internet: string;
-}
-
-export interface ErisimHamPortu {
-  tur: "ham";
-  kapsam: "kapali" | "tailscale" | "internet";
-  port: number;
-}
-
-export type ErisimSatiri = ErisimAdresi | ErisimHamPortu;
-
-export interface UygulamaPortu {
-  port: number;
-  protokol: "tcp" | "udp";
-  id: string;
-  erisim: ErisimSatiri;
-  kullanim: "caddy" | "raw";
-  tailscale_adi: string | null;
-  yerel_port: number | null;
-}
-
-export interface UygulamaBaglamasi {
-  hedef: string;
-  tur: "app" | "srv" | "tmpfs";
-  yol: string | null;
-  salt_okunur: boolean;
-  boyut: number | null;
-}
-
-export interface UygulamaServisAyrintisi {
-  ad: string;
-  durum: UygulamaDurumu;
-  baslangic: "direct" | "root";
-  kullanici: string | null;
-  imaj: string;
-  ozet: string | null;
-  kanal: string;
-  guncelleme: GuncellemeDurumu;
-  konteyner: string;
-  birim: string;
-  calisma: number | null;
-  saglik: string;
-  yeniden_baslama: number;
-  portlar: UygulamaPortu[];
-  baglamalar: UygulamaBaglamasi[];
-  gizliler: string[];
-  surecler: SurecKullanicisi[] | null;
-}
-
-export interface SurecKullanicisi {
-  uid: number;
-  ad: string | null;
-  surec: number;
-  komutlar: string[];
-}
-
-export interface UygulamaUyarisi {
-  servis: string;
-  metin: string;
-  simdi?: string | null;
-  cozuldu?: boolean;
-}
-
-export interface UygulamaAyrinti {
-  uygulama: Uygulama;
-  servisler: UygulamaServisAyrintisi[];
-  gizliler: {
-    ad: string;
-    servisler: string[];
-  }[];
-  uyarilar: UygulamaUyarisi[];
-  koken: {
-    tur: KaynakTuru;
-    adres: string | null;
-    imaj: string | null;
-    alindi: number;
-    sha256: string;
-  };
-  metin: string;
-  yanitlar: KayitliYanitlar;
-  birimler: string[];
-  veri: string;
-  ag: string;
-  pod: string | null;
-  guncelleme_denetlendi: number | null;
-}
-
-export interface UygulamaGunlugu {
-  satirlar: string[];
-  kesik: boolean;
-}
-
-export interface KaynakDosya {
-  tur: "dosya";
-}
-
-export interface KaynakAdres {
-  tur: "adres";
-  adres: string;
-}
-
-export interface KaynakImaj {
-  tur: "imaj";
-  imaj: string;
-}
-
-export type KaynakIstegi = KaynakAdres | KaynakImaj;
-
-export interface Taslak {
-  metin: string;
-  kaynak: KaynakAdres | KaynakImaj;
-}
-
-export interface TaslakIsi {
-  is: string;
-}
-
-export type KaynakYaniti = Taslak | TaslakIsi;
-
-export interface KurIstegi {
-  metin: string;
-  yanitlar: Yanitlar;
-  kaynak: KaynakDosya | KaynakAdres | KaynakImaj;
-  plan?: boolean;
-}
-
-export interface KurOzeti {
-  ad: string;
-  veri: string;
-  ag: string;
-  pod: string | null;
-  birimler: string[];
-  servisler: ({
-    ad: string;
-    baslangic: "direct" | "root";
-    kullanici: string | null;
-    imaj: string;
-    baglamalar: UygulamaBaglamasi[];
-    gizliler: string[];
-  })[];
-  erisim: ({
-    id: string;
-    anahtar: string;
-    servis: string;
-    port: number;
-    protokol: "tcp" | "udp";
-    satir: ErisimSatiri;
-    adres: string | null;
-  })[];
-  klasorler: string[];
-  gizliler: {
-    ad: string;
-    servisler: string[];
-  }[];
-  uyarilar: UygulamaUyarisi[];
-  imajlar: string[];
-}
-
-export interface KurPlani {
-  inceleme: Inceleme;
-  hatalar?: {
-    [key: string]: string;
-  };
-  tanim?: Tanim;
-  ozet?: KurOzeti;
-}
-
-export interface UygulamaIsi {
-  is: string;
-  eylem: string;
-  ad: string;
-}
-
-export interface UygulamaIslemi {
-  eylem: "baslat" | "durdur" | "yeniden-baslat" | "guncelle";
-  revizyon: string;
-}
-
-export interface YanitSakla {
-  keep: boolean;
-}
-
-export interface TanimYanitlari {
-  name: string;
-  answers: {
-    [key: string]: Yanit | YanitSakla;
-  };
-}
-
-export interface TanimIstegi {
-  metin: string;
-  yanitlar: TanimYanitlari;
-  plan: boolean;
-  revizyon: string;
-}
-
-export interface TanimFarki {
-  birimler: ({
-    ad: string;
-    degisim: "eklenir" | "kaldirilir" | "degisir";
-  })[];
-  ortam: string[];
-  portlar: ({
-    anahtar: string;
-    degisim: "eklenir" | "kaldirilir" | "kalir";
-    yerel_port: number | null;
-  })[];
-  klasorler: {
-    eklenen: string[];
-    birakilan: string[];
-  };
-  gizliler: {
-    yeni: string[];
-    yenilenen: string[];
-    korunan: string[];
-    kaldirilan: string[];
-  };
-  baslangic: ({
-    servis: string;
-    once: "direct" | "root" | null;
-    sonra: "direct" | "root";
-  })[];
-  uyarilar: UygulamaUyarisi[];
-  yeniden_baslar: boolean;
-}
-
-export interface TanimPlani {
-  inceleme: Inceleme;
-  hatalar?: {
-    [key: string]: string;
-  };
-  fark?: TanimFarki;
-}
-
-export type TanimYaniti = TanimPlani | UygulamaIsi;
-
-export interface Yenileme {
-  metin: string;
-  yanitlar: KayitliYanitlar;
-  yeni_sorular: string[];
-}
-
-export interface KaldirIstegi {
-  veri: "sakla" | "sil";
-  onay?: string;
-  revizyon: string;
-}
-
 export interface Olaylar {
   kaynaklar: Kaynaklar;
   saglik: Saglik;
   islemler: Islemler;
   bekleyen: Bekleyen;
-  podman: PodmanDegisimi;
   kapat: Kapat;
 }
 
 export const YOLLAR = {
-  erisim: "/api/konsol/erisim",
   olaylar: "/api/konsol/olaylar",
   kaynaklar: "/api/konsol/kaynaklar",
   saglik: "/api/konsol/saglik",
   etkinlik: "/api/konsol/etkinlik",
   bekleyen: "/api/konsol/bekleyen",
-  uygulamalar: "/api/konsol/uygulamalar",
-  uygulama: "/api/konsol/uygulamalar/{app}",
-  uygulama_gunlugu: "/api/konsol/uygulamalar/{app}/gunluk",
-  uygulama_kaynak: "/api/konsol/uygulamalar/kaynak",
-  uygulama_kur: "/api/konsol/uygulamalar/kur",
-  uygulama_islemi: "/api/konsol/uygulamalar/{app}/islem",
-  uygulama_tanim: "/api/konsol/uygulamalar/{app}/tanim",
-  uygulama_yenile: "/api/konsol/uygulamalar/{app}/yenile",
-  uygulama_kaldir: "/api/konsol/uygulamalar/{app}/kaldir",
-  uygulama_denetle: "/api/konsol/uygulamalar/denetle",
   onarim: "/api/konsol/onarim",
   onarim_baslat: "/api/konsol/onarim",
   guncelleme: "/api/konsol/guncelleme",
@@ -1572,28 +413,14 @@ export const YOLLAR = {
   ayarlar_onayla: "/api/konsol/ayarlar/onayla",
   ayarlar_geri_al: "/api/konsol/ayarlar/geri-al",
   ayarlar_birak: "/api/konsol/ayarlar/birak",
-  guvenlik_duvari: "/api/konsol/guvenlik-duvari",
   adlar: "/api/konsol/adlar",
-  konteyner_listesi: "/api/konsol/konteynerler/liste",
-  konteyner_isi: "/api/konsol/konteynerler/islem",
-  konteyner_ayrintisi: "/api/konsol/konteynerler/ayrinti",
-  konteyner_gunlugu: "/api/konsol/konteynerler/gunluk",
-  konteyner_eylemi: "/api/konsol/konteynerler/eylem",
-  oturum: "/api/konsol/oturum",
-  oturum_kur: "/api/konsol/oturum/kur",
-  oturum_cikis: "/api/konsol/oturum/cikis",
-  hesap_parola: "/api/konsol/hesap/parola",
   guncelleme_baslat: "/api/konsol/guncelleme",
   yeniden_baslat: "/api/konsol/yeniden-baslat",
   onarim_gunlugu: "/api/konsol/onarim/gunluk",
-  islemler: "/api/konsol/islemler",
   paylasimlar: "/api/konsol/paylasim",
   paylasim_kaydet: "/api/konsol/paylasim/kaydet",
   paylasim_kaldir: "/api/konsol/paylasim/kaldir",
   depolama: "/api/konsol/depolama",
-  gelismis: "/api/konsol/gelismis",
-  temizlik: "/api/konsol/gelismis/temizlik",
-  temizle: "/api/konsol/gelismis/temizlik",
   wireguard: "/api/konsol/wireguard/state",
   wireguard_cihaz_ekle: "/api/konsol/wireguard/nets/{iface}/peers",
   wireguard_ag_ayarlar: "/api/konsol/wireguard/nets/{iface}/ayarlar",

@@ -665,7 +665,7 @@ EOF
     run ! grep -qE '^http://(wg|dosya|file)\.' "$V2_ROOT/templates/Caddyfile"
     run ! grep -qE 'interface-name=(wg|dosya|file)\.' "$V2_ROOT/templates/dnsmasq.conf"
     # DD-271: the root backend answers /api/konsol/* only; no package API path is routed.
-    awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile" | grep -q '@kok path /api/konsol/\*$'
+    grep -qxF "$(printf '\t@kok path /api/konsol/*')" "$V2_ROOT/templates/Caddyfile"
     run ! grep -q '/api/uygulama' "$V2_ROOT/templates/Caddyfile"
     # No base Compose project at all (DD-152: no Docker).
     [ ! -e "$V2_ROOT/templates/compose.yaml" ]
@@ -733,39 +733,10 @@ assert not missing, missing
     run ! grep -qE 'compose|DOCKER-USER|master-webdav|iptables' \
         "$V2_ROOT/scripts/refresh-tailnet-config"
     run ! grep -q 'rebind_webdav' "$V2_ROOT/scripts/refresh-tailnet-config"
+    # Generation 3: no application addresses and no internet sites to refresh.
+    run ! grep -qE 'adres-yenile|container_worker|wan\.caddy' "$V2_ROOT/scripts/refresh-tailnet-config"
     grep -q 'BOUND_UNITS="caddy.service"' \
         "$V2_ROOT/scripts/refresh-tailnet-config"
-}
-
-@test "refresh-tailnet hands the applications' raw ports to the address refresh after a change and on every run" {
-    local rt="$V2_ROOT/scripts/refresh-tailnet-config" body
-    # Rebuild phase 4: on the run that finds no change (boot and nightly also catch a new WAN address) and after
-    # TAILSCALE_IPV4 was rewritten and Caddy restarted.
-    [ "$(grep -cxF '    refresh_application_addresses' "$rt")" -eq 1 ]
-    [ "$(grep -cxF 'refresh_application_addresses' "$rt")" -eq 1 ]
-    [ "$(awk '/^    recover_failed_bound_units$/ {print NR; exit}' "$rt")" -lt \
-        "$(awk '/^    refresh_application_addresses$/ {print NR; exit}' "$rt")" ]
-    [ "$(awk '/^restart_bound_units$/ {print NR; exit}' "$rt")" -lt \
-        "$(awk '/^refresh_application_addresses$/ {print NR; exit}' "$rt")" ]
-    # The worker's documented entry as its own transient unit, so this unit's 150 s budget stays as it is.
-    body="$(awk '/^refresh_application_addresses\(\)/,/^}$/' "$rt")"
-    [ -n "$body" ]
-    eval "$body"
-    systemd-run() { printf '%s\n' "$*" >>"$TMP/calls"; [ ! -e "$TMP/busy" ]; }
-    UYGULAMA_STATE_DIR="$TMP/uygulamalar" SBIN_DIR="$TMP/sbin" STATE_FILE="$TMP/state.env"
-    refresh_application_addresses
-    [ ! -e "$TMP/calls" ]
-    mkdir -p "$TMP/sbin"
-    : >"$TMP/sbin/master_container_worker.py"
-    refresh_application_addresses
-    grep -qxF -- "--quiet --no-block --collect --unit=master-container-adres-yenile --property=RuntimeMaxSec=1800 --property=UMask=0077 --setenv=PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 $TMP/sbin/master_container_worker.py --state $TMP/state.env --adres-yenile" "$TMP/calls"
-    # A unit still running (or one that cannot start) is a line for the journal; the next run tries again.
-    : >"$TMP/busy"
-    run refresh_application_addresses
-    [ "$status" -eq 0 ]
-    grep -qF 'sonraki çalışmada denenecek' <<<"$output"
-    grep -qF "parser.add_argument('--adres-yenile', action='store_true', dest='refresh', required=True)" \
-        "$V2_ROOT/panel/master_container_worker.py"
 }
 
 @test "WireGuard networks wait for a checked firewall and the timer reopens failed ones" {
@@ -844,7 +815,7 @@ assert not missing, missing
     local site s7 unit
     # DD-181: pages and API replies are compressed (DD-259: all but the event stream); page files
     # revalidate instead of redownloading.
-    site="$(awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
+    site="$(awk '/^http:\/\/panel\.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
     grep -qx "$(printf '\tencode @sikistir zstd gzip')" <<<"$site"
     grep -q 'Cache-Control "no-cache"' <<<"$site"
     run ! grep -q 'Cache-Control "no-store"' "$V2_ROOT/templates/Caddyfile"
@@ -865,8 +836,8 @@ assert not missing, missing
     awk '/    def log_message\(self, fmt, \*args\):/,/pass$/' "$V2_ROOT/panel/master-panel" | grep -q '^        pass$'
 }
 
-@test "resilience: capped rollback with discard, stale WAN site, watchdog resets, health endpoint" {
-    local s6 rt="$V2_ROOT/scripts/refresh-tailnet-config" body
+@test "resilience: capped rollback with discard, watchdog resets, health endpoint" {
+    local rt="$V2_ROOT/scripts/refresh-tailnet-config" body
     # DD-182: five automatic attempts with backoff, then "stuck" until the operator retries or discards.
     grep -qx 'ROLLBACK_ATTEMPTS = 5' "$V2_ROOT/panel/master_settings.py"
     grep -qx 'ROLLBACK_BACKOFF = 15' "$V2_ROOT/panel/master_settings.py"
@@ -875,10 +846,6 @@ assert not missing, missing
     grep -qF 'self.settings_action(user, "rollback", data)' "$V2_ROOT/panel/master-panel"
     grep -qF 'self.settings_action(user, "discard", data)' "$V2_ROOT/panel/master-panel"
     grep -qF 'geri alma takıldıysa: Yeniden dene ya da Bırak' "$V2_ROOT/install.sh"
-    # A WAN share site bound to an address the provider took away goes before Caddy restarts.
-    s6="$(awk '/^stage_6\(\)/,/^ensure_panel\(\)/' "$V2_ROOT/install.sh")"
-    [ "$(grep -n 'rm -f -- "\$wan_site"' <<<"$s6" | cut -d: -f1)" -lt "$(grep -n 'caddy validate --config' <<<"$s6" | cut -d: -f1)" ]
-    grep -qF 'grep -qxF "$(printf '"'"'\tbind %s'"'"' "$WAN_IPV4")" "$wan_site"' <<<"$s6"
     # The watchdog resets Caddy's start limit and checks the firewall again once Tailscale answers.
     body="$(awk '/^recover_failed_bound_units\(\)/,/^}$/' "$rt")"
     [ "$(grep -n 'reset-failed "\$unit"' <<<"$body" | cut -d: -f1)" -lt "$(grep -n 'systemctl restart "\$unit"' <<<"$body" | cut -d: -f1)" ]
@@ -1093,7 +1060,6 @@ EOF
     [ "$(grep -c 'kurulum.env' "$cmd")" -le 3 ]
     run ! grep -qE 'scp |rsync|>> *"\$INPUT_FILE"' "$cmd"
     grep -qF 'exec sudo $tool $mode' "$cmd"
-    grep -qF 'self.error(403, "Onarım yalnız Tailscale adresinden başlatılır.")' "$V2_ROOT/panel/master-panel"
     grep -qF '"master-duvar-denetim.timer"' "$V2_ROOT/panel/master-panel"
 }
 
@@ -1123,7 +1089,7 @@ EOF
 
 @test "the only WebDAV is a credential-loaded unprivileged host service behind Caddy" {
     local unit="$V2_ROOT/systemd/master-paylasim.service"
-    grep -qxF 'ExecStart=/usr/bin/python3 __SBIN_DIR__/master_webdav.py --registry=%d/registry --port=__SHARE_PORT__ --wan-listen=__SHARE_WAN_BACKEND__' "$unit"
+    grep -qxF 'ExecStart=/usr/bin/python3 __SBIN_DIR__/master_webdav.py --registry=%d/registry --port=__SHARE_PORT__' "$unit"
     for line in 'LoadCredential=registry:__SHARE_STATE_FILE__' 'User=__DOWNLOADS_UID__' \
         'Group=__DOWNLOADS_GID__' 'Type=exec' 'ProtectSystem=strict' 'ProtectHome=true' \
         'PrivateTmp=true' 'NoNewPrivileges=true' 'CapabilityBoundingSet=' \
@@ -1136,10 +1102,8 @@ EOF
     [ "$(grep -c '^InaccessiblePaths=' "$unit")" -eq 1 ]
     run ! grep -q '^SystemCallErrorNumber=' "$unit"
     grep -qx 'http://paylas.__LOCAL_DOMAIN__, http://{$TAILSCALE_IPV4}:__SHARE_PORT__ {' "$V2_ROOT/templates/paylasim.caddy"
-    # Public TLS has its own port; tailnet WebDAV stays on explicit HTTP.
-    grep -qx 'SHARE_HTTPS_PORT="443"' "$V2_ROOT/config/defaults.env"
-    grep -qxF "$(printf '\tauto_https disable_redirects')" "$V2_ROOT/templates/Caddyfile"
-    grep -qxF "$(printf '\tservers __WAN_IPV4__:__SHARE_HTTPS_PORT__ {')" "$V2_ROOT/templates/Caddyfile"
+    # Generation 3: tailnet only; no public TLS, no WAN listener.
+    run ! grep -qE 'auto_https|servers|__WAN_IPV4__|HTTPS_PORT' "$V2_ROOT/templates/Caddyfile"
     grep -qx 'interface-name=paylas.__LOCAL_DOMAIN__,__TAILSCALE_IF__/4' "$V2_ROOT/templates/paylasim-dnsmasq.conf"
     [ "$(grep -c '^http://paylas' "$V2_ROOT/templates/Caddyfile")" -eq 0 ]
 }
@@ -1573,18 +1537,16 @@ EOF
     grep -qF "local repo=\"$GUNCELLEME_REPO\"" "$V2_ROOT/../kur.sh"
     [ "$GUNCELLEME_DURUM_FILE" = "$LOG_DIR/guncelleme.durum" ]
     [ "$GUNCELLEME_LOG_FILE" = "$LOG_DIR/guncelleme.log" ]
-    # The start is Tailscale-only and pinned.
-    grep -qF 'self.error(403, "Güncelleme yalnız Tailscale adresinden başlatılır.")' "$V2_ROOT/panel/master-panel"
 }
 
 @test "Konsol pages carry the Obhut mark as their icon and the files ship with the console" {
-    # DD-256: the Ô mark is both pages' icon (SVG, light/dark aware) with a PNG for iOS home screens.
+    # DD-256: the Ô mark is Konsol's icon (SVG, light/dark aware) with a PNG for iOS home screens.
     # DD-267: Konsol's page is the build's index.html (Vite writes these links with a space before ">").
-    local page svg="$V2_ROOT/console/obhut.svg" png="$V2_ROOT/console/obhut.png"
-    for page in yeni/index.html giris.html; do
-        grep -qE '<link rel="icon" type="image/svg\+xml" href="/obhut\.svg" ?>' "$V2_ROOT/console/$page"
-        grep -qE '<link rel="apple-touch-icon" href="/obhut\.png" ?>' "$V2_ROOT/console/$page"
-    done
+    local page="$V2_ROOT/console/yeni/index.html" svg="$V2_ROOT/console/obhut.svg" png="$V2_ROOT/console/obhut.png"
+    grep -qE '<link rel="icon" type="image/svg\+xml" href="/obhut\.svg" ?>' "$page"
+    grep -qE '<link rel="apple-touch-icon" href="/obhut\.png" ?>' "$page"
+    # Generation 3: no sign-in page.
+    [ ! -e "$V2_ROOT/console/giris.html" ]
     # The SVG is self-contained: its only URL is the SVG namespace; no script, no external image.
     run ! grep -qiE '<script|<image|xlink|href=' "$svg"
     [ "$(grep -vF 'xmlns="http://www.w3.org/2000/svg"' "$svg" | grep -ciE 'https?://')" -eq 0 ]
@@ -1595,15 +1557,6 @@ EOF
     # Both files are installed with the other console files.
     grep -qw 'obhut.svg' <<<"$(awk '/^ensure_console_pages\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qw 'obhut.png' <<<"$(awk '/^ensure_console_pages\(\)/,/^}$/' "$V2_ROOT/install.sh")"
-    # The sign-in page's brand is the wordmark, inline (it follows the theme through currentColor)
-    # and identical to docs/obhut-yazi.svg; the old "Konsol." text is gone.
-    local giris="$V2_ROOT/console/giris.html"
-    grep -qF '<svg class="wordmark-svg" viewBox="0 -1066.4 2732 1077.4" role="img" aria-label="Obhut">' "$giris"
-    run ! grep -qF 'class="wordmark">Konsol' "$giris"
-    [ "$(grep -oE ' d="[^"]*"' "$giris" | sort)" = "$(grep -oE ' d="[^"]*"' "$V2_ROOT/docs/obhut-yazi.svg" | sort)" ]
-    [ "$(grep -o ' d="' "$giris" | wc -l | tr -d ' ')" -eq 5 ]
-    grep -qF '.login .wordmark-svg { display: block; height: 40px; width: auto; color: var(--ink); }' "$V2_ROOT/console/giris.css"
-    run ! grep -qF 'class="wordmark"' "$giris"
 }
 
 @test "stage 7 checks DNS on Tailscale IP and publish surface" {
@@ -1787,7 +1740,7 @@ EOF
 @test "the generation gate refuses an older Obhut before any write and marks this generation (DD-271)" {
     local harness install="$V2_ROOT/install.sh" stage0
     # The generation sits beside the release; state.env records it for Konsol's update check.
-    grep -A6 '^OBHUT_SURUM="' "$install" | grep -qx 'OBHUT_NESIL="2"'
+    grep -A6 '^OBHUT_SURUM="' "$install" | grep -qx 'OBHUT_NESIL="3"'
     grep -qE '^V2_VERSION="[0-9]{4}\.[0-9]{2}\.[0-9]{2}-v2-[0-9]+"$' "$install"
     grep -qx 'OBHUT_NESIL=$OBHUT_NESIL' <<<"$(awk '/^write_state\(\)/,/^}$/' "$install")"
     grep -qx 'NESIL_FILE="/etc/master-stack/nesil"' "$V2_ROOT/config/defaults.env"
@@ -1798,7 +1751,7 @@ EOF
         source "$V2_ROOT/common.sh"
         eval "$(awk "/^check_generation\\(\\)/,/^}\$/" "$V2_ROOT/install.sh")"
         eval "$(awk "/^write_generation\\(\\)/,/^}\$/" "$V2_ROOT/install.sh")"
-        OBHUT_NESIL=2 STATE_DIR="$T/etc/master-stack" NESIL_FILE="$T/etc/master-stack/nesil"
+        OBHUT_NESIL=3 STATE_DIR="$T/etc/master-stack" NESIL_FILE="$T/etc/master-stack/nesil"
         ESKI_NESIL_IZLERI="$T/sbin/master-modul $T/share/moduller $T/etc/master-stack/moduller"
         "$@"'
     mkdir -p "$TMP/etc" "$TMP/sbin" "$TMP/share"
@@ -1808,21 +1761,21 @@ EOF
     [ ! -e "$TMP/etc/master-stack" ]
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ write_generation
     [ "$status" -eq 0 ]
-    [ "$(cat "$TMP/etc/master-stack/nesil")" = 2 ]
+    [ "$(cat "$TMP/etc/master-stack/nesil")" = 3 ]
     [ "$(stat_field %a %Lp "$TMP/etc/master-stack/nesil")" = 644 ]
     # A re-run of this generation passes.
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ check_generation
     [ "$status" -eq 0 ]
-    # Another generation, a state folder without the marker or a linked marker: refused.
-    printf '1\n' >"$TMP/etc/master-stack/nesil"
+    # Another generation (generation 2 too), a state folder without the marker or a linked marker: refused.
+    printf '2\n' >"$TMP/etc/master-stack/nesil"
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ check_generation
     [ "$status" -ne 0 ]
-    case "$output" in *"Bu sunucuda eski nesil bir Obhut var"*"nesil: 1"*"yalnız temiz bir işletim sistemine kurulur"*) ;; *) false ;; esac
+    case "$output" in *"Bu sunucuda eski nesil bir Obhut var"*"nesil: 2"*"yalnız temiz bir işletim sistemine kurulur"*) ;; *) false ;; esac
     rm -f "$TMP/etc/master-stack/nesil"
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ check_generation
     [ "$status" -ne 0 ]
     case "$output" in *"nesil: yok"*) ;; *) false ;; esac
-    printf '2\n' >"$TMP/marker"
+    printf '3\n' >"$TMP/marker"
     ln -s "$TMP/marker" "$TMP/etc/master-stack/nesil"
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ check_generation
     [ "$status" -ne 0 ]
@@ -1831,7 +1784,7 @@ EOF
     for trace in "$TMP/sbin/master-modul" "$TMP/share/moduller" "$TMP/etc/master-stack/moduller"; do
         mkdir -p "${trace%/*}"
         : >"$trace"
-        [ ! -d "$TMP/etc/master-stack" ] || printf '2\n' >"$TMP/etc/master-stack/nesil"
+        [ ! -d "$TMP/etc/master-stack" ] || printf '3\n' >"$TMP/etc/master-stack/nesil"
         run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$harness" _ check_generation
         [ "$status" -ne 0 ]
         case "$output" in *"eski nesil bir Obhut var ($trace)"*) ;; *) false ;; esac
@@ -1958,7 +1911,6 @@ V2_VERSION=2026.08.06-v2-test
 LOCAL_DOMAIN=ayc
 WAN_IPV4=203.0.113.7
 SHARE_PORT=61010
-SHARE_HTTPS_PORT=443
 TAILSCALE_IPV4=100.64.0.7
 SERVER_ROOT=$TMP
 RUNTIME_DIR=$TMP/run
@@ -2418,7 +2370,7 @@ builtin_harness() {
         done
         SBIN_DIR="$T/sbin" UNIT_DIR="$T/units" LOCAL_DOMAIN=ayc V2_VERSION=2026.08.06-v2-test
         TAILSCALE_IPV4=100.64.0.7 STATE_FILE="$T/state.env"
-        FILES_PANEL_SCRIPT_CHANGED=0 SHARE_HELPERS_CHANGED="${SHARE_HELPERS_CHANGED:-0}"
+        SHARE_HELPERS_CHANGED="${SHARE_HELPERS_CHANGED:-0}"
         getent() { printf "%s:x:%s:\n" kullanici "$2"; }
         groupadd() { echo "groupadd $*" >>"$T/log"; }
         useradd() { echo "useradd $*" >>"$T/log"; }
@@ -2434,7 +2386,6 @@ builtin_harness() {
             echo "python3 $*" >>"$T/log"
             case "$*" in
                 *"master_shares.py prepare") [[ ! -e "$T/prepare-fail" ]] ;;
-                *"tail-enabled paylasim") [[ ! -e "$T/tail-off" ]] || return 1 ;;
                 *) return 0 ;;
             esac
         }
@@ -2442,7 +2393,7 @@ builtin_harness() {
         curl() {
             case "$*" in
                 *"127.0.0.1:61010/"*) printf "%s" "${SHARE_LOCAL:-401}" ;;
-                *) if [[ -e "$T/tail-off" ]]; then printf 403; else printf 401; fi ;;
+                *) printf "%s" "${SHARE_TAIL:-401}" ;;
             esac
         }
         dig() { echo 100.64.0.7; }
@@ -2464,10 +2415,10 @@ builtin_harness() {
     grep -qx 'User=kullanici' "$files"
     grep -q -- '--listen 127.0.0.1:61009 --root /srv --trash .cop --domain=ayc --version=2026.08.06-v2-test --downloads-dir=downloads$' "$files"
     grep -qx 'InaccessiblePaths=/var/lib' "$files"
-    # WebDAV: the downloads uid, the registry as a credential, both listeners, trash and private state hidden.
+    # WebDAV: the downloads uid, the registry as a credential, one loopback listener, trash and private state hidden.
     grep -qx 'User=1000' "$share"
     grep -qx 'LoadCredential=registry:/etc/master-stack/webdav.json' "$share"
-    grep -q -- '--port=61010 --wan-listen=127.0.0.2$' "$share"
+    grep -q -- '--port=61010$' "$share"
     grep -qx 'InaccessiblePaths=/srv/.cop /var/lib' "$share"
     # The registry is prepared before the unit; both are enabled and started on a first run.
     awk '/master_shares.py prepare/ {p = NR} /enable --quiet master-paylasim.service/ {e = NR}
@@ -2506,19 +2457,17 @@ builtin_harness() {
     awk '/templates\/paylasim-dnsmasq.conf/ {r = NR} /modul-paylasim.conf/ {w = NR}
          /dnsmasq --test/ {t = NR} END { exit !(r && w > r && t > w) }' <<<"$s6"
     run ! grep -qE 'filter-dns|dns-enabled' "$V2_ROOT/install.sh"
-    # The site: the filled template is kept as the source Konsol's publication choice reads; Caddy's
-    # copy passes that choice, and both come before Caddy's validation.
-    grep -qx 'SHARE_CADDY_SOURCE="/usr/local/share/master-stack/paylasim.caddy"' "$V2_ROOT/config/defaults.env"
-    grep -qx 'SHARE_CADDY_SOURCE=$SHARE_CADDY_SOURCE' "$V2_ROOT/install.sh"
-    grep -qF 'render_template "$V2_ROOT/templates/paylasim.caddy" "$SHARE_CADDY_SOURCE" 0644' <<<"$s6"
-    grep -qF 'master_publications.py" --state "$STATE_FILE" filter-caddy paylasim "$caddy_tmp"' <<<"$s6"
-    awk '/filter-caddy paylasim/ {f = NR} /"\$CADDY_MODULES_DIR\/paylasim.caddy"/ {w = NR} /caddy validate --config/ {v = NR}
-         END { exit !(f && w > f && v > w) }' <<<"$s6"
+    # The site: rendered straight into Caddy's import folder before Caddy's validation; no publication
+    # choice filters it (generation 3: the share is on the tailnet only).
+    grep -qF 'render_template "$V2_ROOT/templates/paylasim.caddy" "$CADDY_MODULES_DIR/paylasim.caddy" 0644' <<<"$s6"
+    awk '/"\$CADDY_MODULES_DIR\/paylasim.caddy"/ {w = NR} /caddy validate --config/ {v = NR}
+         END { exit !(w && v > w) }' <<<"$s6"
+    run ! grep -qE 'SHARE_CADDY_SOURCE|filter-caddy|master_publications' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env"
     grep -q '^http://paylas.__LOCAL_DOMAIN__, http://{$TAILSCALE_IPV4}:__SHARE_PORT__ {$' "$V2_ROOT/templates/paylasim.caddy"
     grep -qx 'interface-name=paylas.__LOCAL_DOMAIN__,__TAILSCALE_IF__/4' "$V2_ROOT/templates/paylasim-dnsmasq.conf"
 }
 
-@test "stage 7 waits for both built-ins and proves the share's addresses before publishing (DD-159)" {
+@test "stage 7 waits for both built-ins and proves the share's addresses (DD-159)" {
     local h
     h="$(builtin_harness)"
     touch "$TMP/active-master-files-panel" "$TMP/active-master-paylasim"
@@ -2531,17 +2480,18 @@ builtin_harness() {
     case "$output" in *"Paylaşım: uid/adres/giriş kapısı doğrulanamadı"*) ;; *) false ;; esac
     run env T="$TMP" V2_ROOT="$V2_ROOT" FAKE_UID=0 bash -c "$h" _ verify_builtins
     [ "$status" -ne 0 ]
-    # Konsol turned the share's Tailscale publication off: both addresses must answer 403.
-    touch "$TMP/tail-off"
-    run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$h" _ verify_builtins
-    [ "$status" -eq 0 ]
-    rm -f "$TMP/tail-off" "$TMP/active-master-paylasim"
+    # Both tailnet addresses must ask for the account; anything else is not the share.
+    run env T="$TMP" V2_ROOT="$V2_ROOT" SHARE_TAIL=403 bash -c "$h" _ verify_builtins
+    [ "$status" -ne 0 ]
+    case "$output" in *"açılmadı (ad 403, port 403"*) ;; *) false ;; esac
+    rm -f "$TMP/active-master-paylasim"
     run env T="$TMP" V2_ROOT="$V2_ROOT" bash -c "$h" _ verify_builtins
     [ "$status" -ne 0 ]
     case "$output" in *"Paylaşım: servis başlamadı"*) ;; *) false ;; esac
-    # Stage 7 starts with the proof; the share's public sites are published only after it.
+    # Stage 7 starts with the proof; nothing is published afterwards.
     s7="$(awk '/^stage_7\(\)/,/^}$/' "$V2_ROOT/install.sh")"
-    [ "$(grep -n '^    verify_builtins$' <<<"$s7" | cut -d: -f1)" -lt "$(grep -n 'master_shares.py" publish' <<<"$s7" | cut -d: -f1)" ]
+    [ "$(grep -n '^    verify_builtins$' <<<"$s7" | cut -d: -f1)" -eq 3 ]
+    run ! grep -qF 'master_shares.py" publish' "$V2_ROOT/install.sh"
 }
 
 
@@ -2708,107 +2658,56 @@ EOF
     [ "$(online)" = "True False 2" ]
 }
 
-@test "Konsol sign-in: Caddy asks the root backend for every protected path; the tailnet passes, the internet signs in" {
-    local site body s7 backend="$V2_ROOT/panel/master-panel" auth="$V2_ROOT/panel/master_auth.py"
-    # DD-194: only the sign-in page's files and the sign-in API are open to Caddy; DD-205: the sign-in
-    # page itself goes to the backend too, which sends the tailnet back to Konsol.
-    # DD-195: the routes live in one snippet; the tailnet site only imports it.
-    [ "$(awk '/^http:\/\/panel.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")" = \
-        "$(printf 'http://panel.__LOCAL_DOMAIN__ {\n\timport konsol tailscale\n}')" ]
-    site="$(awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
-    # DD-267: the sign-in page is self-contained; its theme script, font and icons are open beside its own files.
-    # DD-268: so are the app manifest and its icons, which the browser asks for without cookies.
-    grep -qxF "$(printf '\t@korumali not path /giris.js /giris.css /tema.js /fonts/Outfit-Variable.woff2 /obhut.svg /obhut.png /manifest.json /obhut-192.png /obhut-512.png /api/konsol/oturum /api/konsol/oturum/*')" <<<"$site"
-    # DD-205: the backend answers by Caddy's channel — the tailnet needs no cookie, its /giris.html is a redirect
-    # to Konsol, the internet needs a session except for the sign-in page; the account is made without a code.
-    grep -qF 'if self.channel() == "tailscale":' "$backend"
-    grep -qF 'self.send(302, extra={"Location": home})' "$backend"
-    # DD-267: home is always / and the sign-in page /giris.html; never an address from the request.
-    grep -qF 'home, login = "/", "/giris.html"' "$backend"
-    run ! grep -q 'parse_qs' <<<"$(awk '/    def session_gate\(self\):/,/    def account_post\(/' "$backend")"
-    grep -qF 'if user or page == "/giris.html":' "$backend"
-    grep -qF 'reveal=self.channel() != "internet"' "$backend"
-    grep -qF 'store.create(data.get("kullanici"), data.get("parola"))' "$backend"
-    grep -qF 'store.set_password(data.get("yeni"))' "$backend"
-    run ! grep -qE 'SETUP_FILE|kurulum-kodu|issue_code|normalize_code|CODE_ALPHABET' "$auth"
-    run ! grep -qE 'form-setup|setup-code|Kurulum kodu' "$V2_ROOT/console/giris.html" "$V2_ROOT/console/giris.js"
-    grep -qxF "$(printf '\tforward_auth @korumali unix/__PANEL_SOCKET__ {')" <<<"$site"
-    grep -qxF "$(printf '\t\turi /oturum-denetle')" <<<"$site"
+@test "Konsol device check: Caddy asks the root backend before every request; only another tailnet device passes" {
+    local site s0 s7 pages f backend="$V2_ROOT/panel/master-panel"
+    # Generation 3: one tailnet site, no snippet, no sign-in page and no account.
+    [ "$(grep -c '^http://' "$V2_ROOT/templates/Caddyfile")" -eq 1 ]
+    run ! grep -qE '^\(|import konsol|oturum|giris|X-Konsol-Kanal|@korumali' "$V2_ROOT/templates/Caddyfile"
+    site="$(awk '/^http:\/\/panel\.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
+    grep -qxF "$(printf '\tforward_auth unix/__PANEL_SOCKET__ {')" <<<"$site"
+    grep -qxF "$(printf '\t\turi /cihaz-denetle')" <<<"$site"
     # forward_auth precedes the routes, so no handle block can bypass it.
     [ "$(grep -n 'forward_auth' <<<"$site" | cut -d: -f1)" -lt "$(grep -n '@kok path' <<<"$site" | cut -d: -f1)" ]
-    # The sign-in page loads only open files, and nothing from elsewhere or inline (DD-267: no Konsol stylesheet).
-    [ "$(grep -oE '(href|src)="[^"]+"' "$V2_ROOT/console/giris.html" | LC_ALL=C sort -u | tr '\n' ' ')" = 'href="/giris.css" href="/obhut.png" href="/obhut.svg" src="/giris.js" src="/tema.js" ' ]
-    run ! grep -qiE '<style|style=|onclick=|https?://' "$V2_ROOT/console/giris.html"
-    run ! grep -qE 'localStorage|sessionStorage|innerHTML' "$V2_ROOT/console/giris.js"
-    # Everything it loads, its stylesheet's font included, is open before a session and ships with the
-    # console: the sign-in page's own files or the build's (installed at the same root).
-    local open asset
-    open="$(grep -F '@korumali not path' <<<"$site" | tr -s ' \t' '\n')"
-    for asset in $(grep -oE '(href|src)="/[^"]+"' "$V2_ROOT/console/giris.html" | cut -d'"' -f2) \
-        $(grep -oE 'url\("?/[^")]+' "$V2_ROOT/console/giris.css" | sed -E 's/^url\("?//'); do
-        grep -qxF -- "$asset" <<<"$open"
-        [ -f "$V2_ROOT/console/${asset#/}" ] || [ -f "$V2_ROOT/console/yeni/${asset#/}" ]
-    done
-    # Every file of the sign-in page and the editor is installed beside the build (the sign-in page once
-    # 404'd on a real host).
-    local pages f
+    # The backend answers the check outside its route table; the server itself and the internet are refused.
+    grep -qF 'if path == "/cihaz-denetle":' "$backend"
+    grep -qF 'self.error(403, "Konsol yalnız başka bir Tailscale cihazından kullanılır")' "$backend"
+    [ ! -e "$V2_ROOT/panel/master_auth.py" ] && [ ! -e "$V2_ROOT/scripts/master-konsol" ]
+    [ ! -e "$V2_ROOT/console/giris.html" ] && [ ! -e "$V2_ROOT/console/giris.js" ]
+    run ! grep -qE 'KONSOL_AUTH_DIR|master_auth|master-konsol|oturum-denetle' "$V2_ROOT/install.sh" \
+        "$V2_ROOT/config/defaults.env" "$V2_ROOT/systemd/master-panel.service"
+    run ! grep -q 'KONSOL' "$V2_ROOT/config/kurulum.env.example"
+    # Every file of the console folder is installed beside the build.
     pages="$(awk '/^ensure_console_pages\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     for f in "$V2_ROOT"/console/*; do [ -d "$f" ] || grep -qw "${f##*/}" <<<"$pages"; done
-    grep -qx 'KONSOL_AUTH_DIR="/etc/master-stack/konsol"' "$V2_ROOT/config/defaults.env"
-    grep -qx 'KONSOL_AUTH_DIR=$KONSOL_AUTH_DIR' "$V2_ROOT/install.sh"
-    run ! grep -q 'KONSOL' "$V2_ROOT/config/kurulum.env.example"
-    # Helpers installed; the 0700 folder exists before the backend restarts with write access to it.
-    grep -qF 'atomic_write "$SBIN_DIR/master_auth.py" 0755 <"$V2_ROOT/panel/master_auth.py"' "$V2_ROOT/install.sh"
-    grep -qF 'atomic_write "$SBIN_DIR/master-konsol" 0755 <"$V2_ROOT/scripts/master-konsol"' "$V2_ROOT/install.sh"
-    body="$(awk '/^ensure_panel\(\)/,/^}$/' "$V2_ROOT/install.sh")"
-    [ "$(grep -n 'install -d -m 0700 -o root -g root -- "$KONSOL_AUTH_DIR"' <<<"$body" | cut -d: -f1)" -lt \
-        "$(grep -n 'systemctl restart master-panel.service' <<<"$body" | cut -d: -f1)" ]
-    grep -qF 'KONSOL_AUTH_DIR="$KONSOL_AUTH_DIR"' <<<"$body"
-    # Stage 7: an open sign-in file, a refused host-local page request, both session answers for a
-    # caller without Caddy's headers and the tailnet answers (204, /giris.html → /).
+    # Stage 7: the host's own page request is refused, the socket's own request passes, a non-tailnet
+    # client is refused and another tailnet address passes.
     s7="$(awk '/^stage_7\(\)/,/^print_summary\(\)/' "$V2_ROOT/install.sh")"
-    grep -qF '"http://${TAILSCALE_IPV4}/giris.js"' <<<"$s7"
-    grep -qF 'for probe in "/api/konsol/kaynaklar|401" "/|302"; do' <<<"$s7"
-    grep -qF 'for probe in "/api/konsol/kaynaklar|204" "/giris.html|302"; do' <<<"$s7"
-    grep -qF -- '-H "X-Forwarded-For: $tail_probe"' <<<"$s7"
-    grep -qF '"http://localhost/oturum-denetle"' <<<"$s7"
+    grep -qF 'die "Konsol sayfası cihaz denetiminden geçmeden açıldı' <<<"$s7"
+    grep -qF '"http://localhost/cihaz-denetle"' <<<"$s7"
+    grep -qF 'for probe in "${WAN_IPV4}|403" "${tail_probe}|204"; do' <<<"$s7"
+    grep -qF -- '-H "X-Forwarded-For: ${probe%%|*}"' <<<"$s7"
     grep -qF -- '--url "http://127.0.0.1:${FILES_PANEL_PORT}/api/state"' <<<"$s7"
-    # DD-205: no setup code anywhere — the summary names the passwordless tailnet and the Settings card.
-    run ! grep -qE 'konsol_login_summary|ilk giriş kodu|master_auth.py" --state "\$STATE_FILE" kod' "$V2_ROOT/install.sh"
-    grep -qF "Tailscale'den parolasız" "$V2_ROOT/install.sh"
-    grep -qF 'önce Sistem → Hesap' "$V2_ROOT/install.sh"
-    # The confirmation screen asks for no account either: the tailnet signs in no one, only the internet name needs it.
+    # The confirmation screen and the summary name the passwordless tailnet; no account is asked for.
     s0="$(awk '/^stage_0\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     run ! grep -q 'kullanıcı adı ve parola' <<<"$s0"
-    grep -qF "Konsol:        Tailscale'den girişsiz; isteğe bağlı internet adı (HTTPS) yalnız Sistem → Hesap'ta açılan hesapla" <<<"$s0"
-    run ! grep -qE '"kod"|sub.add_parser\("kod"' "$auth"
-    [ -x "$V2_ROOT/scripts/master-konsol" ]
+    grep -qF "Konsol:        yalnız Tailscale'den, girişsiz (cihazı Tailscale doğrular)" <<<"$s0"
+    grep -qF "(yalnız Tailscale'den, parolasız)" "$V2_ROOT/install.sh"
 }
 
-@test "public Konsol: one snippet, Caddy-written channel, pinned backend Host, managed cleanup" {
-    local snippet
-    # DD-195: both Konsol sites share the signed-in routes; only Caddy names the channel.
-    snippet="$(awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
-    [ "$(grep -c "$(printf '\theader_up X-Konsol-Kanal {args\\[0\\]}')" <<<"$snippet")" -eq 3 ]
-    [ "$(grep -c 'header_up Host panel.__LOCAL_DOMAIN__$' <<<"$snippet")" -eq 4 ]
-    awk '/forward_auth @korumali/,/^\t}$/' <<<"$snippet" | grep -qF 'header_up X-Konsol-Kanal {args[0]}'
-    # Each site opens at most 16 backend connections (session check and root API alike).
-    [ "$(grep -c "$(printf '\t\t\tmax_conns_per_host 16')" <<<"$snippet")" -eq 3 ]
-    [ "$(grep -c '^\s*header_up X-Forwarded-Host {host}$' <<<"$snippet")" -eq 1 ]
+@test "Konsol's backends see a pinned Host and Caddy opens at most 16 connections to the root backend" {
+    local site
+    site="$(awk '/^http:\/\/panel\.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
+    # The device check, the root API and the file backend all see panel.<domain>.
+    [ "$(grep -c 'header_up Host panel.__LOCAL_DOMAIN__$' <<<"$site")" -eq 3 ]
+    [ "$(grep -cE '^[[:space:]]+max_conns_per_host 16$' <<<"$site")" -eq 2 ]
+    [ "$(grep -cE '^[[:space:]]+header_up X-Forwarded-Host \{host\}$' <<<"$site")" -eq 1 ]
     grep -qx 'LimitNOFILE=8192' "$V2_ROOT/systemd/master-panel.service"
-    [ "$(grep -c '^import konsol ' "$V2_ROOT/templates/Caddyfile")" -eq 0 ]
-    grep -qxF "$(printf '\timport konsol tailscale')" "$V2_ROOT/templates/Caddyfile"
-    # The public site is generated, never templated, and imports the same snippet.
-    grep -qF '"\timport konsol internet\n}\n"' "$V2_ROOT/panel/master_publications.py"
-    grep -qF 'header Strict-Transport-Security' "$V2_ROOT/panel/master_publications.py"
     # A local domain change also renames the Host the backends check.
     grep -qF 'r"(?m)^(\t+header_up Host panel\.)" + old + r"$"' "$V2_ROOT/panel/master_settings.py"
-    # A changed WAN IPv4 drops the stale public site like the other WAN sites.
-    # Every public site by pattern, no application name in the installer.
-    awk '/for wan_site in/,/; do$/' "$V2_ROOT/install.sh" | grep -qF '"$CADDY_MODULES_DIR"/*-wan.caddy'
-    # The backend trusts the internet mark only while the publication is active.
-    grep -qF 'if not self.panel.public_open() or not self.public_client():' "$V2_ROOT/panel/master-panel"
-    grep -qF 'secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""' "$V2_ROOT/panel/master-panel"
+    # Generation 3: no public Konsol site, no system files view and no WAN site to clean up.
+    run ! grep -qE 'wan\.caddy|Strict-Transport|/api/sistem|SYSTEM_FILES_SOCKET|sistem-dosya' \
+        "$V2_ROOT/install.sh" "$V2_ROOT/templates/Caddyfile" "$V2_ROOT/config/defaults.env"
+    [ ! -e "$V2_ROOT/systemd/master-sistem-dosya.service" ]
 }
 
 @test "WireGuard is built in and off after install: tool, drop-in, folder and kernel module, no network (DD-271)" {
@@ -2872,36 +2771,7 @@ EOF
     awk '/caddy.service.d\/master-stack.conf/,/^EOF$/' "$V2_ROOT/install.sh" | grep -qxF 'ExecStart=/usr/bin/caddy run --config $CADDYFILE --adapter caddyfile'
 }
 
-@test "system view: root unit on its own socket, tailnet-only Caddy route, stage 7 channel proof" {
-    # DD-235: Files' "Sistem (/)" view is the same backend in --sistem mode, as root, over /.
-    local unit="$V2_ROOT/systemd/master-sistem-dosya.service" s7 snippet
-    grep -qx 'SYSTEM_FILES_SOCKET="/run/master-sistem-dosya/api.sock"' "$V2_ROOT/config/defaults.env"
-    grep -qF 'master-files-panel serve --sistem --listen unix:__SYSTEM_FILES_SOCKET__ --socket-group __CADDY_GROUP__ --root / ' "$unit"
-    run ! grep -qE '^(User|ProtectSystem|ProtectHome|PrivateTmp)=' "$unit"
-    grep -qx 'IPAddressDeny=any' "$unit"
-    grep -qx 'NoNewPrivileges=true' "$unit"
-    grep -qx 'RestrictSUIDSGID=true' "$unit"
-    # Caddy: only the tailnet site routes it; the internet site's request falls to the files backend (404).
-    snippet="$(awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile")"
-    grep -qxF "$(printf '\t\tpath /api/sistem/*')" <<<"$snippet"
-    grep -qxF "$(printf '\t\texpression `"{args[0]}" == "tailscale"`')" <<<"$snippet"
-    grep -qxF "$(printf '\t\treverse_proxy unix/__SYSTEM_FILES_SOCKET__ {')" <<<"$snippet"
-    grep -qF 'SYSTEM_FILES_SOCKET="$SYSTEM_FILES_SOCKET"' "$V2_ROOT/install.sh"
-    grep -qF '    ensure_system_files "$OS_CHANGED"' "$V2_ROOT/install.sh"
-    # The backend refuses any other channel or a client that is this host.
-    grep -qF 'self.headers.get(CHANNEL_HEADER) != "tailscale"' "$V2_ROOT/files-panel/master-files-panel"
-    grep -qF 'not remote_tailnet(forwarded.split(",")[-1].strip())' "$V2_ROOT/files-panel/master-files-panel"
-    s7="$(awk '/^stage_7\(\)/,/^print_summary\(\)/' "$V2_ROOT/install.sh")"
-    grep -qF '"$(stat -c '"'"'%U:%G:%a'"'"' "$SYSTEM_FILES_SOCKET" 2>/dev/null)" == "root:${CADDY_GROUP}:660"' <<<"$s7"
-    grep -qF 'for probe in "tailscale|${tail_probe}|200" "internet|${tail_probe}|403" "tailscale|${TAILSCALE_IPV4}|403"; do' <<<"$s7"
-    grep -qF '"http://${TAILSCALE_IPV4}/api/sistem/state"' <<<"$s7"
-    # Health, Günlük and a domain change know the unit.
-    grep -qF '"master-sistem-dosya.service"' "$V2_ROOT/panel/master-panel"
-    grep -qF '"-u", "master-sistem-dosya.service"' "$V2_ROOT/panel/master-panel"
-    grep -qF 'master-sistem-dosya.service' "$V2_ROOT/panel/master_settings.py"
-}
-
-@test "installer wires the wg panel: loopback unit, tailnet name, Konsol sign-in, stage 7 gate proof" {
+@test "installer wires the wg panel: loopback unit, tailnet name, device check, stage 7 gate proof" {
     local unit="$V2_ROOT/systemd/master-panel.service" body s6 s7
     # DD-180: no TCP port; a Unix socket only Caddy's group and root can open.
     grep -q -- '--listen unix:__PANEL_SOCKET__ --socket-group __CADDY_GROUP__' "$unit"
@@ -2910,7 +2780,7 @@ EOF
     # DD-271: the backend finds the base's tools (master-wg among them) in state.env's SBIN_DIR.
     run ! grep -qE -- '--master-wg|--master-modul' "$unit"
     run ! grep -q 'PANEL_DNS_DEFAULT\|PANEL_KEEPALIVE_DEFAULT\|PANEL_MTU_DEFAULT' "$unit"
-    for line in 'NoNewPrivileges=true' 'ProtectSystem=full' 'ReadWritePaths=-__WG_CONF_DIR__ -__KONSOL_AUTH_DIR__' 'PrivateTmp=true' \
+    for line in 'NoNewPrivileges=true' 'ProtectSystem=full' 'ReadWritePaths=-__WG_CONF_DIR__' 'PrivateTmp=true' \
         'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'; do
         grep -qx "$line" "$unit"
     done
@@ -2919,16 +2789,16 @@ EOF
     grep -qx 'CADDY_ADMIN_SOCKET="/run/caddy/admin.sock"' "$V2_ROOT/config/defaults.env"
     run ! grep -rq 'WG_PANEL_PORT' "$V2_ROOT/config" "$V2_ROOT/install.sh" "$V2_ROOT/scripts" "$V2_ROOT/panel" \
         "$V2_ROOT/systemd" "$V2_ROOT/templates"
-    # DD-194: the Konsol account is created at the first visit; the input file, defaults and unit
-    # carry none of the retired DD-140 account settings.
+    # Generation 3: Konsol has no account; the input file, defaults and unit carry none of the retired
+    # DD-140 account settings.
     run ! grep -qE 'WG_PANEL_(USER|PASS|AUTH_FILE|MIN_PASSWORD_LENGTH|NEW_|ACCOUNT)' \
         "$V2_ROOT/config/defaults.env" "$V2_ROOT/config/kurulum.env.example" "$V2_ROOT/install.sh" "$unit"
     run ! grep -q -- '--auth' "$unit"
     # No panel port is reserved any more: it has none.
     run ! grep -q '"panel:' "$V2_ROOT/scripts/master-wg"
     body="$(awk '/^ensure_panel\(\)/,/^}$/' "$V2_ROOT/install.sh")"
-    # DD-271: WireGuard's folder is the backend's one fixed write path beside the account folder; the
-    # unit gets it from the base key, never as a literal.
+    # DD-271: WireGuard's folder is the backend's one fixed write path; the unit gets it from the base
+    # key, never as a literal.
     grep -qF 'WG_CONF_DIR="$WG_CONF_DIR"' <<<"$body"
     run ! grep -q '/etc/wireguard' "$unit"
     run ! grep -q 'PANEL_WRITE_PATHS' "$V2_ROOT/install.sh"
@@ -2948,14 +2818,13 @@ EOF
     grep -qF '"root:${CADDY_GROUP}:660"' <<<"$s7"
     grep -qF '"caddy:700"' <<<"$s7"
     grep -qF 'setpriv --reuid="$DOWNLOADS_UID" --regid="$DOWNLOADS_GID" --clear-groups' <<<"$s7"
-    grep -qF 'for sock in "$PANEL_SOCKET" "$SYSTEM_FILES_SOCKET" "$CADDY_ADMIN_SOCKET"; do' <<<"$s7"
+    grep -qF 'for sock in "$PANEL_SOCKET" "$CADDY_ADMIN_SOCKET"; do' <<<"$s7"
     grep -qF '"http://127.0.0.1:2019/config/"' <<<"$s7"
     grep -qF 'systemctl reload caddy || die' <<<"$s7"
     # The Caddy tailnet listener is reachable from the host too: that path must end in the backend's 403.
     grep -qF '"http://${TAILSCALE_IPV4}/api/konsol/kaynaklar" 2>/dev/null || true)"' <<<"$s7"
     grep -qF '*"başka bir Tailscale cihazından"*' <<<"$s7"
     grep -qF 'master-panel" check --socket "$PANEL_SOCKET"' <<<"$s7"
-    grep -q 'Konsol giriş sayfasının dosyası tailnet.ten açılmadı' <<<"$s7"
     grep -q 'master-panel" check' <<<"$s7"
     run ! grep -q 'WG_PANEL_PORT' <<<"$s7"
     # Exported with the runtime, Caddy on the tailnet only, nothing on the WireGuard edge.
@@ -3012,7 +2881,7 @@ fpost() {
     grep -qi "^Content-Security-Policy: default-src 'none'" "$TMP/head"
     grep -qi '^Cache-Control: no-store' "$TMP/head"
     grep -qi '^X-Frame-Options: DENY' "$TMP/head"
-    awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile" >"$TMP/site"
+    awk '/^http:\/\/panel\.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile" >"$TMP/site"
     grep -q 'root \* __CONSOLE_WEB_DIR__' "$TMP/site"
     grep -qx '		file_server' "$TMP/site"
     grep -q "Content-Security-Policy \"default-src 'none'; script-src 'self'" "$TMP/site"
@@ -3240,20 +3109,14 @@ PY
         "$V2_ROOT/templates/dnsmasq.conf" "$V2_ROOT/scripts/firewall.sh" "$V2_ROOT/scripts/master-wg" "$V2_ROOT/../kur.sh"
 }
 
-@test "network card data (DD-206): WAN and application bridge counters from sysfs; no stored layout (DD-267)" {
+@test "the root backend stores no layout (DD-267)" {
     local backend="$V2_ROOT/panel/master-panel"
     # DD-267: the root backend no longer stores the layout (no route, record or audit kind).
     run ! grep -qE 'LAYOUT_|/api/konsol/duzen|"duzen"' "$backend"
-    # Network: WAN counters from sysfs (no command in the sampler); each application's own bridge is read the same way,
-    # its interface named by the generator.
-    grep -qx 'SYS_NET = "/sys/class/net"' "$backend"
-    grep -qF 'open("%s/%s/statistics/%s" % (SYS_NET, iface, name), "rb")' "$backend"
-    grep -qF 'wanted[app] = master_applications.interface(env, app)' "$backend"
-    grep -qF 'return _names(generator.interface_name, env, app)' "$V2_ROOT/panel/master_applications.py"
 }
 
-@test "Podman is base infrastructure (DD-211): integrated manager uses private root workers" {
-    local s1 s7 mc="$V2_ROOT/panel/master_containers.py"
+@test "Podman is base infrastructure (DD-211): installed and checked, no API socket, no engine, no auto-update" {
+    local s1 s7
     s1="$(awk '/^stage_1\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     s7="$(awk '/^stage_7\(\)/,/^print_summary\(\)/' "$V2_ROOT/install.sh")"
     # Stage 1 installs the runtime without recommends (no buildah, criu, slirp4netns) and requires it.
@@ -3262,45 +3125,22 @@ PY
     [ "$(grep -n 'check_nft_iptables required' <<<"$s1" | cut -d: -f1)" -lt "$(grep -n 'check_podman$' <<<"$s1" | cut -d: -f1)" ]
     grep -qx '    check_podman' <<<"$s7"
     grep -qF "podman info --format '{{.Version.Version}} {{.Host.OCIRuntime.Name}}'" "$V2_ROOT/install.sh"
-    # DD-294: the API socket is enabled (socket activation: no daemon while nothing is connected) and answers in
-    # stages 1 and 7; the service itself and the auto-update timer are never enabled.
-    grep -qx '    ensure_podman_api' <<<"$s1"
-    grep -qx '    ensure_podman_api' <<<"$s7"
-    grep -qF 'systemctl enable --now podman.socket' "$V2_ROOT/install.sh"
-    grep -qF 'curl -fsS --max-time 10 --unix-socket "$PODMAN_SOCKET" "http://d${PODMAN_API}/_ping"' "$V2_ROOT/install.sh"
-    [ "$(cat "$V2_ROOT/install.sh" | grep -vE '^[[:space:]]*#' | grep -cE 'podman-auto-update|podman\.service|systemctl (enable|start)[^#]*podman[^.]')" -eq 0 ]
-    grep -qx 'PODMAN_SOCKET="/run/podman/podman.sock"' "$V2_ROOT/config/defaults.env"
-    grep -qx 'PODMAN_API="/v4.0.0/libpod"' "$V2_ROOT/config/defaults.env"
-    # The base read mapper stays read-only; manager writes have one gated route and an external worker.
-    grep -qF 'atomic_write "$SBIN_DIR/master_containers.py" 0755 <"$V2_ROOT/panel/master_containers.py"' "$V2_ROOT/install.sh"
-    # DD-266: the reads are table routes too, on the same view; no Podman path is matched by hand. DD-271
-    # (phase 3): image updates are read per application (GET /api/konsol/uygulamalar). DD-294: a container's
-    # page reads its detail and log, and its actions are one route's jobs.
-    for read in liste islem ayrinti gunluk; do
-        grep -qF "Route(\"GET\", \"/api/konsol/konteynerler/$read\"," "$V2_ROOT/panel/master_api.py"
+    # Generation 3: no API socket, no application engine, no application records or loopback pool.
+    run ! grep -qE 'podman\.socket|PODMAN_SOCKET|PODMAN_API|ensure_podman_api' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env"
+    run ! grep -qE 'UYGULAMA_|KONTEYNER_STATE_DIR|KONTEYNER_LOCK' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env" \
+        "$V2_ROOT/systemd/master-panel.service"
+    local module
+    for module in master_containers master_container_manager master_container_worker master_container_config \
+        master_applications master_generator master_inspector master_compose master_kube master_yaml master_podman_api; do
+        [ ! -e "$V2_ROOT/panel/$module.py" ]
     done
-    grep -qF 'Route("POST", "/api/konsol/konteynerler/eylem",' "$V2_ROOT/panel/master_api.py"
-    run ! grep -qE '/api/konsol/konteynerler/guncellemeler' "$V2_ROOT/panel/master_api.py"
-    grep -qF 'return self.panel.containers.view()' "$V2_ROOT/panel/master-panel"
-    [ "$(grep -c '/api/konsol/konteynerler/' "$V2_ROOT/panel/master-panel")" -eq 0 ]
-    # K8: Podman's cleanup is declared in the route table and goes to the same broker as every
-    # application job (DD-271): one transient unit per job, the request on its standard input. The Podman resource
-    # actions (pull, create, remove) and their route are gone.
-    grep -qF 'Route("POST", "/api/konsol/gelismis/temizlik", "temizle",' "$V2_ROOT/panel/master_api.py"
-    run ! grep -qE 'konteyner_islemi|KonteynerIstegi|image-pull|volume-create|network-create' \
-        "$V2_ROOT/panel/master_api.py" "$V2_ROOT/panel/master-panel" "$V2_ROOT/panel/master_container_manager.py" \
-        "$V2_ROOT/panel/master_container_worker.py"
-    grep -qF 'self.panel.containers.submit_cleanup(data)' "$V2_ROOT/panel/master-panel"
-    grep -qF 'self.panel.containers.submit_app(action, app, request)' "$V2_ROOT/panel/master-panel"
-    grep -qF "'--property=RuntimeMaxSec=%d' % seconds" "$V2_ROOT/panel/master_container_manager.py"
-    grep -qF 'input=json.dumps(data)' "$V2_ROOT/panel/master_container_manager.py"
-    # Podman read commands only, the environment never returned; an application's log is its units' journal,
-    # unfiltered (DD-251).
-    run ! grep -qE '"(run|create|pull|rm|rmi|stop|start|kill|exec|restart|reset|logs)"' "$mc"
-    run ! grep -qE 'SECRET_RE|MASK|mask\(' "$mc" "$V2_ROOT/panel/master_container_manager.py"
-    grep -qF "self.run(['journalctl', '-u', objects['units'][service], '-n', str(tail), '--no-pager', '-o', 'short-iso'], 30)" "$V2_ROOT/panel/master_container_manager.py"
-    run ! grep -qE '"Env"|\.get\("Env"' "$mc"
-    run ! grep -qiE 'qbittorrent|wireguard|torrent' "$mc"
+    run ! grep -qE '/api/konsol/(konteynerler|uygulamalar|gelismis)' "$V2_ROOT/panel/master_api.py"
+    # The single-container model's shared network and its address refresh are gone too.
+    run ! grep -rqE --exclude-dir=__pycache__ 'KONTEYNER_NETWORK|containers-tailnet|--refresh-tailnet' \
+        "$V2_ROOT/config" "$V2_ROOT/install.sh" "$V2_ROOT/panel" "$V2_ROOT/scripts" "$V2_ROOT/systemd"
+    # The service itself, the auto-update timer and auto-update labels are never used (DD-214).
+    [ "$(cat "$V2_ROOT/install.sh" | grep -vE '^[[:space:]]*#' | grep -cE 'podman-auto-update|podman\.service|systemctl (enable|start)[^#]*podman[^.]')" -eq 0 ]
+    [ "$(grep -rhE 'AutoUpdate=|podman-auto-update|auto-update' "$V2_ROOT/panel" "$V2_ROOT/systemd" "$V2_ROOT/install.sh" "$V2_ROOT/scripts" | grep -cvE '^[[:space:]]*#')" -eq 0 ]
 }
 
 @test "contract names the current trash path and WebDAV curtain (no stale tmpfs text)" {
@@ -3319,35 +3159,6 @@ PY
     # Not in the loop that restarts the firewall: the firewall never calls this helper.
     run ! grep -qE 'for container_helper in .*master_container_binds' <<<"$stage4"
     run ! grep -qiE 'qbittorrent|torrent|wireguard|PAKET_' "$V2_ROOT/panel/master_container_binds.py"
-    # DD-227: the generic container code (account rule included) names no application either.
-    run ! grep -qiE 'qbittorrent|torrent|wireguard' "$V2_ROOT/panel/master_container_config.py" "$V2_ROOT/panel/master_container_worker.py" \
-        "$V2_ROOT/panel/master_applications.py" "$V2_ROOT/panel/master_generator.py"
-    # DD-271 (phase 3): the generator writes the pin into every unit with a /srv folder; the worker walks the
-    # same folders with this helper's rules before an install.
-    grep -qF '"%s/master_container_binds.py" % env["SBIN_DIR"]' "$V2_ROOT/panel/master_generator.py"
-    grep -qF 'binds.checked_source(self.env, path)' "$V2_ROOT/panel/master_container_worker.py"
-}
-
-@test "applications have their own record and data folders, private to root (DD-271, phase 3)" {
-    local stage4 key
-    grep -qx 'UYGULAMA_STATE_DIR="/etc/master-stack/containers/uygulamalar"' "$V2_ROOT/config/defaults.env"
-    grep -qx 'UYGULAMA_VERI_DIR="/var/lib/master-stack/uygulamalar"' "$V2_ROOT/config/defaults.env"
-    for key in UYGULAMA_STATE_DIR UYGULAMA_VERI_DIR; do
-        awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx "$key=\$$key"
-    done
-    stage4="$(awk '/^stage_4\(\)/,/^}$/' "$V2_ROOT/install.sh")"
-    grep -qF 'install -d -m 0700 "$KONTEYNER_STATE_DIR" "$UYGULAMA_STATE_DIR" "$UYGULAMA_VERI_DIR"' <<<"$stage4"
-    # The data lives below PRIVATE_STATE_ROOT, which Files and WebDAV never see (DD-225).
-    (
-        # shellcheck source=/dev/null
-        source "$V2_ROOT/config/defaults.env"
-        case "$UYGULAMA_VERI_DIR" in "$PRIVATE_STATE_ROOT"/*) ;; *) exit 1 ;; esac
-    )
-    # The single-container model's shared network and its address refresh are gone.
-    run ! grep -rqE --exclude-dir=__pycache__ 'KONTEYNER_NETWORK|containers-tailnet|--refresh-tailnet' \
-        "$V2_ROOT/config" "$V2_ROOT/install.sh" "$V2_ROOT/panel" "$V2_ROOT/scripts" "$V2_ROOT/systemd"
-    # The backend's sandbox stays as narrow as it was: the worker writes the records, the backend reads them.
-    run ! grep -qE 'UYGULAMA|containers' "$V2_ROOT/systemd/master-panel.service"
 }
 
 @test "the server's private state is hidden from the uid-1000 data units (DD-225)" {
@@ -3380,16 +3191,6 @@ PY
     done
 }
 
-@test "image updates (DD-214): Konsol checks registry manifests, the operator updates; no automatic update" {
-    local mc="$V2_ROOT/panel/master_containers.py"
-    check="$(sed -n '/^def update_status(/,/^class ContainerError/p' "$mc")"
-    # The check reads manifests only: no pull, run or rmi anywhere in the base read module.
-    grep -qF '["podman", "manifest", "inspect", channel]' <<<"$check"
-    run ! grep -qE '"(pull|run|rmi|rm|create)"' "$mc"
-    # No timer, auto-update label or Podman auto-update unit anywhere in the stack.
-    [ "$(grep -rhE 'AutoUpdate=|podman-auto-update|auto-update' "$V2_ROOT/panel" "$V2_ROOT/systemd" "$V2_ROOT/install.sh" "$V2_ROOT/scripts" | grep -cvE '^[[:space:]]*#')" -eq 0 ]
-}
-
 @test "the files backend has no archive jobs and its unit passes no retired argument (DD-267, DD-271)" {
     # No route and no result line.
     run ! grep -qE 'arsiv|/api/archives' "$V2_ROOT/files-panel/master-files-panel"
@@ -3399,7 +3200,8 @@ PY
 @test "installer wires private folder accounts without exposing hashes to the file backend" {
     grep -qx 'LoadCredential=registry:__SHARE_STATE_FILE__' "$V2_ROOT/systemd/master-paylasim.service"
     grep -qF 'atomic_write "$SBIN_DIR/master_shares.py"' "$V2_ROOT/install.sh"
-    grep -qF 'atomic_write "$SBIN_DIR/master_https.py"' "$V2_ROOT/install.sh"
+    [ ! -e "$V2_ROOT/panel/master_https.py" ]
+    run ! grep -q 'master_https' "$V2_ROOT/install.sh"
     grep -qF 'atomic_write "$SBIN_DIR/master_webdav.py"' "$V2_ROOT/install.sh"
     [ "$(cat "$V2_ROOT/systemd/master-files-panel.service" "$V2_ROOT/files-panel/master-files-panel" | grep -cE 'LoadCredential|SHARE_STATE_FILE')" -eq 0 ]
 }
@@ -3450,7 +3252,7 @@ PY
     awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx 'FILES_PANEL_PORT=\$FILES_PANEL_PORT'
     # Tailnet only through Caddy; nothing on the WireGuard edge.
     # DD-140: one address; /api/konsol/* to the root backend, the rest (pages included) here.
-    awk '/^\(konsol\) \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile" >"$TMP/site"
+    awk '/^http:\/\/panel\.__LOCAL_DOMAIN__ \{$/,/^\}$/' "$V2_ROOT/templates/Caddyfile" >"$TMP/site"
     grep -qxF "$(printf '\t@kok path /api/konsol/*')" "$TMP/site"
     grep -q 'handle @kok {' "$TMP/site"
     grep -q 'handle /api/\* {' "$TMP/site"
@@ -3548,11 +3350,10 @@ master_wg() {
 
 @test "backend write paths (DD-207, DD-271): WireGuard's folder exists before the backend starts" {
     local s4 s6 unit="$V2_ROOT/systemd/master-panel.service"
-    # The backend's only write paths are fixed: WireGuard's folder and the account folder; both are
-    # created before the backend first starts (stage 4 and ensure_panel), so systemd always binds them.
-    grep -qx 'ReadWritePaths=-__WG_CONF_DIR__ -__KONSOL_AUTH_DIR__' "$unit"
+    # The backend's only write path is fixed: WireGuard's folder, created before the backend first starts
+    # (stage 4), so systemd always binds it.
+    grep -qx 'ReadWritePaths=-__WG_CONF_DIR__' "$unit"
     awk '/^ensure_wireguard\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qF 'install -d -m 0700 -o root -g root -- "$WG_CONF_DIR"'
-    awk '/^ensure_panel\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qF 'install -d -m 0700 -o root -g root -- "$KONSOL_AUTH_DIR"'
     s4="$(grep -n '^stage_4()' "$V2_ROOT/install.sh" | cut -d: -f1)"
     s6="$(grep -n '^stage_6()' "$V2_ROOT/install.sh" | cut -d: -f1)"
     [ "$s4" -lt "$s6" ]
@@ -4044,7 +3845,7 @@ wg_revision() {
     grep -qx '# peer: a' "$WG0_CONF"
 }
 
-@test "the console folder holds this version's files only: the build at the root beside the sign-in page (DD-267)" {
+@test "the console folder holds this version's files only: the build at the root beside the editor and the icons (DD-267)" {
     # ensure_console_pages places the build (console/yeni) at CONSOLE_WEB_DIR's root with the sign-in
     # page, the editor and the icons, then removes every other file (whatever an earlier build of this
     # generation shipped) and the folders left empty; a symlink goes as a link, never followed.
@@ -4074,7 +3875,7 @@ wg_revision() {
     ln -s "$TMP/other/keep" "$CONSOLE_WEB_DIR/eski.js"
     ensure_console_pages
     want="$( { (cd "$V2_ROOT/console/yeni" && find . -type f ! -name kaynak.sha256 ! -name '.*' | sed 's|^\./||')
-        printf '%s\n' giris.html giris.js giris.css duzenleyici.js obhut.svg obhut.png; } | LC_ALL=C sort)"
+        printf '%s\n' duzenleyici.js obhut.svg obhut.png; } | LC_ALL=C sort)"
     [ "$(cd "$CONSOLE_WEB_DIR" && find . -mindepth 1 ! -type d | sed 's|^\./||' | LC_ALL=C sort)" = "$want" ]
     [ "$(cd "$CONSOLE_WEB_DIR" && find . -mindepth 1 -type d | sed 's|^\./||' | LC_ALL=C sort)" = \
         "$(cd "$V2_ROOT/console/yeni" && find . -mindepth 1 -type d | sed 's|^\./||' | LC_ALL=C sort)" ]
@@ -4088,23 +3889,23 @@ wg_revision() {
     ensure_console_pages
     [ "$(cd "$CONSOLE_WEB_DIR" && find . -mindepth 1 ! -type d | sed 's|^\./||' | LC_ALL=C sort)" = "$want" ]
     # A folder outside Konsol's share and a tree without the build are refused before anything is touched;
-    # a build file named like one of the sign-in page's stops the install.
+    # a build file named like one of the console folder's own files stops the install.
     mkdir -p "$TMP/elsewhere"
     printf 'mine\n' >"$TMP/elsewhere/note"
     CONSOLE_WEB_DIR="$TMP/elsewhere" run ensure_console_pages
     [ "$status" -ne 0 ]
     [ "$(ls -A "$TMP/elsewhere")" = note ]
     mkdir -p "$TMP/v2/console"
-    cp "$V2_ROOT"/console/giris.* "$V2_ROOT"/console/duzenleyici.js "$V2_ROOT"/console/obhut.* "$TMP/v2/console/"
+    cp "$V2_ROOT"/console/duzenleyici.js "$V2_ROOT"/console/obhut.* "$TMP/v2/console/"
     V2_ROOT="$TMP/v2" run ensure_console_pages
     [ "$status" -ne 0 ]
     [ "$(cd "$CONSOLE_WEB_DIR" && find . -mindepth 1 ! -type d | sed 's|^\./||' | LC_ALL=C sort)" = "$want" ]
     mkdir -p "$TMP/v2/console/yeni"
     printf '<!doctype html>\n' >"$TMP/v2/console/yeni/index.html"
-    printf 'clash\n' >"$TMP/v2/console/yeni/giris.js"
+    printf 'clash\n' >"$TMP/v2/console/yeni/duzenleyici.js"
     V2_ROOT="$TMP/v2" run ensure_console_pages
     [ "$status" -ne 0 ]
-    case "$output" in *giris.js*) ;; *) false ;; esac
+    case "$output" in *duzenleyici.js*) ;; *) false ;; esac
 }
 
 @test "wireguard.command generates on the server, sends no key and keeps to bash 3.2" {
@@ -4293,49 +4094,41 @@ wg_revision() {
     run ! grep -q 'WG_PUBLIC_PORT' <<<"$(awk '/^docker_return_pairs\(\)/,/^}$/' "$fw")"
 }
 
-@test "an application's Tailscale port is a configured IPv4 tailnet entry and the exact count follows it (DD-172 amended)" {
-    local fw="$V2_ROOT/scripts/firewall.sh" f sbin="$TMP/sbin" line
+@test "the tailnet allowlist is the base's fixed entries and the exact count follows it (DD-172)" {
+    local fw="$V2_ROOT/scripts/firewall.sh" f line
     for f in load_settings_rules check_settings_rules; do
         eval "$(awk "/^$f\\(\\)/,/^}\$/" "$fw")"
     done
-    mkdir -p "$sbin"
-    cp "$V2_ROOT"/panel/master_*.py "$sbin/"
-    # One application with an address row and its Tailscale port (K5).
-    python3 - "$V2_ROOT" "$TMP" <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1] + "/tests")
-import app_fixtures
-import master_applications as apps
-root = Path(sys.argv[2])
-values = app_fixtures.env(root / "app")
-values.update(SETTINGS_FILE=str(root / "settings.json"), SETTINGS_PENDING_FILE=str(root / "pending.json"),
-              SETTINGS_DNS_FILE=str(root / "dns/konsol.conf"), DNSMASQ_CONF_FILE=str(root / "dns/base.conf"),
-              DNSMASQ_CONF_DIR=str(root / "dns"), SBIN_DIR=str(root / "sbin"), LOCAL_DOMAIN="ev",
-              DNS_PORT="53", CADDY_HTTP_PORT="80", SSH_PUBLIC_PORT="22", SHARE_PORT="61010")
-app_fixtures.record(values, text=app_fixtures.SIMPLE, given=app_fixtures.SIMPLE_ANSWERS, app="sayac")
-records = apps.Records(values)
-record = records.load("sayac")
-records.write("sayac", rows={"app:9000/tcp": dict(record["rows"]["app:9000/tcp"], tailscale_portu=18080)})
-(root / "state.env").write_text("".join("%s=%s\n" % kv for kv in values.items()))
-PY
-    export STATE_FILE="$TMP/state.env"
-    SETTINGS_FILE="$TMP/settings.json" SBIN_DIR="$sbin" WAN_INTERFACE=eth0 TAILSCALE_IF=tailscale0 SHARE_WAN_ACTIVE=0
-    VPN_IFACES=() VPN_PORTS=() CHAIN_SETTINGS=MASTER-SETTINGS
+    # Generation 3: no operator rules and no WAN share limits; only the helper's tailnet ports.
+    run ! grep -qE 'master_settings.py" rules|connlimit|SHARE_WAN|wan-firewall' "$fw"
+    python3() {
+        [ "$*" = "$TMP/sbin/master_settings.py tailnet-ports" ] || return 99
+        printf '4 tcp 22\n4 tcp 80\n4 udp 53\n6 tcp 22\n6 udp 53\n4 tcp 61010\n'
+    }
+    SBIN_DIR="$TMP/sbin" TAILSCALE_IF=tailscale0 VPN_IFACES=(wg0) VPN_PORTS=(61001) CHAIN_SETTINGS=MASTER-SETTINGS
     die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
     load_settings_rules
-    line="-i tailscale0 -p tcp --dport 18080 -m comment --comment konsol-base:tail-tcp-18080 -j RETURN"
+    line="-i tailscale0 -p tcp --dport 61010 -m comment --comment konsol-base:tail-tcp-61010 -j RETURN"
     grep -qxF -- "$line" <<<"$SETTINGS4"
-    run ! grep -qF -- "tail-tcp-18080" <<<"$SETTINGS6"
-    # Before the tailnet's default deny, after the base's own entries.
-    awk -v l="$line" '$0 == l {k = NR} /konsol-base:tail-tcp-80 / {c = NR} /konsol-base:tail-drop/ {d = NR}
-        END { exit !(k && c && d && c < k && k < d) }' <<<"$SETTINGS4"
-    # The exact-count check: the chain as it is passes, one entry the rows no longer hold fails.
+    run ! grep -qF -- "tail-tcp-61010" <<<"$SETTINGS6"
+    # The ports first, then WireGuard's endpoints, ICMP and the tailnet's default deny last.
+    awk -v l="$line" '$0 == l {k = NR} /konsol-base:wg-61001 / {w = NR} /konsol-base:icmp / {i = NR} /konsol-base:tail-drop/ {d = NR}
+        END { exit !(k && w && i && d == NR && k < w && w < i && i < d) }' <<<"$SETTINGS4"
+    [ "$(grep -c . <<<"$SETTINGS4")" -eq 7 ]
+    [ "$(grep -c . <<<"$SETTINGS6")" -eq 5 ]
+    # A port line the helper did not write stops the firewall before any rule.
+    python3() { printf '4 tcp 22;true\n'; }
+    run load_settings_rules
+    [ "$status" -ne 0 ]
+    case "$output" in *"Tailscale port kaydı geçersiz"*) ;; *) false ;; esac
+    python3() { printf '4 tcp 22\n4 tcp 80\n4 udp 53\n6 tcp 22\n6 udp 53\n4 tcp 61010\n'; }
+    load_settings_rules
+    # The exact-count check: the chain as it is passes, one entry the helper no longer lists fails.
     check_jump_exactly_one() { :; }
     input_line() { echo 1; }
     check_rule() { :; }
     listing() {
-        printf -- '-A MASTER-SETTINGS -i lo -j RETURN\n-A MASTER-SETTINGS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n'
+        printf -- '-A MASTER-SETTINGS -i wg0 -j DROP\n-A MASTER-SETTINGS -i lo -j RETURN\n-A MASTER-SETTINGS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n'
         while IFS= read -r line; do
             if [ -n "$line" ]; then printf -- '-A MASTER-SETTINGS %s\n' "$line"; fi
         done <<<"$1"
@@ -4347,8 +4140,6 @@ PY
     run check_settings_rules iptables "$SETTINGS4"
     [ "$status" -ne 0 ]
     case "$output" in *"beklenmeyen kural"*) ;; *) false ;; esac
-    # The application's own port 9000 is its pool publication's, never a tailnet INPUT entry.
-    run ! grep -q -- '--dport 9000 ' <<<"$SETTINGS4"
 }
 
 @test "a WireGuard registry the firewall cannot trust stops it before any rule" {
@@ -4451,148 +4242,17 @@ PY
     run summary_wireguard
     [ "$output" = 'durduruldu (1 ağ)' ]
     # DD-208: Podman is base infrastructure, printed with its version.
-    grep -qF 'Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı; Konsol → Podman)' "$V2_ROOT/install.sh"
+    grep -qF 'Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı)' "$V2_ROOT/install.sh"
     body="$(awk '/^print_summary\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qx '  Dosyalar: $SERVER_ROOT' <<<"$body"
     grep -qx '  Paylaşım: Dosyalar → Paylaşımlar: klasör başına adres, kullanıcı ve erişim izni' <<<"$body"
     grep -qx '  WireGuard: $(summary_wireguard)' <<<"$body"
     run ! grep -qE 'summary_modules|summary_notes|App Store|paket_' <<<"$body"
-    # Konsol's six sections and today's places (rebuild phase 5): Uygulama ekle, the access rows in Erişim → Adresler,
-    # the local domain in Erişim → Yerel adlar.
-    grep -qF '(Genel Bakış, Uygulamalar, Podman, Erişim, WireGuard, Dosyalar, Sistem, Gelişmiş; ' <<<"$body"
-    grep -qF 'Uygulamalar → Uygulama ekle' <<<"$body"
-    grep -qF 'Erişim → Adresler → Konsol → İnternet adı' <<<"$body"
+    # Generation 3: Konsol is tailnet-only and passwordless; no application, access row or internet name is named.
+    grep -qF "Konsol: http://panel.\${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)" <<<"$body"
+    run ! grep -qE 'Uygulama|Erişim → Adresler|Gelişmiş|İnternet adı|Sistem → Hesap' <<<"$body"
     grep -qF '(değiştirmek için Konsol → Erişim → Yerel adlar)' "$V2_ROOT/install.sh"
     run ! grep -qE 'Peer ve QR|günlük Sistem|Erişim → Adresler\)' "$V2_ROOT/install.sh"
-}
-
-settings_fixture() {
-    # DD-155: the Ayarlar backend against the real templates (rendered here) and fake iptables
-    # with counters.
-    mkdir -p "$TMP/caddy/moduller" "$TMP/dnsmasq.d" "$TMP/srv/downloads"
-    cat >>"$TMP/state.env" <<EOF
-WAN_INTERFACE=eth0
-WAN_IPV4=203.0.113.7
-TAILSCALE_IF=tailscale0
-SSH_PUBLIC_PORT=22
-TAILSCALE_UDP_PORT=41641
-CHAIN_INPUT=MASTER-INPUT
-CHAIN_FORWARD=MASTER-FORWARD
-CHAIN_NAT=MASTER-NAT
-CADDYFILE=$TMP/caddy/Caddyfile
-CADDY_MODULES_DIR=$TMP/caddy/moduller
-DNSMASQ_CONF_DIR=$TMP/dnsmasq.d
-DOWNLOADS_PATH=$TMP/srv/downloads
-EOF
-    rend() {
-        sed -e 's/__LOCAL_DOMAIN__/ayc/g' -e 's#__PANEL_SOCKET__#/run/master-panel/api.sock#g' \
-            -e 's#__SYSTEM_FILES_SOCKET__#/run/master-sistem-dosya/api.sock#g' \
-            -e 's#__CADDY_ADMIN_SOCKET__#/run/caddy/admin.sock#g' -e 's/__FILES_PANEL_PORT__/61009/g' \
-            -e 's/__CADDY_HTTP_PORT__/80/g' -e "s#__CONSOLE_WEB_DIR__#$TMP/web#g" -e "s#__CADDY_MODULES_DIR__#$TMP/caddy/moduller#g" \
-            -e 's/__WAN_IPV4__/203.0.113.7/g' -e 's/__SHARE_HTTPS_PORT__/443/g' \
-            -e 's/__SHARE_PORT__/61010/g' -e 's/__TAILSCALE_IF__/tailscale0/g' \
-            -e "s#__DOWNLOADS_PATH__#$TMP/srv/downloads#g" "$1"
-    }
-    rend "$V2_ROOT/templates/Caddyfile" >"$TMP/caddy/Caddyfile"
-    rend "$V2_ROOT/templates/paylasim.caddy" >"$TMP/caddy/moduller/paylasim.caddy"
-    rend "$V2_ROOT/templates/dnsmasq.conf" >"$TMP/dnsmasq.d/local-services.conf"
-    rend "$V2_ROOT/templates/paylasim-dnsmasq.conf" >"$TMP/dnsmasq.d/modul-paylasim.conf"
-    cat >"$TMP/pbin/iptables" <<'EOF'
-#!/bin/bash
-case "$*" in
-    *"-S MASTER-INPUT") printf '%s\n' '-N MASTER-INPUT' '-A MASTER-INPUT -i lo -c 157 20446 -j ACCEPT' \
-        '-A MASTER-INPUT -m conntrack --ctstate RELATED,ESTABLISHED -c 687 118737 -j ACCEPT' \
-        '-A MASTER-INPUT -i tailscale0 -c 4 240 -j ACCEPT' '-A MASTER-INPUT -i eth0 -p udp -m udp --dport 41641 -c 0 0 -j ACCEPT' \
-        '-A MASTER-INPUT -i eth0 -p tcp -m tcp --dport 22 -c 23 1412 -j ACCEPT' '-A MASTER-INPUT -i eth0 -p udp -m udp --dport 61001 -c 5 300 -j ACCEPT' \
-        '-A MASTER-INPUT -i eth0 -p tcp -m tcp --dport 8080 -c 3 180 -j ACCEPT' \
-        '-A MASTER-INPUT -i eth0 -c 1631 190422 -j DROP' '-A MASTER-INPUT -i wg0 -c 7 420 -j DROP' \
-        '-A MASTER-INPUT -c 0 0 -j RETURN' ;;
-    *"-S MASTER-FORWARD") printf '%s\n' '-N MASTER-FORWARD' '-A MASTER-FORWARD -i wg0 -o eth0 -c 9 900 -j ACCEPT' \
-        '-A MASTER-FORWARD -i wg0 -c 1 60 -j DROP' '-A MASTER-FORWARD -o wg0 -m conntrack --ctstate RELATED,ESTABLISHED -c 9 900 -j ACCEPT' \
-        '-A MASTER-FORWARD -o wg0 -c 0 0 -j DROP' '-A MASTER-FORWARD -c 0 0 -j RETURN' ;;
-    *"-t nat -v -S MASTER-NAT") printf '%s\n' '-N MASTER-NAT' '-A MASTER-NAT -s 10.8.0.0/24 -o eth0 -c 9 900 -j MASQUERADE' '-A MASTER-NAT -c 1 1 -j RETURN' ;;
-    *) exit 1 ;;
-esac
-EOF
-    cat >"$TMP/pbin/ip6tables" <<'EOF'
-#!/bin/bash
-case "$*" in
-    *"-S MASTER-INPUT") printf '%s\n' '-N MASTER-INPUT' '-A MASTER-INPUT -i lo -c 1 1 -j ACCEPT' \
-        '-A MASTER-INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 135 -c 6 6 -j ACCEPT' '-A MASTER-INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 136 -c 4 4 -j ACCEPT' \
-        '-A MASTER-INPUT -i eth0 -c 111 17452 -j DROP' '-A MASTER-INPUT -c 0 0 -j RETURN' ;;
-    *"-S MASTER-FORWARD") printf '%s\n' '-N MASTER-FORWARD' ;;
-    # The registry and ip6tables write the same network differently.
-    *"-S MASTER-NAT") printf '%s\n' '-N MASTER-NAT' '-A MASTER-NAT -s fdcc:ad94:bacf:61a4:0:0:0:0/112 -o eth0 -c 2 2 -j MASQUERADE' ;;
-    *) exit 1 ;;
-esac
-EOF
-    printf '#!/bin/bash\necho "firewall: kritik politikalar yerinde"\n' >"$TMP/pbin/master-firewall"
-    chmod +x "$TMP/pbin/iptables" "$TMP/pbin/ip6tables" "$TMP/pbin/master-firewall"
-}
-
-# DD-267: the old Settings page's GET /api/konsol/ayarlar is gone; the view it returned still feeds
-# Gelişmiş, Erişim and the firewall page, so a test reads it from the backend in-process (same state
-# and fake tools as the running panel: the fake tools' folder first on the tools' PATH).
-settings_view() {
-    PYTHONDONTWRITEBYTECODE=1 python3 - "$V2_ROOT/panel/master-panel" "$TMP" <<'PY'
-import importlib.machinery, importlib.util, json, sys, types
-loader = importlib.machinery.SourceFileLoader("master_panel", sys.argv[1])
-module = importlib.util.module_from_spec(importlib.util.spec_from_loader("master_panel", loader))
-loader.exec_module(module)
-module.TOOL_PATH = sys.argv[2] + "/pbin:" + module.TOOL_PATH
-p = module.Panel(types.SimpleNamespace(state=sys.argv[2] + "/state.env"))
-print(json.dumps(p.settings(fresh=True), ensure_ascii=False))
-PY
-}
-
-@test "wg panel shows the server's settings read-only: rules with counters, sites, names" {
-    command -v python3 >/dev/null || skip "python3 yok"
-    panel_start
-    settings_fixture
-    # DD-267: the old shell's settings read is gone; Gelişmiş and the firewall page read the same view.
-    [ "$(pc /api/konsol/ayarlar)" = 403 ]
-    [ "$(pc /api/konsol/ayarlar -H 'X-Konsol: 1')" = 404 ]
-    [ "$(pc /api/konsol/gelismis -H 'X-Konsol: 1')" = 200 ]
-    run ! grep -qE 'GIZLI|Password|Username' "$TMP/body"
-    cp "$TMP/body" "$TMP/gelismis"
-    [ "$(pc /api/konsol/guvenlik-duvari -H 'X-Konsol: 1')" = 200 ]
-    run ! grep -qE 'GIZLI|Password|Username' "$TMP/body"
-    python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d["denetim"] == {"ok": True, "metin": "firewall: kritik politikalar yerinde"} and d["aglar"][0]["arayuz"] == "wg0", d' "$TMP/body"
-    settings_view >"$TMP/view"
-    run ! grep -qE 'GIZLI|Password|Username' "$TMP/view"
-    python3 - "$TMP/view" "$TMP" "$TMP/gelismis" <<'PY'
-import json, sys
-d, tmp = json.load(open(sys.argv[1])), sys.argv[2]
-g = json.load(open(sys.argv[3]))
-assert (g["caddy"], g["dnsmasq"]) == (d["web"], d["dns"]), g
-fw = d["firewall"]
-assert fw["ok"] and fw["check"] == "firewall: kritik politikalar yerinde", fw
-# The old Settings page's rule groups are gone: the technical rows (guvenlik-duvari teknik) carry the rules.
-assert "v4" not in fw and "v6" not in fw, sorted(fw)
-# Web: every address with where it goes, its source and who reaches it.
-web = {e["address"]: e for e in d["web"]["entries"]}
-routes = [(r["path"], r["kind"], r["to"]) for r in web["panel.ayc"]["routes"]]
-assert routes == [
-    ("/api/konsol/*", "proxy", "unix//run/master-panel/api.sock"),
-    ("/api/sistem/*", "proxy", "unix//run/master-sistem-dosya/api.sock"), ("/api/*", "proxy", "127.0.0.1:61009"), ("", "files", "")], web["panel.ayc"]
-assert "health.ayc" not in web
-assert web["paylas.ayc"]["source"] == "paylasim" and web["100.64.0.7:61010"]["source"] == "paylasim"
-assert not [a for a in web if "torrent" in a or "gezgin" in a]
-assert not [a for a in web if a.startswith(("wg.", "dosya.", "file."))]
-# The base Caddyfile and the share's site (DD-271: no package site).
-assert len(d["web"]["raw"]) == 2
-assert not any(token in json.dumps(d["web"]["raw"]) for token in ("__WAN_IPV4__", "__SHARE_PORT__", "__SHARE_HTTPS_PORT__"))
-# Names: the base's and the share's, all on the Tailscale address.
-names = {n["name"]: n for n in d["dns"]["names"]}
-assert set(names) == {"panel.ayc", "paylas.ayc"}, names
-assert names["panel.ayc"]["source"] == "base" and names["paylas.ayc"]["source"] == "paylasim"
-assert all(n["address"] == "100.64.0.7" for n in names.values())
-assert d["dns"]["listen"] == ["lo", "tailscale0"] and d["dns"]["domains"] == ["ayc"] and d["dns"]["dhcp"] is False
-# DD-271: the base view knows no application.
-assert "torrent" not in d, sorted(d)
-PY
-    # Read-only: the page's GET never starts a job.
-    [ ! -e "$TMP/sdrun-calls" ]
 }
 
 @test "the settings guard runs from its own two-second timer" {
@@ -4600,27 +4260,13 @@ PY
     grep -q 'master_settings.py --state __STATE_FILE__ guard' "$V2_ROOT/systemd/master-settings-guard.service"
 }
 
-@test "settings API keeps its gates, hides hashes, lists all rules and passes mutations privately to a worker" {
+@test "settings API keeps its gates and passes mutations privately to a worker" {
     panel_start
-    settings_fixture
     mkdir -p "$TMP/run" "$TMP/units"
     cat >>"$TMP/state.env" <<EOF
 SETTINGS_FILE=$TMP/settings.json
 SETTINGS_PENDING_FILE=$TMP/pending.json
-SETTINGS_DNS_FILE=$TMP/dnsmasq.d/konsol.conf
-DNSMASQ_CONF_FILE=$TMP/dnsmasq.d/local-services.conf
 UNIT_DIR=$TMP/units
-RUNTIME_DIR=$TMP/run
-SERVER_ROOT=$TMP/srv
-EOF
-    cat >"$TMP/pbin/iptables-save" <<'EOF'
-#!/bin/bash
-printf '%s\n' '*filter' ':INPUT DROP [3:40]' ':ts-input - [0:0]' '[2:120] -A INPUT -j ts-input' '[2:120] -A ts-input -i tailscale0 -j ACCEPT' 'COMMIT'
-EOF
-    cp "$TMP/pbin/iptables-save" "$TMP/pbin/ip6tables-save"
-    cat >"$TMP/pbin/ss" <<'EOF'
-#!/bin/bash
-case "$*" in *-4) echo 'tcp LISTEN 0 128 0.0.0.0:8081 0.0.0.0:*' ;; esac
 EOF
     cat >"$TMP/pbin/systemd-run" <<EOF
 #!/bin/bash
@@ -4628,34 +4274,12 @@ printf '%s\n' "\$*" >>"$TMP/sdrun-calls"
 python3 -c 'import json,sys; json.dump(json.load(sys.stdin), open(sys.argv[1], "w"))' "$TMP/worker-body"
 printf '{"ok":true}\n'
 EOF
-    chmod +x "$TMP/pbin/iptables-save" "$TMP/pbin/ip6tables-save" "$TMP/pbin/ss" "$TMP/pbin/systemd-run"
+    chmod +x "$TMP/pbin/systemd-run"
     local headers=(-H 'X-Konsol: 1' -H 'Content-Type: application/json')
-    # DD-267: the view is read in-process (its route is gone); the firewall page's table route carries its rules.
+    # Generation 3: no settings view, firewall rule editor or Gelişmiş.
     [ "$(pc '/api/konsol/ayarlar?yenile=1' -H 'X-Konsol: 1')" = 404 ]
-    [ "$(pc '/api/konsol/guvenlik-duvari?yenile=1' -H 'X-Konsol: 1')" = 200 ]
-    python3 - "$TMP/body" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-assert "GIZLI" not in json.dumps(d)
-assert any(r["kural"] == "Politika: DROP" for r in d["teknik"])
-assert any(r["sahip"] == "Tailscale" and r["paket"] == 2 for r in d["teknik"])
-assert any(r["port"] == 8081 and r["kapsam"] == "any" for r in d["dinleyiciler"])
-PY
-    settings_view >"$TMP/view"
-    python3 - "$TMP/view" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-assert "username" not in d["manage"] and d["manage"]["pending"] is None, d["manage"]
-tls = d["manage"]["https"]
-assert (tls["domain"], tls["mode"], tls["scheme"], tls["port"], tls["status"]) == ("", "http", "http", 61010, "http"), tls
-assert "GIZLI" not in json.dumps(d)
-assert any(r["spec"] == "Politika: DROP" for r in d["firewall"]["rules"]["rows"])
-assert any(r["owner"] == "Tailscale" and r["packets"] == 2 for r in d["firewall"]["rules"]["rows"])
-# DD-174: raw sockets remain visible but do not synthesize remote port rules.
-assert any(r["port"] == 8081 and r["scope"] == "any" for r in d["firewall"]["listeners"])
-assert any(r["port"] == 8081 and r["scope"] == "lo" for r in d["firewall"]["ports"])
-assert not any(r["port"] == 8081 and r["scope"] in ("wan", "tail") for r in d["firewall"]["ports"])
-PY
+    [ "$(pc '/api/konsol/guvenlik-duvari' -H 'X-Konsol: 1')" = 404 ]
+    [ "$(pc '/api/konsol/gelismis' -H 'X-Konsol: 1')" = 404 ]
     [ "$(pc /api/konsol/ayarlar/durum)" = 403 ]
     [ "$(pc /api/konsol/ayarlar/durum -H 'X-Konsol: 1')" = 404 ]
     [ "$(pc /api/konsol/ayarlar/klasorler -H 'X-Konsol: 1')" = 404 ]
@@ -4669,14 +4293,13 @@ PY
     [ "$(pc /api/konsol/ayarlar/onayla "${headers[@]}" --data '{"id":"sample","client":"100.64.0.9","host":"panel.forged"}')" = 200 ]
     # DD-180: without Caddy's X-Forwarded-For the client is the server itself, never a body value.
     python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["client"] == "yerel"' "$TMP/worker-body"
-    python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["kanal"] == "yerel"' "$TMP/worker-body"
     [ "$(pc /api/konsol/ayarlar/onayla "${headers[@]}" -H 'X-Forwarded-For: 100.64.0.5' --data '{"id":"sample"}')" = 200 ]
     python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["client"] == "100.64.0.5"' "$TMP/worker-body"
     python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["host"] != "panel.forged"' "$TMP/worker-body"
-    # DD-195: the channel and the browser's real name come from Caddy's headers, never the body.
-    [ "$(pc /api/konsol/ayarlar/onayla "${headers[@]}" -H 'X-Forwarded-For: 100.64.0.5' -H 'X-Konsol-Kanal: internet' \
-        -H 'X-Forwarded-Host: Konsol.Example.NET' --data '{"id":"sample","kanal":"tailscale"}')" = 403 ]
-    python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["kanal"] == "tailscale"' "$TMP/worker-body"
+    # A client that is not another tailnet device never reaches the worker.
+    rm -f "$TMP/worker-body"
+    [ "$(pc /api/konsol/ayarlar/onayla "${headers[@]}" -H 'X-Forwarded-For: 203.0.113.9' --data '{"id":"sample"}')" = 403 ]
+    [ ! -e "$TMP/worker-body" ]
     [ "$(pc /api/konsol/ayarlar/nested/uygula "${headers[@]}" --data '{}')" = 404 ]
     [ "$(pc /api/konsol/ayarlar/uygula "${headers[@]}" --data '[]')" = 400 ]
 }
@@ -4750,15 +4373,14 @@ PY
     grep -qF 'adoptedStyleSheets' "$bundle"
     # The only address in the code is the SVG namespace; nothing is fetched from elsewhere.
     [ "$(grep -oE 'https?://[a-zA-Z0-9./_-]+' "$bundle" | sort -u)" = "http://www.w3.org/2000/svg" ]
-    # Both views offer the save route; the system view keeps its narrower list otherwise.
-    grep -qF '"/api/text/save": ("duzenle", save_text),' "$V2_ROOT/files-panel/master-files-panel"
-    [ "$(grep -cF '"/api/text/save": ("duzenle", save_text),' "$V2_ROOT/files-panel/master-files-panel")" -eq 2 ]
+    # The files view offers the save route (generation 3: there is no system view).
+    [ "$(grep -cF '"/api/text/save": ("duzenle", save_text),' "$V2_ROOT/files-panel/master-files-panel")" -eq 1 ]
 }
 
-@test "Konsol's backend: route table, Erişim and live events are installed and wired (DD-259)" {
+@test "Konsol's backend: route table and live events are installed and wired (DD-259)" {
     local install="$V2_ROOT/install.sh" panel="$V2_ROOT/panel/master-panel" caddy="$V2_ROOT/templates/Caddyfile" module stage
     # Every module the backend imports is installed beside it in SBIN_DIR, and so is every module those
-    # import in turn (the inspector reads through master_yaml, master_compose and master_kube).
+    # import in turn.
     local modules seen=" " todo
     todo="$(grep -oE '^import master_[a-z_]+' "$panel" | cut -d' ' -f2)"
     while [ -n "$todo" ]; do
@@ -4774,12 +4396,13 @@ PY
         todo="${todo//[[:space:]]/ }"
         [ -n "${todo// /}" ] || todo=""
     done
-    case "$seen" in *" master_yaml "*) ;; *) echo "master_yaml not reached"; return 1 ;; esac
-    case "$seen" in *" master_kube "*) ;; *) echo "master_kube not reached"; return 1 ;; esac
+    case "$seen" in *" master_wireguard "*) ;; *) echo "master_wireguard not reached"; return 1 ;; esac
     stage="$(awk '/^stage_4\(\) \{/,/^}$/' "$install")"
-    grep -qF 'for panel_module in master_api master_compose master_erisim master_inspector master_kube master_olaylar master_podman_api master_wireguard master_yaml; do' <<<"$stage"
-    # DD-271 (phase 3): the application engine is installed with the container helpers (the guard reads its records).
-    grep -qF 'for container_helper in master_applications master_container_config master_container_network master_container_worker master_container_manager master_generator; do' <<<"$stage"
+    grep -qF 'for panel_module in master_api master_olaylar master_wireguard; do' <<<"$stage"
+    # Generation 3: no application engine; the container guard and the bind anchors stay (the firewall applies the guard).
+    grep -qF 'atomic_write "$SBIN_DIR/master_container_network.py" 0755 <"$V2_ROOT/panel/master_container_network.py"' <<<"$stage"
+    grep -qF 'atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"' <<<"$stage"
+    run ! grep -qE 'container_helper|master_(erisim|inspector|compose|kube|yaml|podman_api|applications|generator)' <<<"$stage"
     grep -qF '[[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1' <<<"$(grep -A3 'for panel_module in' <<<"$stage")"
     # The event stream is never compressed (the encoder would hold small events back); everything else is.
     grep -qx $'\t@sikistir not path /api/konsol/olaylar' "$caddy"
@@ -4859,7 +4482,6 @@ PY
     grep -qF 'const DUZEN_GENISLIKLER = [320, 360, 390, 768, 1024, 1280, 1920];' "$harness"
     # A screenshot waits for every finite animation, not only for Vue's transition classes.
     grep -qF 'document.getAnimations().every((a) => a.playState !== "running"' "$harness"
-    grep -qF 'assert.deepEqual((await page.evaluate(measure)).findings, [], `login layout ${colorScheme}/${width}`);' "$V2_ROOT/tests/giris-ui.cjs"
     for kind in sayfa-tasmasi pencere-disinda tasma kirpilma ezilme cakisma pencere; do
         grep -q "\"$kind\"" "$audit"
     done
@@ -4913,9 +4535,10 @@ PY
     grep -qF 'env.get("PANEL_SOCKET")' "$mod"
     grep -qF '"X-Konsol": "1"' "$mod"
     run ! grep -qE 'shell=True|os\.system|HTTPSConnection|create_connection' "$mod"
-    # Recovery does not need the backend: checks and repairs are master-onar's, the account master-konsol's.
+    # Recovery does not need the backend: checks and repairs are master-onar's.
     grep -qF 'run_tool("master-onar", "--denetle")' "$mod"
-    grep -qF 'run_tool("master-konsol", args.eylem)' "$mod"
+    # Generation 3: no account, application or access commands.
+    run ! grep -qE 'master-konsol|"hesap"|"uygulama"|"erisim"|/api/konsol/(uygulamalar|erisim)' "$mod"
     python3 -I "$mod" --help >/dev/null
 }
 
@@ -4942,12 +4565,10 @@ PY
 @test "secret-holding paths stay private and Caddy never prints its environment (rebuild §7.4)" {
     local code
     code="$(grep -vE '^[[:space:]]*#' "$V2_ROOT/install.sh")"
-    # The state and the input file, WireGuard's keys and profiles, the Konsol account, the applications' records.
+    # The state and the input file, WireGuard's keys and profiles.
     grep -qF 'atomic_write "$STATE_FILE" 0600' <<<"$code"
     grep -qF 'atomic_write "$CONFIG_FILE" 0600' <<<"$code"
     grep -qF 'install -d -m 0700 -o root -g root -- "$WG_CONF_DIR"' <<<"$code"
-    grep -qF 'install -d -m 0700 -o root -g root -- "$KONSOL_AUTH_DIR"' <<<"$code"
-    grep -qF 'install -d -m 0700 "$KONTEYNER_STATE_DIR" "$UYGULAMA_STATE_DIR" "$UYGULAMA_VERI_DIR"' <<<"$code"
     grep -qx 'umask 077' "$V2_ROOT/scripts/master-wg"
     # Debian's caddy.service runs Caddy with --environ, which prints the whole state.env into the journal;
     # the drop-in clears that ExecStart and starts Caddy without it.
@@ -4967,6 +4588,5 @@ PY
     # The two backends' listeners are exactly these (the root backend on its socket only, DD-180).
     grep -qF -- '--listen unix:__PANEL_SOCKET__ ' "$V2_ROOT/systemd/master-panel.service"
     grep -qF -- '--listen 127.0.0.1:__FILES_PANEL_PORT__ ' "$V2_ROOT/systemd/master-files-panel.service"
-    grep -qF -- '--listen unix:__SYSTEM_FILES_SOCKET__ ' "$V2_ROOT/systemd/master-sistem-dosya.service"
-    grep -qF -- '--port=__SHARE_PORT__ --wan-listen=__SHARE_WAN_BACKEND__' "$V2_ROOT/systemd/master-paylasim.service"
+    grep -qE -- '--port=__SHARE_PORT__$' "$V2_ROOT/systemd/master-paylasim.service"
 }

@@ -58,25 +58,20 @@ class DavError(Exception):
 
 
 class Limiter:
-    """Sliding bad-credential history by client IP and by share, on both listeners (DD-180).
-
-    Both listeners bound parallel hash work independently; WAN also bounds requests
-    per IP. A share that
+    """Sliding bad-credential history by client IP and by share (DD-180), and the bound on
+    parallel hash work. A share that
     collects share_failures in share_window_seconds is closed for share_block_seconds
     to addresses that have not logged in to it since the service started.
     """
     KNOWN_PER_SHARE = 32
 
-    def __init__(self, limits, clock=time.monotonic, scope="wan"):
+    def __init__(self, limits, clock=time.monotonic):
         self.limits = limits
         self.clock = clock
-        self.scope = scope
         self.lock = threading.Lock()
-        self.active = {}
         self.entries = {}
         self.shares = {}
-        self.auth_slots = threading.BoundedSemaphore(
-            limits["wan_auth_parallel" if scope == "wan" else "tail_auth_parallel"])
+        self.auth_slots = threading.BoundedSemaphore(limits["tail_auth_parallel"])
 
     def prune(self, now):
         # Called under lock. Never evict an active block or an unfinished attempt.
@@ -115,26 +110,9 @@ class Limiter:
             failures.clear()
             record["blocked_until"] = now + self.limits["share_block_seconds"]
             # Registry id and fixed numbers only; never the address, user or password.
-            print("paylasim: %s (%s) %d dk içinde %d hatalı giriş; yeni adresler %d dk bekletiliyor"
-                  % (share, self.scope, self.limits["share_window_seconds"] // 60,
+            print("paylasim: %s %d dk içinde %d hatalı giriş; yeni adresler %d dk bekletiliyor"
+                  % (share, self.limits["share_window_seconds"] // 60,
                      self.limits["share_failures"], self.limits["share_block_seconds"] // 60), flush=True)
-
-    @contextlib.contextmanager
-    def request(self, ip):
-        with self.lock:
-            now = self.clock()
-            self.prune(now)
-            self.blocked(ip, now)
-            if self.active.get(ip, 0) >= self.limits["wan_connections_per_ip"]:
-                raise DavError(503, retry_after=1)
-            self.active[ip] = self.active.get(ip, 0) + 1
-        try:
-            yield
-        finally:
-            with self.lock:
-                self.active[ip] -= 1
-                if not self.active[ip]:
-                    del self.active[ip]
 
     @contextlib.contextmanager
     def credentials(self, ip, share=None):
@@ -218,8 +196,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(self.server.limits["wan_timeout_seconds"]
-                                   if self.server.scope == "wan" else TAIL_TIMEOUT_SECONDS)
+        self.connection.settimeout(TAIL_TIMEOUT_SECONDS)
 
     def handle(self):
         try:
@@ -231,8 +208,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def parse_request(self):
         if not super().parse_request():
             return False
-        if self.server.scope == "wan":
-            self.close_connection = True
         # Unsupported methods still pass through the same ingress/auth gates.
         if not hasattr(self, "do_" + self.command):
             setattr(self, "do_" + self.command, self.dispatch)
@@ -243,8 +218,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return True
 
     def end_headers(self):
-        if self.server.scope == "wan":
-            self.close_connection = True
         # DD-181: say so whenever this server closes, or Caddy may reuse the closed connection.
         if self.close_connection and not any(line.lower().startswith(b"connection:")
                                              for line in getattr(self, "_headers_buffer", [])):
@@ -268,23 +241,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def live(self):
-        policy = self.item["connections"][self.server.scope]
-        if not policy["enabled"]:
-            raise DavError(403, "Bu bağlantı kapalı.")
-        if policy["expires"] and time.time() >= policy["expires"]:
-            raise DavError(403, "Bu bağlantının süresi doldu.")
-        if self.command in WRITE_METHODS and policy["permission"] != "rw":
-            raise DavError(403, "Bu bağlantı salt okunur.")
+        item = self.item
+        if not item["enabled"]:
+            raise DavError(403, "Bu paylaşım kapalı.")
+        if item["expires"] and time.time() >= item["expires"]:
+            raise DavError(403, "Bu paylaşımın süresi doldu.")
+        if self.command in WRITE_METHODS and item["permission"] != "rw":
+            raise DavError(403, "Bu paylaşım salt okunur.")
 
     def authenticate(self):
         match = re.match(r"^/s/([0-9a-f]{24})(?:/|$)", self.path)
         self.item = next((i for i in self.server.config["items"]
                           if match and i["id"] == match.group(1)), None)
         item = self.item
-        if item:
-            policy = item.get("connections", {}).get(self.server.scope)
-            if not policy or not policy.get("enabled"):
-                raise DavError(403)
+        if item and item.get("enabled") is not True:
+            raise DavError(403)
         supplied = self.headers.get_all("Authorization", [])
         if not supplied:
             raise DavError(401)
@@ -360,7 +331,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(raw)
         if destination:
             if parsed.netloc and (parsed.netloc.lower() != self.headers.get("Host", "").lower()
-                                  or parsed.scheme not in ("http", "https")):
+                                  or parsed.scheme != "http"):
                 raise DavError(403, "Başka bir adrese taşınamaz.")
         elif parsed.netloc or parsed.scheme:
             raise DavError(400)
@@ -648,8 +619,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.live()
         current = next((i for i in self.server.config["items"]
                         if i["id"] == self.authorized["id"]), None)
-        if (current != self.authorized or not current["connections"][self.server.scope]["enabled"]
-                or current["connections"][self.server.scope]["permission"] != "rw"):
+        if current != self.authorized or not current["enabled"] or current["permission"] != "rw":
             raise DavError(403, "Paylaşım izni değişti; yeniden deneyin.")
         try:
             fd = open_dir(self.server.config["root"], parts(current["path"]))
@@ -770,21 +740,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def dispatch(self):
         self.rootfd = None
         self.response_started = False
-        budget = contextlib.ExitStack()
         try:
-            if self.server.scope == "wan":
-                self.client_ip = self.client_address_ip()
-                budget.enter_context(self.server.limiter.request(self.client_ip))
-            else:
-                # DD-180: Caddy always sets it; local readiness probes connect without it.
-                self.client_ip = (self.client_address_ip()
-                                  if self.headers.get_all("X-Share-Client-IP") else "yerel")
+            # DD-180: Caddy always sets it; local readiness probes connect without it.
+            self.client_ip = (self.client_address_ip()
+                              if self.headers.get_all("X-Share-Client-IP") else "yerel")
             self.authenticate()
             pp = self.path_parts(self.path)
             if self.headers.get("Expect", "").lower() == "100-continue":
                 self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
             if self.command == "OPTIONS":
-                self.send(200, headers={"DAV": "1", "Allow": ", ".join(READ_METHODS + (WRITE_METHODS if self.item["connections"][self.server.scope]["permission"] == "rw" else ()))})
+                self.send(200, headers={"DAV": "1", "Allow": ", ".join(READ_METHODS + (WRITE_METHODS if self.item["permission"] == "rw" else ()))})
             elif self.command in ("GET", "HEAD"):
                 self.get(pp)
             elif self.command == "PROPFIND":
@@ -805,7 +770,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             if self.rootfd is not None:
                 os.close(self.rootfd)
-            budget.close()
 
     do_GET = do_HEAD = do_OPTIONS = do_PROPFIND = dispatch
     do_PUT = do_MKCOL = do_DELETE = do_MOVE = do_COPY = dispatch
@@ -816,21 +780,18 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 128
-    def __init__(self, address, config, scope="tailscale", mutation_lock=None):
-        if scope not in ("tailscale", "wan"):
-            raise ValueError("Geçersiz paylaşım ağı.")
+    def __init__(self, address, config):
         if not ipaddress.IPv4Address(address[0]).is_loopback:
             raise ValueError("WebDAV yalnız loopback adresinde dinleyebilir.")
         self.config = config
-        self.scope = scope
         supplied = config.get("limits", {})
         if not isinstance(supplied, dict):
             raise ValueError("Geçersiz paylaşım sınırları.")
         self.limits = dict(DEFAULT_LIMITS, **supplied)
         if any(type(self.limits[key]) is not int or self.limits[key] <= 0 for key in DEFAULT_LIMITS):
             raise ValueError("Geçersiz paylaşım sınırları.")
-        self.mutation_lock = mutation_lock if mutation_lock is not None else threading.Lock()
-        self.limiter = Limiter(self.limits, scope=scope)
+        self.mutation_lock = threading.Lock()
+        self.limiter = Limiter(self.limits)
         # Never matches: hashed instead of the real record when the request cannot succeed.
         self.decoy = {"salt": secrets.token_hex(16), "hash": secrets.token_hex(32)}
         # Keyed by share, stored hash and an HMAC of the exact Authorization value.
@@ -838,7 +799,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.auth_cache = OrderedDict()
         self.auth_flights = {}
         self.auth_lock = threading.Lock()
-        self.slots = threading.BoundedSemaphore(self.limits["wan_connections" if scope == "wan" else "tail_connections"])
+        self.slots = threading.BoundedSemaphore(self.limits["tail_connections"])
         self.connections = set()
         self.connection_lock = threading.Lock()
         super().__init__(address, Handler)
@@ -862,7 +823,7 @@ class Server(http.server.ThreadingHTTPServer):
     def join_flight(self, key):
         """(leader, event): the first request for a key verifies; others wait on it.
         Entries live only while a verification runs, so the table is bounded by
-        this listener's connection slots."""
+        the connection slots."""
         with self.auth_lock:
             event = self.auth_flights.get(key)
             if event is None:
@@ -920,27 +881,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--registry", required=True)
     parser.add_argument("--port", required=True, type=int)
-    parser.add_argument("--wan-listen", required=True)
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("WebDAV root olarak çalıştırılamaz.")
-    try:
-        wan_address = ipaddress.IPv4Address(args.wan_listen)
-    except ValueError:
-        parser.error("WAN arka ucu geçerli bir IPv4 loopback adresi olmalı.")
-    if not wan_address.is_loopback or str(wan_address) == "127.0.0.1":
-        parser.error("WAN arka ucu Tailscale'den ayrı bir loopback adresi olmalı.")
     config = load(args.registry)
-    mutation_lock = threading.Lock()
-    with Server(("127.0.0.1", args.port), config, mutation_lock=mutation_lock) as tail:
-        with Server((args.wan_listen, args.port), config, scope="wan", mutation_lock=mutation_lock) as wan:
-            thread = threading.Thread(target=tail.serve_forever, daemon=True)
-            thread.start()
-            try:
-                wan.serve_forever()
-            finally:
-                tail.shutdown()
-                thread.join()
+    with Server(("127.0.0.1", args.port), config) as server:
+        server.serve_forever()
 
 
 if __name__ == "__main__":

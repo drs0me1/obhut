@@ -5,13 +5,13 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.08.06-v2-282"
+V2_VERSION="2026.12.11-v2-283"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="2.2.0"
+OBHUT_SURUM="3.0.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
-OBHUT_NESIL="2"
+OBHUT_NESIL="3"
 V2_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=common.sh
@@ -81,29 +81,17 @@ CHAIN_NAT=$CHAIN_NAT
 CHAIN_SETTINGS=$CHAIN_SETTINGS
 CHAIN_STAGING_PREFIX=$CHAIN_STAGING_PREFIX
 PANEL_SOCKET=$PANEL_SOCKET
-KONSOL_AUTH_DIR=$KONSOL_AUTH_DIR
 CADDY_ADMIN_SOCKET=$CADDY_ADMIN_SOCKET
 FILES_PANEL_PORT=$FILES_PANEL_PORT
 SHARE_PORT=$SHARE_PORT
-SHARE_HTTPS_PORT=$SHARE_HTTPS_PORT
-SHARE_WAN_BACKEND=$SHARE_WAN_BACKEND
 SHARE_STATE_FILE=$SHARE_STATE_FILE
-SHARE_CADDY_SOURCE=$SHARE_CADDY_SOURCE
 STATE_DIR=$STATE_DIR
 SBIN_DIR=$SBIN_DIR
 UNIT_DIR=$UNIT_DIR
 KONTEYNER_BIRIM_DIR=$KONTEYNER_BIRIM_DIR
-KONTEYNER_STATE_DIR=$KONTEYNER_STATE_DIR
-KONTEYNER_LOCK=$KONTEYNER_LOCK
 KONTEYNER_BAGLAMA_DIR=$KONTEYNER_BAGLAMA_DIR
 KONTEYNER_BRIDGE_PREFIX=$KONTEYNER_BRIDGE_PREFIX
 KONTEYNER_NFT_TABLE=$KONTEYNER_NFT_TABLE
-PODMAN_SOCKET=$PODMAN_SOCKET
-PODMAN_API=$PODMAN_API
-UYGULAMA_STATE_DIR=$UYGULAMA_STATE_DIR
-UYGULAMA_VERI_DIR=$UYGULAMA_VERI_DIR
-UYGULAMA_PORT_ILK=$UYGULAMA_PORT_ILK
-UYGULAMA_PORT_SON=$UYGULAMA_PORT_SON
 DOWNLOADS_UID=$DOWNLOADS_UID
 DOWNLOADS_GID=$DOWNLOADS_GID
 FILES_PANEL_TRASH=$FILES_PANEL_TRASH
@@ -351,27 +339,15 @@ check_nft_iptables() {
     log INFO "iptables henüz kurulu değil (Debian minimal); nft arka uç denetimi aşama 1'e ertelendi"
 }
 
-# DD-208: Podman tabanın parçasıdır (uygulama konteynerlerinin çalışma ortamı). Sürekli çalışan daemon yok:
-# podman-auto-update.timer kapalı kalır (DD-214). DD-294: podman.socket açılır; hizmeti yalnız bir istemci
-# bağlıyken çalışır. Aşama 1 kurar ve burada zorunlu denetler; aşama 7 yeniden denetler.
+# DD-208: Podman tabanın parçasıdır (konteynerlerin çalışma ortamı). Sürekli çalışan daemon ve API soketi
+# yok; yalnız podman komutu kullanılır. podman-auto-update.timer kapalı kalır (DD-214). Aşama 1 kurar ve
+# burada zorunlu denetler; aşama 7 yeniden denetler.
 check_podman() {
     local out
     out="$(podman info --format '{{.Version.Version}} {{.Host.OCIRuntime.Name}}' 2>&1)" ||
         die "Podman çalışmıyor: ${out##*$'\n'}"
     [[ "$out" =~ ^[0-9]+\.[0-9]+ ]] || die "Podman sürümü okunamadı: $out"
     PODMAN_VERSION="${out%% *}"
-}
-
-# DD-294: Podman'ın API soketi. Konsol'un arka ucu Podman'ın olaylarını buradan izler; soket yalnız root'a açıktır
-# ve hiçbir site onu dışarı vermez. Hizmet bağlantıyla başlar, boşta kendiliğinden kapanır.
-ensure_podman_api() {
-    systemctl enable --now podman.socket >/dev/null 2>&1 || die "Podman API soketi açılamadı (podman.socket)"
-    local _try
-    for _try in 1 2 3 4 5; do
-        curl -fsS --max-time 10 --unix-socket "$PODMAN_SOCKET" "http://d${PODMAN_API}/_ping" >/dev/null 2>&1 && return 0
-        sleep 1
-    done
-    die "Podman API soketi yanıt vermiyor ($PODMAN_SOCKET)"
 }
 
 # DD-271 (S3): bu nesil yalnız temiz bir işletim sistemine kurulur; göç kodu yoktur. STATE_DIR varsa
@@ -488,7 +464,7 @@ Kurulum girdileri:
   Alan adı:      $LOCAL_DOMAIN
   Kullanıcı alanı: $SERVER_ROOT (sabit; indirmeler $DOWNLOADS_PATH)
   Yerleşik:     Dosyalar, klasör WebDAV paylaşımları, WireGuard (kapalı; ilk ağı Konsol → WireGuard → Aç kurar) ve Podman (konteyner ortamı)
-  Konsol:        Tailscale'den girişsiz; isteğe bağlı internet adı (HTTPS) yalnız Sistem → Hesap'ta açılan hesapla (DD-205, DD-195)
+  Konsol:        yalnız Tailscale'den, girişsiz (cihazı Tailscale doğrular)
   Tailscale:     $ts_note
   full-upgrade:  evet
 
@@ -518,7 +494,7 @@ EOF
     atomic_write "$APT_UNATTENDED_POLICY_FILE" 0644 <<EOF
 // master-stack (DD-113): otomatik reboot yok; yeniden başlatma operatörün kararı.
 Unattended-Upgrade::Automatic-Reboot "false";
-// master-stack (DD-184): internete açık Tailscale ve Caddy de kendi depolarından güncellenir.
+// master-stack (DD-184): Tailscale ve Caddy de kendi depolarından güncellenir.
 Unattended-Upgrade::Origins-Pattern {
         "$TAILSCALE_APT_ORIGIN";
         "$CADDY_APT_ORIGIN";
@@ -604,7 +580,6 @@ stage_1() {
     retry "apt-podman" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
         podman netavark aardvark-dns catatonit
     check_podman
-    ensure_podman_api
     # DD-271: WireGuard yerleşiktir; araçları önerileri olmadan (DKMS ve derleyiciler gelmez, modül
     # çekirdeğindir). Ağ kurulmaz; aşama 4 birim ekini ve çekirdek modülünü hazırlar.
     retry "apt-wireguard" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
@@ -739,8 +714,6 @@ assert_downloads_path_allowed() {
 }
 
 PANEL_HELPERS_CHANGED=0
-# DD-235: master-files-panel değişince Sistem görünümünün servisi de yeniden başlar.
-FILES_PANEL_SCRIPT_CHANGED=0
 # Paylaşım'ın araçları (master_shares.py, master_webdav.py) değişince WebDAV servisi yeniden başlar.
 SHARE_HELPERS_CHANGED=0
 
@@ -835,20 +808,12 @@ stage_4() {
     fi
     atomic_write "$SBIN_DIR/master_shares.py" 0755 <"$V2_ROOT/panel/master_shares.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || { PANEL_HELPERS_CHANGED=1; SHARE_HELPERS_CHANGED=1; }
-    atomic_write "$SBIN_DIR/master_https.py" 0755 <"$V2_ROOT/panel/master_https.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    atomic_write "$SBIN_DIR/master_publications.py" 0755 <"$V2_ROOT/panel/master_publications.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    # DD-194: Konsol hesabı/oturumları; master-konsol root CLI'si aynı modülü çalıştırır.
-    atomic_write "$SBIN_DIR/master_auth.py" 0755 <"$V2_ROOT/panel/master_auth.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
     # DD-233: Konsol'un "Güncelle" düğmesi: sürüm denetimi (arka uç) ve işi yürüten root aracı.
     atomic_write "$SBIN_DIR/master_update.py" 0755 <"$V2_ROOT/panel/master_update.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    # DD-259: Konsol'un rota tablosu, Erişim okuma modeli ve canlı olaylar; DD-271: WireGuard ve denetçi
-    # (YAML okuyucu, Compose ve Kubernetes okuyucuları; arka uç yükler).
+    # DD-259: Konsol'un rota tablosu ve canlı olaylar; DD-271: WireGuard (arka uç yükler).
     local panel_module
-    for panel_module in master_api master_compose master_erisim master_inspector master_kube master_olaylar master_podman_api master_wireguard master_yaml; do
+    for panel_module in master_api master_olaylar master_wireguard; do
         atomic_write "$SBIN_DIR/$panel_module.py" 0755 <"$V2_ROOT/panel/$panel_module.py"
         [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
     done
@@ -859,23 +824,11 @@ stage_4() {
     # DD-268: sunucunun durumu ve SSH'den kurtarma (sudo obhut); Konsol'un soketini ve yukarıdaki araçları kullanır.
     atomic_write "$SBIN_DIR/master_obhut.py" 0755 <"$V2_ROOT/panel/master_obhut.py"
     atomic_write "$SBIN_DIR/obhut" 0755 <"$V2_ROOT/scripts/obhut"
-    # Konteyner okuma/yönetim araçları. Yazma çalışanı backend sandbox'ının dışında çalışır. DD-271 (aşama 3):
-    # uygulamaların kayıtları ve üreteci; konteyner koruması kayıtları okur, değişince güvenlik duvarı yeniden kurulur.
-    atomic_write "$SBIN_DIR/master_containers.py" 0755 <"$V2_ROOT/panel/master_containers.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    local container_helper
-    for container_helper in master_applications master_container_config master_container_network master_container_worker master_container_manager master_generator; do
-        atomic_write "$SBIN_DIR/$container_helper.py" 0755 <"$V2_ROOT/panel/$container_helper.py"
-        if [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]]; then
-            PANEL_HELPERS_CHANGED=1
-            FIREWALL_NEEDS_RESTART=1
-        fi
-    done
-    # DD-226: bir uygulama konteynerinin birimi her açılışta bağlanan klasörlerini bununla sabitler.
+    # DD-224, DD-294: konteyner koruması (güvenlik duvarı uygular); değişince güvenlik duvarı yeniden kurulur.
+    atomic_write "$SBIN_DIR/master_container_network.py" 0755 <"$V2_ROOT/panel/master_container_network.py"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    # DD-226: bir konteynerin birimi her açılışta bağlanan klasörlerini bununla sabitler.
     atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    install -d -m 0700 "$KONTEYNER_STATE_DIR" "$UYGULAMA_STATE_DIR" "$UYGULAMA_VERI_DIR"
-    atomic_write "$SBIN_DIR/master-konsol" 0755 <"$V2_ROOT/scripts/master-konsol"
     atomic_write "$SBIN_DIR/master_webdav.py" 0755 <"$V2_ROOT/panel/master_webdav.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || SHARE_HELPERS_CHANGED=1
     render_template "$V2_ROOT/systemd/master-settings-guard.service" "$UNIT_DIR/master-settings-guard.service" 0644 \
@@ -1058,41 +1011,20 @@ EOF
     fi
 
     render_template "$V2_ROOT/templates/Caddyfile" "$CADDYFILE" 0644 \
-        WAN_IPV4="$WAN_IPV4" SHARE_PORT="$SHARE_PORT" SHARE_HTTPS_PORT="$SHARE_HTTPS_PORT" \
         CADDY_HTTP_PORT="$CADDY_HTTP_PORT" \
         LOCAL_DOMAIN="$LOCAL_DOMAIN" \
         CADDY_ADMIN_SOCKET="$CADDY_ADMIN_SOCKET" \
         PANEL_SOCKET="$PANEL_SOCKET" \
-        SYSTEM_FILES_SOCKET="$SYSTEM_FILES_SOCKET" \
         FILES_PANEL_PORT="$FILES_PANEL_PORT" \
         CONSOLE_WEB_DIR="$CONSOLE_WEB_DIR" \
         CADDY_MODULES_DIR="$CADDY_MODULES_DIR"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
-    # DD-149: ek site dosyaları bu dizinden içe aktarılır.
-    install -d -m 0755 -o root -g root "$CADDY_MODULES_DIR" "${SHARE_CADDY_SOURCE%/*}"
-    # DD-158/191: Paylaşım'ın Tailscale sitesi. Doldurulmuş şablon SHARE_CADDY_SOURCE'ta durur; Caddy'nin
-    # okuduğu kopya Konsol'un yayın seçiminden geçer (Tailscale yayını kapalıysa aynı adreslerde 403).
-    local caddy_tmp
-    render_template "$V2_ROOT/templates/paylasim.caddy" "$SHARE_CADDY_SOURCE" 0644 \
+    # DD-149: ek site dosyaları bu dizinden içe aktarılır. DD-158: Paylaşım'ın Tailscale sitesi.
+    install -d -m 0755 -o root -g root "$CADDY_MODULES_DIR"
+    render_template "$V2_ROOT/templates/paylasim.caddy" "$CADDY_MODULES_DIR/paylasim.caddy" 0644 \
         LOCAL_DOMAIN="$LOCAL_DOMAIN" \
         SHARE_PORT="$SHARE_PORT"
-    caddy_tmp="$(mktemp "$RUNTIME_DIR/.caddy-XXXXXX")"
-    cp -- "$SHARE_CADDY_SOURCE" "$caddy_tmp"
-    python3 "$SBIN_DIR/master_publications.py" --state "$STATE_FILE" filter-caddy paylasim "$caddy_tmp" ||
-        { rm -f -- "$caddy_tmp"; die "Paylaşım'ın Caddy yayın seçimi okunamadı"; }
-    atomic_write "$CADDY_MODULES_DIR/paylasim.caddy" 0644 <"$caddy_tmp"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
-    rm -f -- "$caddy_tmp"
-    # DD-182: WAN paylaşım sitesi son yayındaki WAN_IPV4'e bağlanır. Sağlayıcı adresi
-    # değiştirdiyse Caddy onunla açılamaz; site burada kalkar, 7. aşama yeni adresle yazar.
-    local wan_site
-    for wan_site in "$CADDY_MODULES_DIR"/*-wan.caddy; do
-        if [[ -f "$wan_site" ]] && ! grep -qxF "$(printf '\tbind %s' "$WAN_IPV4")" "$wan_site"; then
-            rm -f -- "$wan_site"
-            caddy_changed=1
-            log WARN "WAN IPv4 değişmiş; Caddy yayını 7. aşamada yeni adresle yazılacak"
-        fi
-    done
     ensure_console_pages
     # Caddy env yer tutucularını çalışma anında çözer; boş ortamla doğrulamak
     # `http://:` gibi anlamsız bir siteyi geçerli sayardı — gerçek değerlerle
@@ -1173,21 +1105,16 @@ EOF
     fi
     ensure_panel "$OS_CHANGED"
     ensure_files_panel "$OS_CHANGED"
-    ensure_system_files "$OS_CHANGED"
     ensure_share "$OS_CHANGED"
 }
 
 # DD-133, DD-140: Konsol'un root arka ucu. DD-180: TCP yok, PANEL_SOCKET
-# Unix soketinde dinler (0660 root:CADDY_GROUP); Caddy tailnet'e ve isteğe bağlı genel HTTPS adına açar
-# (panel.LOCAL_DOMAIN altında /api/konsol/*; DD-195). DD-194: Konsol
-# girişini ve Caddy'nin her panel isteği için sorduğu oturumu da bu arka uç denetler.
+# Unix soketinde dinler (0660 root:CADDY_GROUP); Caddy yalnız tailnet'e açar (panel.LOCAL_DOMAIN altında
+# /api/konsol/*). Caddy'nin her panel isteği için sorduğu cihaz denetimini de bu arka uç yapar.
 # Yalnız betik ya da unit değişince servis yeniden başlar.
 ensure_panel() {
     local changed="${1:-0}"
     [[ "$PANEL_HELPERS_CHANGED" -eq 0 ]] || changed=1
-    # DD-194: hesap ve oturum kayıtları; arka ucun /etc altında yazabildiği kalıcı yer. Öbürü WireGuard'ın
-    # klasörü (WG_CONF_DIR, aşama 4 açar): systemd yalnız o an var olan klasörü yazılabilir bağlar.
-    install -d -m 0700 -o root -g root -- "$KONSOL_AUTH_DIR"
     atomic_write "$SBIN_DIR/master-panel" 0755 <"$V2_ROOT/panel/master-panel"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
     render_template "$V2_ROOT/systemd/master-panel.service" "$UNIT_DIR/master-panel.service" 0644 \
@@ -1196,8 +1123,7 @@ ensure_panel() {
         PANEL_RUNTIME="$(basename -- "${PANEL_SOCKET%/*}")" \
         CADDY_GROUP="$CADDY_GROUP" \
         STATE_FILE="$STATE_FILE" \
-        WG_CONF_DIR="$WG_CONF_DIR" \
-        KONSOL_AUTH_DIR="$KONSOL_AUTH_DIR"
+        WG_CONF_DIR="$WG_CONF_DIR"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
     systemctl daemon-reload
     systemctl enable --quiet master-panel.service
@@ -1216,16 +1142,16 @@ ensure_console_pages() {
     [[ "$CONSOLE_WEB_DIR" == /usr/local/share/master-stack/* ]] || die "CONSOLE_WEB_DIR beklenmedik: $CONSOLE_WEB_DIR"
     [[ -f "$V2_ROOT/console/yeni/index.html" ]] || die "Konsol arayüzü eksik: console/yeni/index.html"
     install -d -m 0755 -o root -g root "$CONSOLE_WEB_DIR"
-    # DD-267: Konsol arayüzü (tools/konsol-ui'den derlenip console/yeni'de tutulur) kökte; yanında giriş
-    # sayfası, metin düzenleyici ve simgeler. Yalnız web dosyaları konur, gizli dosyalar (ör. macOS'un ._
+    # DD-267: Konsol arayüzü (tools/konsol-ui'den derlenip console/yeni'de tutulur) kökte; yanında metin
+    # düzenleyici ve simgeler. Yalnız web dosyaları konur, gizli dosyalar (ör. macOS'un ._
     # eşleri) konmaz. Bu sürümde olmayan her dosya silinir.
-    for f in giris.html giris.js giris.css duzenleyici.js obhut.svg obhut.png; do
+    for f in duzenleyici.js obhut.svg obhut.png; do
         atomic_write "$CONSOLE_WEB_DIR/$f" 0644 <"$V2_ROOT/console/$f"
         keep[$f]=1
     done
     while IFS= read -r -d '' f; do
         rel="${f#"$V2_ROOT/console/yeni/"}"
-        [[ -z "${keep[$rel]:-}" ]] || die "Konsol arayüzündeki $rel giriş sayfasının dosyasıyla çakışıyor"
+        [[ -z "${keep[$rel]:-}" ]] || die "Konsol arayüzündeki $rel console/ altındaki bir dosyayla çakışıyor"
         install -d -m 0755 -o root -g root "$(dirname -- "$CONSOLE_WEB_DIR/$rel")"
         atomic_write "$CONSOLE_WEB_DIR/$rel" 0644 <"$f"
         keep[$rel]=1
@@ -1262,7 +1188,7 @@ ensure_files_panel() {
         log INFO "uid $DOWNLOADS_UID için girişsiz sistem hesabı açıldı: $user (dosya paneli)"
     fi
     atomic_write "$SBIN_DIR/master-files-panel" 0755 <"$V2_ROOT/files-panel/master-files-panel"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && { changed=1; FILES_PANEL_SCRIPT_CHANGED=1; }
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
     render_template "$V2_ROOT/systemd/master-files-panel.service" "$UNIT_DIR/master-files-panel.service" 0644 \
         SBIN_DIR="$SBIN_DIR" \
         FILES_PANEL_PORT="$FILES_PANEL_PORT" \
@@ -1300,7 +1226,6 @@ ensure_share() {
         DOWNLOADS_GID="$DOWNLOADS_GID" \
         SHARE_STATE_FILE="$SHARE_STATE_FILE" \
         SHARE_PORT="$SHARE_PORT" \
-        SHARE_WAN_BACKEND="$SHARE_WAN_BACKEND" \
         FILES_PANEL_TRASH="$FILES_PANEL_TRASH" \
         PRIVATE_STATE_ROOT="$PRIVATE_STATE_ROOT"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
@@ -1311,29 +1236,6 @@ ensure_share() {
         systemctl restart master-paylasim.service
     else
         log INFO "Paylaşım servisi aynı; yeniden başlatılmadı"
-    fi
-}
-
-# DD-235: Dosyalar'ın "Sistem dosyaları" görünümü. master-files-panel'in --sistem kipi root olarak, kök /;
-# yalnız SYSTEM_FILES_SOCKET Unix soketinde (0660 root:CADDY_GROUP). Caddy onu yalnız Tailscale
-# sitesinde /api/sistem/* için açar. Betik ya da unit değişince servis yeniden başlar.
-ensure_system_files() {
-    local changed="${1:-0}"
-    [[ "$FILES_PANEL_SCRIPT_CHANGED" -eq 0 ]] || changed=1
-    render_template "$V2_ROOT/systemd/master-sistem-dosya.service" "$UNIT_DIR/master-sistem-dosya.service" 0644 \
-        SBIN_DIR="$SBIN_DIR" \
-        SYSTEM_FILES_SOCKET="$SYSTEM_FILES_SOCKET" \
-        SYSTEM_FILES_RUNTIME="$(basename -- "${SYSTEM_FILES_SOCKET%/*}")" \
-        CADDY_GROUP="$CADDY_GROUP" \
-        LOCAL_DOMAIN="$LOCAL_DOMAIN" \
-        V2_VERSION="$V2_VERSION"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
-    systemctl daemon-reload
-    systemctl enable --quiet master-sistem-dosya.service
-    if [[ "$changed" -eq 1 ]] || ! systemctl is-active --quiet master-sistem-dosya.service; then
-        systemctl restart master-sistem-dosya.service
-    else
-        log INFO "Sistem görünümü arka ucu aynı; yeniden başlatılmadı"
     fi
 }
 
@@ -1355,10 +1257,9 @@ http_code() { # URL ya da curl argümanları; yanıt yoksa 000
 
 # Aşama 7'nin başı (DD-159): yeni başlamış olabilecek iki yerleşik servis yanıt verene dek beklenir.
 # Dosyalar loopback'te Konsol başlığıyla yanıt verir; Paylaşım indirme hesabıyla çalışır ve hesapsız
-# isteğe 401 verir; paylas.<alan>, Tailscale IP:port ve DNS adı açıktır (Konsol'da Tailscale yayını
-# kapatılmışsa ikisi de 403).
+# isteğe 401 verir; paylas.<alan>, Tailscale IP:port ve DNS adı açıktır.
 verify_builtins() {
-    local _ ok=0 uid code="" a="" b="" ans="" expected=401 rc=0
+    local _ ok=0 uid code="" a="" b="" ans=""
     for _ in $(seq 1 20); do
         systemctl is-active --quiet master-files-panel.service && break
         sleep 1
@@ -1382,14 +1283,11 @@ verify_builtins() {
     uid="$(unit_uid master-paylasim.service)"
     [[ "$uid" == "$DOWNLOADS_UID" && "$code" == 401 ]] ||
         die "Paylaşım: uid/adres/giriş kapısı doğrulanamadı (uid '$uid', HTTP $code)"
-    python3 "$SBIN_DIR/master_publications.py" --state "$STATE_FILE" tail-enabled paylasim || rc=$?
-    [[ "$rc" -le 1 ]] || die "Paylaşım: Caddy ağ seçimi okunamadı"
-    [[ "$rc" == 0 ]] || expected=403
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         a="$(http_code -H "Host: paylas.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
         b="$(http_code "http://$TAILSCALE_IPV4:$SHARE_PORT/")"
         ans="$(dig +short +time=2 +tries=1 "paylas.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
-        [[ "$a" == "$expected" && "$b" == "$expected" && "$ans" == "$TAILSCALE_IPV4" ]] && return 0
+        [[ "$a" == 401 && "$b" == 401 && "$ans" == "$TAILSCALE_IPV4" ]] && return 0
         sleep 1
     done
     die "Paylaşım: paylas.$LOCAL_DOMAIN ya da $TAILSCALE_IPV4:$SHARE_PORT açılmadı (ad $a, port $b, DNS '$ans')"
@@ -1398,12 +1296,10 @@ verify_builtins() {
 stage_7() {
     log INFO "Aşama 7/7 — doğrulama"
     verify_builtins
-    python3 "$SBIN_DIR/master_shares.py" publish
     systemctl enable --now master-share-network.timer
     wireguard_networks_up
     "$SBIN_DIR/master-firewall" --check
     check_podman
-    ensure_podman_api
     # DD-181: the timer sleeps while nothing is pending; it must stay enabled for boot and apply.
     systemctl is-enabled --quiet master-settings-guard.timer || die "Konsol ayar geri alma zamanlayıcısı etkin değil"
     python3 "$SBIN_DIR/master_settings.py" status >/dev/null || die "Konsol ayar durumu okunamadı"
@@ -1467,39 +1363,30 @@ stage_7() {
 
     check_wireguard
 
-    # DD-194/DD-205: Konsol girişi. Giriş sayfasının dosyaları açıktır; geri kalan her panel isteği
-    # (sayfa, Dosyalar, API) Caddy'nin forward_auth'u ile root arka uca sorulur. Tailscale sitesinde
-    # başka bir Tailscale cihazı oturumsuz geçer (cihazı Tailscale doğrular) ve /giris.html Konsol'a
-    # yönlenir; sunucunun kendisinden gelen istek reddedilir (DD-180). Caddy'nin yönlendirme
-    # başlıkları olmadan (internet sitesinde olduğu gibi) oturumsuz API 401 alır, sayfa giriş
-    # sayfasına yönlenir. Ayrıca X-Konsol başlığı olmayan API isteği (başka bir sitenin tarayıcıdan
-    # attığı istek) ve yabancı Host (DNS rebinding) iki arka uçta da reddedilir. Panel VPN adresinde
-    # dinlenmez.
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
-        -H "Host: panel.${LOCAL_DOMAIN}" "http://${TAILSCALE_IPV4}/giris.js" || true)"
-    [[ "$code" == "200" ]] || die "Konsol giriş sayfasının dosyası tailnet'ten açılmadı (HTTP $code)"
+    # Konsol'da hesap ve giriş yoktur: her panel isteği (sayfa, Dosyalar, API) Caddy'nin forward_auth'u
+    # ile root arka uca sorulur (/cihaz-denetle). Yalnız başka bir Tailscale cihazı (Caddy'nin yazdığı
+    # X-Forwarded-For) geçer; sunucunun kendisinden gelen istek reddedilir (DD-180). Yönlendirme başlığı
+    # olmayan istek soketin kendisinden (root) gelir ve geçer. Ayrıca X-Konsol başlığı olmayan API isteği
+    # (başka bir sitenin tarayıcıdan attığı istek) ve yabancı Host (DNS rebinding) iki arka uçta da
+    # reddedilir. Panel VPN adresinde dinlenmez.
     local page_body probe tail_probe
     page_body="$(curl -s --max-time 5 -w '\n%{http_code}' -H "Host: panel.${LOCAL_DOMAIN}" \
         "http://${TAILSCALE_IPV4}/" 2>/dev/null || true)"
     [[ "${page_body##*$'\n'}" == "403" && "$page_body" == *"başka bir Tailscale cihazından"* ]] ||
-        die "Konsol sayfası oturum denetiminden geçmeden açıldı (HTTP ${page_body##*$'\n'})"
-    for probe in "/api/konsol/kaynaklar|401" "/|302"; do
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$PANEL_SOCKET" \
-            -H "Host: panel.${LOCAL_DOMAIN}" -H "X-Forwarded-Uri: ${probe%%|*}" \
-            "http://localhost/oturum-denetle" || true)"
-        [[ "$code" == "${probe#*|}" ]] ||
-            die "Konsol oturum denetimi ${probe%%|*} için HTTP $code döndü (beklenen ${probe#*|})"
-    done
-    # DD-205: başka bir Tailscale cihazı (Caddy'nin yazdığı X-Forwarded-For) oturumsuz geçer; giriş
-    # sayfası ona Konsol'u gösterir. Deneme adresi sunucunun kendi tailnet adresinden türetilir
-    # (son bölüm farklı, aynı 100.64.0.0/10 aralığında); sabit bir adres yazılmaz.
+        die "Konsol sayfası cihaz denetiminden geçmeden açıldı (HTTP ${page_body##*$'\n'})"
+    # Deneme adresleri: sunucunun kendi tailnet adresinden türetilen başka bir tailnet adresi (son bölüm
+    # farklı, aynı 100.64.0.0/10 aralığında; sabit bir adres yazılmaz) geçer, tailnet dışı bir adres
+    # (sunucunun WAN IPv4'ü) geçmez.
     tail_probe="${TAILSCALE_IPV4%.*}.$(( (${TAILSCALE_IPV4##*.} + 1) % 254 + 1 ))"
-    for probe in "/api/konsol/kaynaklar|204" "/giris.html|302"; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$PANEL_SOCKET" \
+        -H "Host: panel.${LOCAL_DOMAIN}" "http://localhost/cihaz-denetle" || true)"
+    [[ "$code" == "204" ]] || die "Konsol cihaz denetimi soketin kendi isteğine HTTP $code döndü (beklenen 204)"
+    for probe in "${WAN_IPV4}|403" "${tail_probe}|204"; do
         code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$PANEL_SOCKET" \
-            -H "Host: panel.${LOCAL_DOMAIN}" -H "X-Forwarded-For: $tail_probe" -H "X-Forwarded-Uri: ${probe%%|*}" \
-            "http://localhost/oturum-denetle" || true)"
+            -H "Host: panel.${LOCAL_DOMAIN}" -H "X-Forwarded-For: ${probe%%|*}" \
+            "http://localhost/cihaz-denetle" || true)"
         [[ "$code" == "${probe#*|}" ]] ||
-            die "Konsol Tailscale kapısı ${probe%%|*} için HTTP $code döndü (beklenen ${probe#*|})"
+            die "Konsol cihaz denetimi ${probe%%|*} için HTTP $code döndü (beklenen ${probe#*|})"
     done
     # DD-180: root arka ucu TCP'de değil, yalnız Unix soketinde; dosya arka ucu loopback'te.
     local gate gate_path gate_url gate_via=()
@@ -1525,21 +1412,8 @@ stage_7() {
     [[ "$(stat -c '%U:%a' "${CADDY_ADMIN_SOCKET%/*}" 2>/dev/null)" == "caddy:700" ]] ||
         die "Caddy yönetim soketinin klasörü yalnız Caddy'ye açık değil: ${CADDY_ADMIN_SOCKET%/*}"
     [[ -S "$CADDY_ADMIN_SOCKET" ]] || die "Caddy yönetim soketi yok: $CADDY_ADMIN_SOCKET"
-    # DD-235: Sistem görünümü (root) da yalnız root ve Caddy'nin grubuna açık bir sokette; yalnız
-    # Tailscale kanalından ve başka bir Tailscale cihazından gelen isteği kabul eder.
-    [[ "$(stat -c '%U:%G:%a' "$SYSTEM_FILES_SOCKET" 2>/dev/null)" == "root:${CADDY_GROUP}:660" ]] ||
-        die "Sistem görünümü soketi root:${CADDY_GROUP} 0660 değil: $SYSTEM_FILES_SOCKET"
-    local kanal adres beklenen
-    for probe in "tailscale|${tail_probe}|200" "internet|${tail_probe}|403" "tailscale|${TAILSCALE_IPV4}|403"; do
-        IFS='|' read -r kanal adres beklenen <<<"$probe"
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$SYSTEM_FILES_SOCKET" \
-            -H "Host: panel.${LOCAL_DOMAIN}" -H 'X-Konsol: 1' -H "X-Konsol-Kanal: $kanal" \
-            -H "X-Forwarded-For: $adres" "http://localhost/api/sistem/state" || true)"
-        [[ "$code" == "$beklenen" ]] ||
-            die "Sistem görünümü $kanal kanalı ve $adres için HTTP $code döndü (beklenen $beklenen)"
-    done
     local sock
-    for sock in "$PANEL_SOCKET" "$SYSTEM_FILES_SOCKET" "$CADDY_ADMIN_SOCKET"; do
+    for sock in "$PANEL_SOCKET" "$CADDY_ADMIN_SOCKET"; do
         code="$(setpriv --reuid="$DOWNLOADS_UID" --regid="$DOWNLOADS_GID" --clear-groups \
             curl -s -o /dev/null -w '%{http_code}' --max-time 3 --unix-socket "$sock" \
             -H "Host: panel.${LOCAL_DOMAIN}" -H 'X-Konsol: 1' "http://localhost/" 2>/dev/null || true)"
@@ -1558,11 +1432,6 @@ stage_7() {
         "http://${TAILSCALE_IPV4}/api/konsol/kaynaklar" 2>/dev/null || true)"
     [[ "${self_body##*$'\n'}" == "403" && "$self_body" == *"başka bir Tailscale cihazından"* ]] ||
         die "Sunucunun içinden Caddy üzerinden root arka uca ulaşıldı (HTTP ${self_body##*$'\n'})"
-    self_body="$(setpriv --reuid="$DOWNLOADS_UID" --regid="$DOWNLOADS_GID" --clear-groups \
-        curl -s --max-time 5 -w '\n%{http_code}' -H "Host: panel.${LOCAL_DOMAIN}" -H 'X-Konsol: 1' \
-        "http://${TAILSCALE_IPV4}/api/sistem/state" 2>/dev/null || true)"
-    [[ "${self_body##*$'\n'}" == "403" && "$self_body" == *"başka bir Tailscale cihazından"* ]] ||
-        die "Sunucunun içinden Caddy üzerinden Sistem görünümüne ulaşıldı (HTTP ${self_body##*$'\n'})"
     local panel_out
     panel_out="$(python3 "$SBIN_DIR/master-panel" check --socket "$PANEL_SOCKET" \
         --url "http://panel.${LOCAL_DOMAIN}/api/konsol/kaynaklar" --host "panel.${LOCAL_DOMAIN}" 2>&1)" ||
@@ -1570,7 +1439,7 @@ stage_7() {
     log INFO "Konsol arka ucu açıldı: http://panel.${LOCAL_DOMAIN} ($panel_out)"
     # DD-159: built-in Files is required, writable and unprivileged.
     local files_out files_uid
-    # DD-194: Caddy'den geçen yol oturum ister; arka ucun kendisi loopback'ten sınanır.
+    # Caddy'den geçen yol cihaz denetimi ister; arka ucun kendisi loopback'ten sınanır.
     files_out="$(python3 "$SBIN_DIR/master-files-panel" check \
         --url "http://127.0.0.1:${FILES_PANEL_PORT}/api/state" --host "panel.${LOCAL_DOMAIN}" 2>&1)" ||
         die "Konsol dosya arka ucu yanıt vermedi: $files_out"
@@ -1619,12 +1488,9 @@ Manuel Tailscale Admin:
   2) Restrict to domain: $LOCAL_DOMAIN
   3) Exit node olarak bu makineyi onayla
 
-Konsol: http://panel.${LOCAL_DOMAIN} (Genel Bakış, Uygulamalar, Podman, Erişim, WireGuard, Dosyalar, Sistem, Gelişmiş; Tailscale'den parolasız)
-  İnternetten HTTPS isteğe bağlı: önce Sistem → Hesap (kullanıcı adı + parola),
-  sonra Erişim → Adresler → Konsol → İnternet adı (DNS A kaydı gerekir).
-  Uygulama eklemek: Uygulamalar → Uygulama ekle; adresleri Erişim → Adresler'de.
-  Sağlık, güncellemeler ve işlem geçmişi Sistem'de.
-Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı; Konsol → Podman)
+Konsol: http://panel.${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)
+  Sağlık ve güncellemeler Sistem'de.
+Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı)
 Yerleşikler:
   Dosyalar: $SERVER_ROOT
   Paylaşım: Dosyalar → Paylaşımlar: klasör başına adres, kullanıcı ve erişim izni

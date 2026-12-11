@@ -93,18 +93,13 @@ def main():
             e = m.env_read(DATA / "config/defaults.env")
             for key in ("SETTINGS_FILE", "SETTINGS_PENDING_FILE", "SETTINGS_DNS_FILE", "DNSMASQ_CONF_FILE",
                         "DNSMASQ_CONF_DIR", "WG_NETWORKS_FILE", "WG_STOPPED_FILE", "RUNTIME_DIR",
-                        "UNIT_DIR", "SBIN_DIR", "SHARE_STATE_FILE", "SERVER_ROOT", "UYGULAMA_STATE_DIR",
-                        "UYGULAMA_VERI_DIR", "KONTEYNER_BIRIM_DIR"):
+                        "UNIT_DIR", "SBIN_DIR", "SHARE_STATE_FILE", "SERVER_ROOT", "KONTEYNER_BIRIM_DIR"):
                 e[key] = str(root / key.lower())
             # The container guard has its own suite (containers-network-linux.py); this one tests the firewall's
-            # chains. The applications' records are this run's own (never the host's).
-            e["KONTEYNER_STATE_DIR"] = ""
+            # chains, so the guard's table is left out of this run's state.
+            e["KONTEYNER_NFT_TABLE"] = ""
             e.update(LOCAL_DOMAIN="test", WAN_INTERFACE="eth0", TAILSCALE_IPV4="100.64.0.1",
                      WAN_IPV4="93.184.216.34", DOWNLOADS_PATH=str(Path(e["SERVER_ROOT"]) / "downloads"))
-            # DD-182: wan_active reads the registry only with an assigned global
-            # address. This alias exists solely in the disposable namespace; no
-            # external packets are sent.
-            cmd("ip", "addr", "add", e["WAN_IPV4"] + "/32", "dev", "lo")
             for key in ("SBIN_DIR", "RUNTIME_DIR", "DNSMASQ_CONF_DIR"):
                 Path(e[key]).mkdir()
             # The firewall admits only an open WireGuard network: its wg-quick unit enabled. A stand-in systemctl
@@ -123,8 +118,8 @@ def main():
             state = root / "state.env"
             e["STATE_FILE"] = str(state)
             state.write_text("".join(k + "=" + shlex.quote(v) + "\n" for k, v in e.items()))
-            # The installer's helpers as stage 4 places them: firewall.sh asks master_settings.py (rules, tailnet
-            # ports with the applications' Tailscale ports) and master_shares.py (DD-179: a WAN share is active).
+            # The installer's helpers as stage 4 places them: firewall.sh asks master_settings.py for the tailnet
+            # ports (DD-172).
             for module in sorted((DATA / "panel").glob("master_*.py")):
                 shutil.copy(module, Path(e["SBIN_DIR"]) / module.name)
             worker = ["bash", str(DATA / "scripts/firewall.sh")]
@@ -181,29 +176,22 @@ def main():
                 no_wg()
                 repeat()
             stopped.unlink()
-            share_status = json.loads(cmd("python3", str(Path(e["SBIN_DIR"]) / "master_shares.py"),
-                                          "--state", str(state), "status"))
-            assert share_status["wan"]["available"], share_status
             apply()
-            hold_https = threading.Event()
             def serve(sock, proto):
                 while True:
                     try:
                         if proto == "tcp":
                             conn, _ = sock.accept()
                             conn.sendall(b"ok")
-                            if hold_https.is_set() and sock.getsockname()[1] == int(e["SHARE_HTTPS_PORT"]):
-                                sockets.append(conn)
-                            else:
-                                conn.close()
+                            conn.close()
                         else:
                             data, addr = sock.recvfrom(128)
                             sock.sendto(data, addr)
                     except OSError:
                         return
             allowed_tcp = {int(e[k]) for k in ("SSH_PUBLIC_PORT", "CADDY_HTTP_PORT", "SHARE_PORT", "DNS_PORT")}
-            denied_tcp = {2019, 20902, 59000, 61002, 61003, 61007, 61008, int(e["FILES_PANEL_PORT"]),
-                          int(e["SHARE_HTTPS_PORT"])}
+            # Generation 3 serves nothing on the internet: 443 and WebDAV's port stay closed on the WAN.
+            denied_tcp = {443, 2019, 20902, 59000, 61002, 61003, 61007, 61008, int(e["FILES_PANEL_PORT"])}
             udp_ports = {int(e[k]) for k in ("DNS_PORT", "TAILSCALE_UDP_PORT", "WG_PORT_DEFAULT")} | {20902, 59000}
             for family in (socket.AF_INET, socket.AF_INET6):
                 for proto, ports in (("tcp", allowed_tcp | denied_tcp), ("udp", udp_ports)):
@@ -252,140 +240,6 @@ assert result==(sys.argv[4]=='1'),sys.argv[1:]
                 ping = subprocess.run(["nsenter","-t",str(peers[2].pid),"-n","ping","-"+str(family),"-c","1","-W","1",address], capture_output=True)
                 assert ping.returncode != 0, "WG host ping unexpectedly allowed"
             print("PASS real IPv4/IPv6 tailnet allowlist, unknown/peer/backend deny, second-NIC default deny, WAN and WG preservation", flush=True)
-            # Rebuild phase 4 (DD-172 amended, K5): an application's address row with a Tailscale port is a configured
-            # tailnet entry, IPv4 TCP only, konsol-base:tail-tcp-<port>; the exact-count check follows it.
-            sys.path.insert(0, str(DATA / "tests"))
-            import app_fixtures
-            import master_applications as apps
-            app_env = dict(app_fixtures.env(root), **{k: e[k] for k in ("UYGULAMA_STATE_DIR", "UYGULAMA_VERI_DIR",
-                                                                       "KONTEYNER_BIRIM_DIR", "LOCAL_DOMAIN")})
-            app_fixtures.record(app_env, text=app_fixtures.SIMPLE, given=app_fixtures.SIMPLE_ANSWERS, app="sayac")
-            k5 = 18080
-            records = apps.Records(app_env)
-
-            def tailscale_port(value):
-                record = records.load("sayac")
-                rows = dict(record["rows"], **{"app:9000/tcp": dict(record["rows"]["app:9000/tcp"], tailscale_portu=value)})
-                records.write("sayac", rows=rows)
-            for family in (socket.AF_INET, socket.AF_INET6):
-                sock = socket.socket(family, socket.SOCK_STREAM)
-                sockets.append(sock)
-                if family == socket.AF_INET6:
-                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                sock.bind(("0.0.0.0" if family == socket.AF_INET else "::", k5))
-                sock.listen()
-                threading.Thread(target=serve, args=(sock, "tcp"), daemon=True).start()
-            apply()
-            check(1, 4, "tcp", k5, False)
-            tailscale_port(k5)
-            apply()
-            repeat()
-            rules = cmd("iptables", "-S", e["CHAIN_SETTINGS"])
-            assert "konsol-base:tail-tcp-%d" % k5 in rules, rules
-            assert "konsol-base:tail-tcp-%d" % k5 not in cmd("ip6tables", "-S", e["CHAIN_SETTINGS"])
-            check(1, 4, "tcp", k5, True)
-            check(1, 6, "tcp", k5, False)
-            check(0, 4, "tcp", k5, False)
-            check(2, 4, "tcp", k5, False)
-            # A K5 entry the rows no longer hold is an unexpected rule for --check.
-            tailscale_port(None)
-            assert subprocess.run([*worker, "--check"], env=env, capture_output=True).returncode != 0
-            apply()
-            check(1, 4, "tcp", k5, False)
-            assert "tail-tcp-%d" % k5 not in cmd("iptables", "-S", e["CHAIN_SETTINGS"])
-            records.remove("sayac")
-            apply()
-            print("PASS an application's Tailscale port (K5): IPv4 tailnet only, exact count, closed when its row closes", flush=True)
-            # The real helper keeps TLS-ALPN renewal reachable with no folders.
-            # This is only a local TCP echo; no DNS, ACME or host services are used.
-            https_port, share_port = int(e["SHARE_HTTPS_PORT"]), int(e["SHARE_PORT"])
-            # WebDAV's internet name is its row (web.paylasim, rebuild phase 4).
-            https_settings = dict(m.DEFAULT, web={"paylasim": {"tail": True, "enabled": True, "domain": "dav.example.com"}})
-            m.save_json(e["SETTINGS_FILE"], https_settings)
-            apply()
-            repeat()
-            status = cmd("python3", str(Path(e["SBIN_DIR"]) / "master_shares.py"),
-                         "--state", str(state), "wan-firewall")
-            assert status.split() == ["1", "16", "64", str(https_port)], status
-            check(0, 4, "tcp", https_port, True)
-            check(0, 4, "tcp", share_port, False)
-            check(1, 4, "tcp", share_port, True)
-            for family in (4, 6):
-                check(2, family, "tcp", https_port, False)
-                check(3, family, "tcp", https_port, False)
-            check(0, 6, "tcp", https_port, False)
-            check(0, 4, "udp", int(e["WG_PORT_DEFAULT"]), True)
-
-            # Hold real WAN TCP sockets to exercise both limits, even when an
-            # operator ACCEPT is present. Fresh source aliases avoid old probes.
-            allow_https = dict(id="https", name="HTTPS fixture", family=4, scope="wan", proto="tcp",
-                               port=https_port, source="", allow=True)
-            m.save_json(e["SETTINGS_FILE"], dict(https_settings, firewall=[allow_https]))
-            apply()
-            admission = """import socket,struct,sys
-opened=[]
-try:
- for address in sys.argv[4:]:
-  for _ in range(int(sys.argv[2])):
-   s=socket.socket(); s.settimeout(.5)
-   s.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,struct.pack('ii',1,0))
-   s.bind((address,0))
-   try:
-    s.connect(('192.0.2.1',int(sys.argv[1])))
-    assert s.recv(2)==b'ok'
-   except OSError:
-    s.close()
-   else: opened.append(s)
- assert len(opened)==int(sys.argv[3]),(len(opened),sys.argv[3])
-finally:
- for s in opened: s.close()
-"""
-            hold_https.set()
-            try:
-                for sources, attempts, expected in ((["192.0.2.10"], 17, 16),
-                                                    ([f"192.0.2.{n}" for n in range(20, 25)], 16, 64)):
-                    for address in sources:
-                        cmd("nsenter", "-t", str(peers[0].pid), "-n", "ip", "addr", "add",
-                            address + "/32", "dev", "peer0")
-                    apply()
-                    cmd("nsenter", "-t", str(peers[0].pid), "-n", "python3", "-c", admission,
-                        str(https_port), str(attempts), str(expected), *sources)
-                    check(1, 4, "tcp", share_port, True)
-            finally:
-                hold_https.clear()
-            deny_https = dict(allow_https, allow=False)
-            m.save_json(e["SETTINGS_FILE"], dict(https_settings, firewall=[deny_https]))
-            apply()
-            check(0, 4, "tcp", https_port, False)
-            rules = cmd("iptables", "-S", e["CHAIN_SETTINGS"])
-            assert rules.index("konsol-base:share-total") < rules.index("konsol-base:share-ip") < rules.index("konsol:https")
-            m.save_json(e["SETTINGS_FILE"], https_settings)
-            apply()
-            # Both obsolete HTTP allows and misplaced connlimit rules fail check.
-            stale = ["-i", "eth0", "-p", "tcp", "--dport", str(share_port), "-j", "ACCEPT"]
-            cmd("iptables", "-I", e["CHAIN_INPUT"], "1", *stale)
-            assert subprocess.run([*worker, "--check"], env=env, capture_output=True).returncode != 0
-            apply()
-            for line in cmd("iptables", "-S", e["CHAIN_SETTINGS"]).splitlines():
-                if "konsol-base:share-total" in line:
-                    args = shlex.split(line)[2:]
-                    cmd("iptables", "-D", e["CHAIN_SETTINGS"], *args)
-                    cmd("iptables", "-A", e["CHAIN_SETTINGS"], *args)
-                    break
-            assert subprocess.run([*worker, "--check"], env=env, capture_output=True).returncode != 0
-            apply()
-            # Explicit HTTPS removal must not revive legacy WAN HTTP.
-            m.save_json(e["SETTINGS_FILE"], dict(m.DEFAULT, web={"paylasim": {"tail": True, "enabled": False, "domain": ""}}))
-            apply()
-            repeat()
-            check(0, 4, "tcp", https_port, False)
-            check(0, 4, "tcp", share_port, False)
-            check(1, 4, "tcp", share_port, True)
-            assert "connlimit" not in cmd("iptables", "-S", e["CHAIN_SETTINGS"])
-            m.save_json(e["SETTINGS_FILE"], m.DEFAULT)
-            apply()
-            assert_outsiders()
-            print("PASS HTTPS renewal without folders, 16/IP and 64 total limits, manual deny, HTTP closure and tailnet preservation", flush=True)
             # Real routed traffic: the WAN peer has no route back to the WG
             # subnet, so an echo reply also proves NAT (both address families).
             cmd("sysctl", "-qw", "net.ipv4.ip_forward=1", "net.ipv6.conf.all.forwarding=1")
@@ -435,24 +289,7 @@ time.sleep(600)
                 cmd(*call,"1","59005")
                 apply()
                 cmd(*call,"0","59005")
-            # A stored rule naming a WireGuard scope cannot punch a hole in the mandatory WG policy.
-            wg_rule = dict(id="wgscope",name="WG",family=4,scope="wg0",proto="tcp",port=61006,source="",allow=True)
-            m.save_json(e["SETTINGS_FILE"],dict(m.DEFAULT,firewall=[wg_rule]))
-            apply()
-            check(2,4,"tcp",61006,False)
             print("PASS WG host isolation including established flows; IPv4/IPv6 WAN forwarding/NAT; private WAN and tailnet deny", flush=True)
-            # Explicit operator allows/denies stay above the baseline, in order.
-            rule = dict(id="fixture", name="Test", family=4, scope="tail", proto="tcp", port=59000, source="", allow=True)
-            m.save_json(e["SETTINGS_FILE"], dict(m.DEFAULT, firewall=[rule]))
-            apply()
-            check(1, 4, "tcp", 59000, True)
-            rule.update(port=int(e["CADDY_HTTP_PORT"]), allow=False)
-            m.save_json(e["SETTINGS_FILE"], dict(m.DEFAULT, firewall=[rule]))
-            apply()
-            check(1, 4, "tcp", rule["port"], False)
-            m.save_json(e["SETTINGS_FILE"], m.DEFAULT)
-            apply()
-            repeat()
             for binary in ("iptables", "ip6tables"):
                 cmd(binary, "-I", e["CHAIN_SETTINGS"], "3", "-i", "tailscale0", "-j", "RETURN")
                 result = subprocess.run([*worker, "--check"], env=env, capture_output=True)
@@ -517,26 +354,18 @@ time.sleep(600)
                 apply()
 
             # Corrupt each real input independently. Existing policy must stay
-            # byte-for-byte intact, including an explicit operator SSH deny.
-            settings_path = Path(e["SETTINGS_FILE"])
-            share_path = Path(e["SHARE_STATE_FILE"])
-            deny_rules = [dict(id="deny" + str(f), name="Keep SSH deny", family=f, scope="tail",
-                               proto="tcp", port=int(e["SSH_PUBLIC_PORT"]), source="", allow=False)
-                          for f in (4, 6)]
-            corruptions = (("settings", settings_path, "{broken settings"),
-                           ("share", share_path, "{broken shares"),
-                           ("WireGuard", networks, "wg0\tinvalid\n"),
-                           ("share port", Path(e["SBIN_DIR"]) / "master_shares.py", "print('1 16 64 65536')\n"),
-                           ("old helper", Path(e["SBIN_DIR"]) / "master_shares.py", "print('1 16 64')\n"))
+            # byte-for-byte intact: the tailnet baseline (Caddy on IPv4) is still open.
+            helper = Path(e["SBIN_DIR"]) / "master_settings.py"
+            corruptions = (("WireGuard", networks, "wg0\tinvalid\n"),
+                           ("tailnet ports", helper, "print('4 tcp 22;true')\n"),
+                           ("tailnet helper", helper, "raise SystemExit(1)\n"))
 
             def expect_load_failure(label):
                 result = subprocess.run(worker, env=env, capture_output=True, text=True, timeout=20)
                 assert result.returncode != 0, (label, result.stdout, result.stderr)
-                assert {"settings": "WebDAV WAN kaydı okunamadı",
-                        "share": "WebDAV WAN kaydı okunamadı",
-                        "WireGuard": "güvenlik duvarı bildirimi bozuk",
-                        "share port": "WebDAV WAN portu geçersiz",
-                        "old helper": "WebDAV WAN sınırları veya portu geçersiz"}[label] in result.stderr, result.stderr
+                assert {"WireGuard": "WireGuard ağ kaydı bozuk",
+                        "tailnet ports": "Tailscale port kaydı geçersiz",
+                        "tailnet helper": "Tailscale izinleri okunamadı"}[label] in result.stderr, result.stderr
                 before_check = snapshot()
                 result = subprocess.run([*worker, "--check"], env=env, capture_output=True, text=True, timeout=20)
                 assert result.returncode != 0, label + " invalid configuration passed --check"
@@ -544,15 +373,15 @@ time.sleep(600)
                 assert_outsiders()
 
             for label, path, broken in corruptions:
-                m.save_json(settings_path, dict(m.DEFAULT, firewall=deny_rules))
                 apply()
                 before = snapshot()
                 saved = path.read_bytes() if path.exists() else None
                 path.write_text(broken)
                 expect_load_failure(label)
-                assert before == snapshot(), label + " load failure replaced an existing manual deny"
+                assert before == snapshot(), label + " load failure replaced the existing policy"
+                check(1, 4, "tcp", int(e["CADDY_HTTP_PORT"]), True)
                 for family in (4, 6):
-                    check(1, family, "tcp", int(e["SSH_PUBLIC_PORT"]), False)
+                    check(1, family, "tcp", int(e["SSH_PUBLIC_PORT"]), True)
                     check(0, family, "tcp", int(e["SSH_PUBLIC_PORT"]), True)
                     check(2, family, "tcp", 59000, False)
                     check(3, family, "tcp", 59000, False)
@@ -561,8 +390,8 @@ time.sleep(600)
                 else:
                     path.write_bytes(saved)
                 apply()
-                assert before == snapshot(), label + " repaired load did not preserve operator rules"
-            print("PASS invalid settings/share/WG preserve existing manual denies and --check stays read-only", flush=True)
+                assert before == snapshot(), label + " repaired load did not restore the same policy"
+            print("PASS invalid WG registry/tailnet ports preserve the existing policy and --check stays read-only", flush=True)
 
             # Explicit return routes make a successful pre-guard forwarding
             # probe independent of NAT. A later denial therefore proves filtering.
@@ -576,7 +405,6 @@ time.sleep(600)
             assert process.stdout.readline().strip() == "ready"
 
             for label, path, broken in corruptions:
-                m.save_json(settings_path, m.DEFAULT)
                 saved = path.read_bytes() if path.exists() else None
                 remove_owned_policy()
                 if label == "WireGuard":
@@ -630,7 +458,7 @@ time.sleep(600)
                     for index in (0, 1, 3):
                         check(index, family, "tcp", int(e["SSH_PUBLIC_PORT"]), True)
                         check(index, family, "udp", int(e["TAILSCALE_UDP_PORT"]), True)
-                        for port in (int(e["CADDY_HTTP_PORT"]), int(e["SHARE_PORT"]), int(e["SHARE_HTTPS_PORT"]),
+                        for port in (int(e["CADDY_HTTP_PORT"]), int(e["SHARE_PORT"]), 443,
                                      int(e["DNS_PORT"]), 59000):
                             check(index, family, "tcp", port, False)
                         check(index, family, "udp", int(e["WG_PORT_DEFAULT"]), False)
@@ -673,29 +501,29 @@ time.sleep(600)
                 assert_outsiders()
                 print("PASS cold invalid " + label + ": recovery access, WG host/forward deny, full recovery and staging cleanup", flush=True)
 
-            # Family-specific preservation: IPv4 still has its manual deny;
-            # IPv6 has a baseline but a missing/misordered pre-ts settings jump.
+            # Family-specific preservation: IPv4 keeps its healthy baseline;
+            # IPv6 has a baseline but a missing/misordered pre-ts tailnet jump.
+            saved = helper.read_bytes()
             for placement in ("missing", "after-ts-input"):
-                m.save_json(settings_path, dict(m.DEFAULT, firewall=deny_rules))
                 apply()
                 v4_before = snapshot()[:2]
                 cmd("ip6tables", "-D", "INPUT", "-j", e["CHAIN_SETTINGS"])
                 if placement == "after-ts-input":
                     cmd("ip6tables", "-A", "INPUT", "-j", e["CHAIN_SETTINGS"])
-                settings_path.write_text("{broken settings")
-                expect_load_failure("settings")
-                assert v4_before == snapshot()[:2], "Healthy IPv4 manual deny changed during IPv6 recovery"
+                helper.write_text("raise SystemExit(1)\n")
+                expect_load_failure("tailnet helper")
+                assert v4_before == snapshot()[:2], "Healthy IPv4 baseline changed during IPv6 recovery"
                 guard = e["CHAIN_STAGING_PREFIX"] + "SAFE"
                 assert cmd("ip6tables", "-S", "INPUT").splitlines()[1] == "-A INPUT -j " + guard
-                check(1, 4, "tcp", int(e["SSH_PUBLIC_PORT"]), False)
+                check(1, 4, "tcp", int(e["CADDY_HTTP_PORT"]), True)
                 check(1, 6, "tcp", int(e["SSH_PUBLIC_PORT"]), True)
                 check(1, 6, "tcp", 59000, False)
-                m.save_json(settings_path, dict(m.DEFAULT, firewall=deny_rules))
+                helper.write_bytes(saved)
                 apply()
                 repeat()
-                check(1, 6, "tcp", int(e["SSH_PUBLIC_PORT"]), False)
+                assert e["CHAIN_STAGING_PREFIX"] not in cmd("ip6tables", "-S", "INPUT")
                 assert_outsiders()
-            print("PASS missing/misordered settings guard recovers only the unsafe family", flush=True)
+            print("PASS missing/misordered tailnet guard recovers only the unsafe family", flush=True)
     finally:
         for process in echoes:
             process.terminate()

@@ -44,9 +44,8 @@ class SharesTests(unittest.TestCase):
         self.mock = patch.object(shares.subprocess, "run", return_value=subprocess.CompletedProcess([], 1))
         self.mock.start()
         self.addCleanup(self.mock.stop)
-        # Every saved change restarts WebDAV and republishes Caddy; neither runs a host command here.
+        # Every saved change restarts WebDAV; no host command runs here.
         self.restart = self.enterContext(patch.object(self.manager, "restart"))
-        self.publish = self.enterContext(patch.object(self.manager, "publish"))
         self.save("alpha", "reader", "ro")
         self.save("beta", "writer", "rw")
         self.config = self.manager.read()
@@ -63,7 +62,7 @@ class SharesTests(unittest.TestCase):
 
     def save(self, path, user, permission, **kw):
         return self.manager.change("save", dict(path=path, username=user, password=PASSWORD,
-                                  connections={"tailscale": {"permission": permission, "ack_write": True, "days": 0}}, **kw))
+                                                permission=permission, ack_write=True, days=0, **kw))
 
     def request(self, method, item=None, leaf="", body=None, headers=None, username=None, password=PASSWORD):
         item = item or self.a
@@ -132,13 +131,12 @@ class SharesTests(unittest.TestCase):
         self.assertEqual(self.request("PUT", self.b, "private.txt", b"new", {"If-Match": '"wrong"'})[0], 412)
 
     def test_pause_expiry_password_rotation_without_listing(self):
-        policy = self.a["connections"]["tailscale"]
-        policy["enabled"] = False
+        self.a["enabled"] = False
         self.assertEqual(self.request("GET", leaf="movie.txt")[0], 403)
-        policy["enabled"] = True
-        policy["expires"] = time.time() - 1
+        self.a["enabled"] = True
+        self.a["expires"] = time.time() - 1
         self.assertEqual(self.request("GET", leaf="movie.txt")[0], 403)
-        policy["expires"] = None
+        self.a["expires"] = None
         self.a["salt"], self.a["hash"] = shares.password_hash("new-test-password")
         self.assertEqual(self.request("GET", leaf="movie.txt")[0], 401)
 
@@ -180,8 +178,8 @@ class SharesTests(unittest.TestCase):
         for path in ("", ".cop", ".cop/old", "alpha/sub", "../elsewhere"):
             with self.subTest(path=path), self.assertRaises((shares.ShareError, OSError)):
                 self.save(path, "third", "ro")
-        for change in ({"username": "writer"}, {"connections": {"tailscale": {"permission": "rw", "ack_write": False}}},
-                       {"password": "short"}, {"connections": {"tailscale": {"days": -1}}}):
+        for change in ({"username": "writer"}, {"permission": "rw", "ack_write": False},
+                       {"password": "short"}, {"days": -1}):
             request = dict(id=self.a["id"], path="alpha", username="reader", password="")
             request.update(change)
             with self.assertRaises(shares.ShareError):
@@ -189,16 +187,14 @@ class SharesTests(unittest.TestCase):
 
     def test_remove_never_deletes_data_and_restarts_webdav_once(self):
         self.restart.reset_mock()
-        self.publish.reset_mock()
         self.manager.change("remove", {"id": self.a["id"]})
         self.assertTrue((self.root / "alpha/movie.txt").exists())
         self.assertEqual(len(self.manager.read()["items"]), 1)
         self.restart.assert_called_once_with()
-        self.publish.assert_called_once_with()
 
     def test_password_length_boundaries_create_edit_and_blank_preservation(self):
         (self.root / "gamma").mkdir()
-        request = dict(path="gamma", username="third", connections={"tailscale": {"permission": "ro", "days": 0}})
+        request = dict(path="gamma", username="third", permission="ro", days=0)
         before = Path(self.env["SHARE_STATE_FILE"]).read_bytes()
         for phrase in ("", "x" * 7, "x" * 257, "1234567\n", "1234:678", None):
             with self.subTest(phrase=phrase), self.assertRaises(shares.ShareError):
@@ -232,30 +228,28 @@ class SharesTests(unittest.TestCase):
             with self.subTest(lock=name), open(self.base / "run" / name, "a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 with self.assertRaisesRegex(shares.ShareError, "Başka bir kurulum/ayar işlemi"):
-                    self.manager.change("save", {"id": self.a["id"], "connections": {"tailscale": {"enabled": False}}})
+                    self.manager.change("save", {"id": self.a["id"], "enabled": False})
         self.assertEqual(Path(self.env["SHARE_STATE_FILE"]).read_bytes(), before)
         # The installer's lock and the shares' own; no other lock is taken.
         self.assertEqual(sorted(p.name for p in (self.base / "run").glob("*.lock")), ["install.lock", "paylasim.lock"])
 
     def test_inline_access_and_duration_preserve_other_fields(self):
         sid = self.a["id"]
-        self.manager.change("save", {"id": sid, "connections": {"tailscale": {"enabled": False}}})
+        self.manager.change("save", {"id": sid, "enabled": False})
         before = self.manager.read()["items"][0]
         for fields in ({"permission": "rw", "ack_write": True}, {"days": 7}, {"days": 0}, {"permission": "ro"}):
             with self.subTest(fields=fields):
-                self.manager.change("save", dict(id=sid, connections={"tailscale": fields}))
+                self.manager.change("save", dict(id=sid, **fields))
                 item = self.manager.read()["items"][0]
                 for key in ("id", "path", "name", "username", "identity", "salt", "hash", "created"):
                     self.assertEqual(item[key], before[key], key)
-                self.assertEqual(item["connections"]["wan"], before["connections"]["wan"])
-                policy, previous = item["connections"]["tailscale"], before["connections"]["tailscale"]
-                self.assertFalse(policy["enabled"])
+                self.assertFalse(item["enabled"])
                 if "permission" in fields:
-                    self.assertEqual(policy["permission"], fields["permission"])
-                    self.assertEqual(policy["expires"], previous["expires"])
+                    self.assertEqual(item["permission"], fields["permission"])
+                    self.assertEqual(item["expires"], before["expires"])
                 else:
-                    self.assertEqual(policy["permission"], previous["permission"])
-                    self.assertEqual(policy["expires"], item["changed"] + 7 * 86400 if fields["days"] else None)
+                    self.assertEqual(item["permission"], before["permission"])
+                    self.assertEqual(item["expires"], item["changed"] + 7 * 86400 if fields["days"] else None)
                 before = item
         self.assertEqual(self.manager.read()["items"][1], self.b)
 
@@ -264,31 +258,31 @@ class SharesTests(unittest.TestCase):
         for fields in ({"permission":"rw"}, {"permission":"rw","ack_write":1}, {"permission":"bad"},
                        {"days":True}, {"days":-1}, {"days":"7"}, {"days":2}):
             with self.subTest(fields=fields), self.assertRaises(shares.ShareError):
-                self.manager.change("save", dict(id=self.a["id"], connections={"tailscale": fields}))
+                self.manager.change("save", dict(id=self.a["id"], **fields))
         self.assertEqual(Path(self.env["SHARE_STATE_FILE"]).read_bytes(), before)
         with patch.object(self.manager, "restart", side_effect=[shares.ShareError("injected"), None]), self.assertRaises(shares.ShareError):
-            self.manager.change("save", {"id": self.a["id"], "connections": {"tailscale": {"days": 1}}})
+            self.manager.change("save", {"id": self.a["id"], "days": 1})
         self.assertEqual(Path(self.env["SHARE_STATE_FILE"]).read_bytes(), before)
 
     def test_inline_options_never_rebind_replaced_or_missing_directory(self):
         (self.root / "alpha").rename(self.root / "old-alpha")
-        self.manager.change("save", {"id": self.a["id"], "connections": {"tailscale": {"days": 7}}})
+        self.manager.change("save", {"id": self.a["id"], "days": 7})
         self.assertFalse(self.manager.public()["items"][0]["available"])
         (self.root / "alpha").mkdir()
         (self.root / "alpha/movie.txt").write_text("wrong target")
-        self.manager.change("save", {"id": self.a["id"], "connections": {"tailscale": {"permission": "rw", "ack_write": True}}})
+        self.manager.change("save", {"id": self.a["id"], "permission": "rw", "ack_write": True})
         self.a.update(self.manager.read()["items"][0])
         self.assertFalse(self.manager.public()["items"][0]["available"])
         self.assertEqual(self.request("GET", leaf="movie.txt")[0], 410)
 
     def test_account_edit_preserves_latest_access_expiry_and_paused_state(self):
         sid = self.b["id"]
-        self.manager.change("save", {"id": sid, "connections": {"tailscale": {"days": 30}}})
-        self.manager.change("save", {"id": sid, "connections": {"tailscale": {"enabled": False}}})
+        self.manager.change("save", {"id": sid, "days": 30})
+        self.manager.change("save", {"id": sid, "enabled": False})
         before = self.manager.read()["items"][1]
         self.manager.change("save", {"id":sid, "path":"beta", "username":"renamed-writer", "password":""})
         after = self.manager.read()["items"][1]
-        for key in ("connections", "identity", "salt", "hash"):
+        for key in ("enabled", "permission", "expires", "identity", "salt", "hash"):
             self.assertEqual(after[key], before[key], key)
         self.assertEqual(after["username"], "renamed-writer")
 
@@ -296,7 +290,7 @@ class SharesTests(unittest.TestCase):
         before = Path(self.env["SHARE_STATE_FILE"]).read_bytes()
         results = [subprocess.CalledProcessError(1, "systemctl"), None]
         with patch.object(self.manager, "restart", side_effect=results), self.assertRaises(shares.ShareError):
-            self.manager.change("save", {"id": self.a["id"], "connections": {"tailscale": {"enabled": False}}})
+            self.manager.change("save", {"id": self.a["id"], "enabled": False})
         self.assertEqual(Path(self.env["SHARE_STATE_FILE"]).read_bytes(), before)
 
     def test_explicit_restarts_reset_the_crash_counter_and_wait_for_http(self):

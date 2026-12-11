@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-# status() and the publication rows import their siblings (master_https, master_publications).
+# The WireGuard section imports its sibling master_wireguard.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 SPEC = importlib.util.spec_from_file_location("master_settings", Path(__file__).resolve().parents[1] / "panel/master_settings.py")
 settings = importlib.util.module_from_spec(SPEC)
@@ -31,14 +31,14 @@ class Fixture(unittest.TestCase):
             "SETTINGS_FILE": str(self.root / "settings.json"), "SETTINGS_PENDING_FILE": str(self.root / "pending.json"),
             "SETTINGS_DNS_FILE": str(self.root / "dns/konsol.conf"), "DNSMASQ_CONF_FILE": str(self.root / "dns/base.conf"),
             "DNSMASQ_CONF_DIR": str(self.root / "dns"), "UNIT_DIR": str(self.root / "units"),
-            "SHARE_CADDY_SOURCE": str(self.root / "share/paylasim.caddy"), "RUNTIME_DIR": str(self.root / "run"),
+            "RUNTIME_DIR": str(self.root / "run"),
             "SERVER_ROOT": str(self.root / "srv"), "DOWNLOADS_PATH": str(self.root / "srv/downloads"), "MEDIA_SUBDIR": "media",
             "LOCAL_DOMAIN": "ayc", "TAILSCALE_IF": "tailscale0", "WAN_INTERFACE": "eth0", "WAN_IPV4": "203.0.113.1",
             "TAILSCALE_IPV4": "100.64.0.2", "DOWNLOADS_UID": str(os.getuid()), "DOWNLOADS_GID": str(os.getgid()),
             "SBIN_DIR": str(self.root / "bin"), "DNS_PORT": "53", "CADDY_HTTP_PORT": "80",
             "CADDYFILE": str(self.root / "Caddyfile"), "CADDY_MODULES_DIR": str(self.root / "caddy-modules"),
         }
-        for rel in ("dns", "share", "srv/downloads", "srv/media/movies", "srv/.cop", "units", "run"):
+        for rel in ("dns", "srv/downloads", "srv/media/movies", "srv/.cop", "units", "run"):
             (self.root / rel).mkdir(parents=True, exist_ok=True)
         (self.root / "dns/base.conf").write_text("interface=lo\ninterface=tailscale0\nno-resolv\nlocal=/ayc/\ninterface-name=panel.ayc,tailscale0\ninterface-name=health.ayc,tailscale0\n")
         self.state = self.root / "state.env"
@@ -62,9 +62,6 @@ class Fixture(unittest.TestCase):
     def payload(self, **kwargs):
         return dict(revision=self.m.revision(), **kwargs)
 
-    def rule(self, **kwargs):
-        return dict(dict(id="one", name="Test port", family=4, scope="wan", proto="tcp", port=12345, source="", allow=True), **kwargs)
-
     def dns(self, **kwargs):
         return dict(copy.deepcopy(settings.DEFAULT["dns"]), **kwargs)
 
@@ -72,8 +69,9 @@ class Fixture(unittest.TestCase):
         """A DNS-only change: one operator record."""
         return self.dns(records=[dict(dict(name="nas.ayc", target="tailscale", enabled=True), **kwargs)])
 
-    def confirm(self):
-        return self.m.confirm({"id": self.m.pending()["id"], "client": "100.64.0.9", "kanal": "tailscale"})
+    def confirm(self, host=""):
+        """The confirmation as master-panel sends it: the client Caddy saw and the Host it was asked on."""
+        return self.m.confirm({"id": self.m.pending()["id"], "client": "100.64.0.9", "host": host})
 
 
 class SettingsTests(Fixture):
@@ -84,141 +82,140 @@ class SettingsTests(Fixture):
         self.assertFalse({"username", "save"} & set(s), sorted(s))
 
     def test_stale_revision_and_external_dns_change(self):
-        data = self.payload(firewall=[])
+        data = self.payload(dns=self.nas())
         base = Path(self.env["DNSMASQ_CONF_FILE"])
         base.write_text(base.read_text() + "# changed outside the transaction\n")
-        with self.assertRaises(settings.SettingsError):
+        with self.assertRaisesRegex(settings.SettingsStale, "^Ayarlar değişmiş. Yenileyip yeniden inceleyin.$"):
             self.m.validate(data)
         self.assertFalse(self.m.pending_path.exists())
 
-    def test_firewall_validation(self):
-        invalid = [dict(port=0), dict(port=True), dict(port=65536), dict(proto="tcp;id"), dict(scope="lo"),
-                   dict(source="1.2.3.4;id"), dict(source="::1/128"), dict(family="4"), dict(id="x y"), dict(allow="yes"), dict(scope="wg9")]
-        for change in invalid:
-            with self.subTest(change=change), self.assertRaises(settings.SettingsError):
-                self.m.validate(self.payload(firewall=[self.rule(**change)]))
-        with self.assertRaises(settings.SettingsError):
-            self.m.validate(self.payload(firewall=[self.rule(), self.rule(id="two")]))
-
-    def test_rules_normalize_source_and_live_wan(self):
-        self.m.apply(self.payload(firewall=[self.rule(source="192.0.2.18/24"), self.rule(id="ipv6", family=6, scope="tail", source="2001:db8::/32", allow=False)]))
-        args = self.m.rules(4, "ens3")[0]
-        self.assertIn("ens3", args)
-        self.assertIn("192.0.2.0/24", args)
-        self.assertEqual(self.m.rules(6)[0][-1], "DROP")
-        self.assertEqual(self.m.rules(6)[0][1], "tailscale0")
+    def test_only_the_three_sections_are_known_and_each_goes_alone(self):
+        """Generation 3: dns, domain and wireguard. The firewall rules, Konsol's public name and the access rows
+        are gone, and a channel or client in the body is no settings field: refused before the revision."""
+        for key in ("firewall", "rules", "web", "erisim", "kanal", "client", "host", "committed"):
+            for data in (self.payload(**{key: []}), {"revision": "stale", key: []}):
+                with self.subTest(key=key, data=data), self.assertRaisesRegex(settings.SettingsError, "^Bilinmeyen ayar alanı.$"):
+                    self.m.validate(data)
+        for data in ([], None, "dns"):
+            with self.subTest(data=data), self.assertRaisesRegex(settings.SettingsError, "^Bilinmeyen ayar alanı.$"):
+                self.m.validate(data)
+        with self.assertRaisesRegex(settings.SettingsError, "^Alan adını diğer ayarlardan ayrı güncelleyin.$"):
+            self.m.validate(self.payload(domain="ev", dns=self.nas()))
+        with self.assertRaisesRegex(settings.SettingsError, "^WireGuard değişikliğini diğer ayarlardan ayrı kaydedin.$"):
+            self.m.validate(self.payload(wireguard={"eylem": "durdur"}, dns=self.nas()))
+        for action in (self.m.plan, self.m.apply):
+            with self.subTest(action=action.__name__), self.assertRaisesRegex(settings.SettingsError, "^Değişiklik yok.$"):
+                action(self.payload())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.m.pending())
+        self.assertFalse(self.m.config_path.exists())
 
     def test_apply_confirm_is_persistent(self):
-        self.m.apply(self.payload(firewall=[self.rule()]))
-        self.assertEqual(self.m.config()["firewall"], [])
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
+        self.assertNotIn("domain", self.m.config())
         self.assertEqual(self.m.pending()["phase"], "awaiting")
         self.assertEqual(self.m.pending_path.stat().st_mode & 0o777, 0o600)
-        self.confirm()
+        self.confirm("panel.ev")
         self.assertIsNone(self.m.pending())
-        self.assertEqual(self.m.config()["firewall"], [self.rule()])
+        self.assertEqual(self.m.config()["domain"], "ev")
         self.assertEqual(self.m.config_path.stat().st_mode & 0o777, 0o600)
 
     def test_deadline_and_reboot_rollback(self):
         for reboot in (False, True):
-            self.m.apply(self.payload(firewall=[self.rule()]))
-            if reboot:
-                with patch.object(settings, "boot_id", return_value="boot-b"):
-                    self.assertEqual(self.m.current()["firewall"], [])
+            with self.subTest(reboot=reboot):
+                self.domain_fixture()
+                self.m.apply(self.payload(domain="ev"))
+                self.assertEqual(self.m.current()["domain"], "ev")
+                if reboot:
+                    with patch.object(settings, "boot_id", return_value="boot-b"):
+                        self.assertNotIn("domain", self.m.current())
+                        self.m.guard()
+                else:
+                    self.now += 301
+                    with self.assertRaises(settings.SettingsError):
+                        self.confirm("panel.ev")
                     self.m.guard()
-            else:
-                self.now += 61
-                with self.assertRaises(settings.SettingsError):
-                    self.confirm()
-                self.m.guard()
-            self.assertIsNone(self.m.pending())
-            self.assertEqual(self.m.current()["firewall"], [])
+                self.assertIsNone(self.m.pending())
+                self.assertNotIn("domain", self.m.current())
+                self.assertEqual(settings.env_read(self.state)["LOCAL_DOMAIN"], "ayc")
 
     def test_pending_blocks_second_apply(self):
-        self.m.apply(self.payload(firewall=[self.rule()]))
-        with self.assertRaises(settings.SettingsError):
-            self.m.apply(self.payload(firewall=[]))
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
+        with self.assertRaisesRegex(settings.SettingsError, "bekleyen"):
+            self.m.apply(self.payload(dns=self.dns()))
 
-    def test_forged_id_or_local_confirm_rejected(self):
-        self.m.apply(self.payload(firewall=[]))
-        for data in ({"id": "wrong", "client": "100.64.0.9"}, {"id": self.m.pending()["id"], "client": "127.0.0.1"}):
-            with self.assertRaises(settings.SettingsError):
-                self.m.confirm(data)
-
-    def test_existing_tcp_connection_is_not_connectivity_proof(self):
-        self.m.apply(self.payload(firewall=[self.rule(scope="tail", port=80, allow=False)]))
-        with self.assertRaises(settings.SettingsError):
-            self.confirm()
-        self.m.rollback()
-        self.m.apply(self.payload(firewall=[self.rule(scope="tail", port=80, source="100.64.0.20/32", allow=False)]))
-        self.confirm()
+    def test_forged_id_or_a_client_off_the_tailnet_cannot_confirm(self):
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
+        pid, applied = self.m.pending()["id"], len(self.calls)
+        cases = [({"id": "wrong", "client": "100.64.0.9"}, "Onay süresi dolmuş"),
+                 ({"client": "100.64.0.9"}, "Onay süresi dolmuş")]
+        # Only another Tailscale device confirms: not the server itself, the internet or a WireGuard device.
+        for client in ("127.0.0.1", "::1", "203.0.113.5", "192.0.2.1", "10.8.0.2", "fdcc::2", "100.128.0.1"):
+            cases.append(({"id": pid, "client": client}, "^Onay Tailscale üzerinden Konsol'dan gelmeli.$"))
+        for data in ({"id": pid, "client": "yerel"}, {"id": pid, "client": ""}, {"id": pid}):
+            cases.append((data, "^Yönetim istemcisinin adresi doğrulanamadı.$"))
+        for data, message in cases:
+            with self.subTest(data=data), self.assertRaisesRegex(settings.SettingsError, message):
+                self.m.confirm(dict(data, host="panel.ev"))
+            self.assertEqual(self.m.pending()["phase"], "awaiting")
+        self.assertEqual(len(self.calls), applied, "a refused confirmation runs no validator or service")
+        self.m.confirm({"id": pid, "client": "fd7a:115c:a1e0::9", "host": "panel.ev"})
+        self.assertIsNone(self.m.pending())
 
     def test_plan_changes_nothing_and_says_what_apply_would_do(self):
         """DD-265: the plan runs apply's checks on a copy; no file, lock, timer or service is touched."""
-        data = self.payload(firewall=[self.rule(source="192.0.2.18/24")])
+        self.domain_fixture()
+        data = self.payload(domain="ev")
         before = sorted(p.name for p in self.root.rglob("*"))
-        plan = self.m.plan(data, client="100.64.0.9", kanal="tailscale")
+        plan = self.m.plan(data)
         self.assertEqual(self.calls, [], "no systemctl, no service")
         self.assertEqual(sorted(p.name for p in self.root.rglob("*")), before, "no lock, pending or config file")
-        self.assertEqual(data["firewall"][0]["source"], "192.0.2.18/24", "the caller's request is not normalised in place")
-        self.assertEqual(plan["onay_sn"], 60)
+        self.assertEqual(plan["onay_sn"], 300)
         self.assertTrue(plan["uygulanabilir"])
-        self.assertEqual(plan["degisiklikler"], [{"alan": "guvenlik-duvari", "islem": "ekle", "nesne": "Test port", "once": None,
-                                                  "sonra": "TCP 12345 · İnternet · IPv4 · yalnız 192.0.2.0/24 · izin"}])
-        self.assertIn("Güvenlik duvarı kuralları yeniden kurulur.", plan["etkiler"])
+        self.assertEqual(plan["degisiklikler"], [{"alan": "alan-adi", "islem": "degistir", "nesne": "Yerel alan adı",
+                                                  "once": "ayc", "sonra": "ev"}])
+        self.assertIn("Caddy ve dosya servisleri yeni adla yeniden başlar.", plan["etkiler"])
         self.assertEqual(plan["revizyon"], data["revision"])
         # The same request applies, with the window the plan named.
         self.m.apply(data)
-        self.assertEqual(self.m.pending()["until"], self.now + 60)
+        self.assertEqual(self.m.pending()["until"], self.now + 300)
+        # A DNS plan does not normalise the caller's request in place.
+        self.m.rollback()
+        data = self.payload(dns=self.nas(target="2001:0db8::0009"))
+        plan = self.m.plan(data)
+        self.assertEqual(data["dns"]["records"][0]["target"], "2001:0db8::0009")
+        self.assertEqual(plan["degisiklikler"][0]["sonra"], "2001:db8::9")
 
     def test_plan_raises_what_apply_raises_and_refuses_an_empty_change(self):
-        for data in (self.payload(firewall=[self.rule(port=0)]), {"revision": "stale", "firewall": []}):
+        for data in (self.payload(dns=self.dns(forward=True, servers=["127.0.0.1"])), {"revision": "stale", "dns": self.dns()},
+                     self.payload(firewall=[]), self.payload(domain="AyC")):
             with self.subTest(data=data):
                 with self.assertRaises(settings.SettingsError) as plan_err:
                     self.m.plan(copy.deepcopy(data))
                 with self.assertRaises(settings.SettingsError) as apply_err:
                     self.m.apply(copy.deepcopy(data))
                 self.assertEqual(str(plan_err.exception), str(apply_err.exception))
+        self.assertEqual(self.calls, [])
         with self.assertRaisesRegex(settings.SettingsError, "Değişiklik yok"):
-            self.m.plan(self.payload(firewall=[]))
-        self.m.apply(self.payload(firewall=[self.rule()]))
+            self.m.plan(self.payload(dns=self.dns()))
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
         with self.assertRaisesRegex(settings.SettingsError, "bekleyen"):
-            self.m.plan(self.payload(firewall=[]))
+            self.m.plan(self.payload(dns=self.dns()))
 
-    def test_plan_names_changed_and_removed_rules_and_a_change_that_cannot_be_confirmed(self):
-        self.m.apply(self.payload(firewall=[self.rule(), self.rule(id="two", port=2222)]))
-        self.confirm()
-        plan = self.m.plan(self.payload(firewall=[self.rule(allow=False), self.rule(id="three", name="Yeni", port=3333)]),
-                           client="100.64.0.9", kanal="internet")
-        self.assertEqual([(i["islem"], i["nesne"]) for i in plan["degisiklikler"]],
-                         [("degistir", "Test port"), ("ekle", "Yeni"), ("kaldir", "Test port")])
-        self.assertEqual(plan["degisiklikler"][0]["sonra"], "TCP 12345 · İnternet · IPv4 · engel")
-        self.assertFalse(plan["uygulanabilir"], "a timed change is confirmed only over Tailscale")
-        self.assertIn("bad", [w["seviye"] for w in plan["uyarilar"]])
-        # A Tailscale rule that shuts this client out of Konsol can never be confirmed.
-        blocked = self.m.plan(self.payload(firewall=[self.rule(scope="tail", port=80, allow=False)]),
-                              client="100.64.0.9", kanal="tailscale")
-        self.assertFalse(blocked["uygulanabilir"])
-        other = self.m.plan(self.payload(firewall=[self.rule(scope="tail", port=80, source="100.64.0.20/32", allow=False)]),
-                            client="100.64.0.9", kanal="tailscale")
-        self.assertTrue(other["uygulanabilir"])
-
-    def test_a_timed_change_from_the_internet_is_refused_before_anything_is_written(self):
-        """The plan's rule holds in apply: a change that waits for the timed confirmation cannot be confirmed from the
-        internet name, so it is not applied from there (access would open until the rollback)."""
-        before = Path(self.env["DNSMASQ_CONF_FILE"]).read_bytes()
-        with self.assertRaises(settings.SettingsError) as err:
-            self.m.apply(dict(self.payload(firewall=[self.rule()]), kanal="internet"))
-        self.assertEqual(str(err.exception), settings.TIMED_FROM_INTERNET)
-        self.assertIsNone(self.m.pending())
-        self.assertFalse(self.m.config_path.exists())
-        self.assertEqual(self.calls, [], "not even the guard timer starts")
-        self.assertEqual(Path(self.env["DNSMASQ_CONF_FILE"]).read_bytes(), before)
-        # The plan says the same words.
-        plan = self.m.plan(self.payload(firewall=[self.rule()]), kanal="internet")
-        self.assertIn({"seviye": "bad", "metin": settings.TIMED_FROM_INTERNET}, plan["uyarilar"])
-        # A change that commits at once may still come from there; over Tailscale the timed one waits as before.
-        self.assertTrue(self.m.apply(dict(self.payload(dns=self.nas()), kanal="internet"))["committed"])
-        self.assertEqual(self.m.apply(dict(self.payload(firewall=[self.rule()]), kanal="tailscale"))["pending"]["seconds"], 60)
+    def test_plan_names_added_changed_and_removed_records(self):
+        self.m.apply(self.payload(dns=self.dns(records=[dict(name="nas.ayc", target="tailscale", enabled=True),
+                                                        dict(name="eski.ayc", target="192.0.2.4", enabled=True)])))
+        plan = self.m.plan(self.payload(dns=self.dns(records=[dict(name="nas.ayc", target="tailscale", enabled=False),
+                                                              dict(name="yeni.ayc", target="192.0.2.5", enabled=True)])))
+        self.assertEqual([(i["islem"], i["nesne"], i["once"], i["sonra"]) for i in plan["degisiklikler"]],
+                         [("degistir", "nas.ayc", "Tailscale adresi", "Tailscale adresi · kapalı"),
+                          ("ekle", "yeni.ayc", None, "192.0.2.5"), ("kaldir", "eski.ayc", "192.0.2.4", None)])
+        self.assertEqual((plan["onay_sn"], plan["uygulanabilir"]), (0, True), "DNS commits at once")
+        self.assertFalse([w for w in plan["uyarilar"] if "saniye" in w["metin"]])
 
     def test_plan_of_dns_and_domain_changes(self):
         dns = self.dns(records=[{"name": "nas.ayc", "target": "192.0.2.5", "enabled": True}], forward=True, servers=["9.9.9.9"])
@@ -228,7 +225,7 @@ class SettingsTests(Fixture):
                          [("dns", "ekle", "nas.ayc"), ("dns", "degistir", "Dış adlar")])
         self.assertEqual(plan["degisiklikler"][1]["sonra"], "Üst DNS: 9.9.9.9")
         Path(self.env["CADDYFILE"]).write_text("http://panel.ayc {\n}\n")
-        plan = self.m.plan(self.payload(domain="ev"), client="100.64.0.9", kanal="tailscale")
+        plan = self.m.plan(self.payload(domain="ev"))
         self.assertEqual(plan["onay_sn"], 300)
         self.assertEqual(plan["degisiklikler"], [{"alan": "alan-adi", "islem": "degistir", "nesne": "Yerel alan adı",
                                                   "once": "ayc", "sonra": "ev"}])
@@ -239,10 +236,10 @@ class SettingsTests(Fixture):
         """Rebuild phase 6: every managed name changes in its own row, so the DNS object has no "disabled" key."""
         before = Path(self.env["DNSMASQ_CONF_FILE"]).read_bytes()
         self.assertNotIn("disabled", settings.DEFAULT["dns"])
-        for extra in ({}, {"firewall": []}):
-            for dns in (dict(self.dns(), disabled=["panel.ayc"]), dict(self.dns(), disabled=[]), dict(self.dns(), other=1)):
-                with self.subTest(extra=extra, dns=dns), self.assertRaisesRegex(settings.SettingsError, "^DNS biçimi geçersiz.$"):
-                    self.m.apply(self.payload(dns=dns, **extra))
+        for dns in (dict(self.dns(), disabled=["panel.ayc"]), dict(self.dns(), disabled=[]), dict(self.dns(), other=1),
+                    {"records": []}, []):
+            with self.subTest(dns=dns), self.assertRaisesRegex(settings.SettingsError, "^DNS biçimi geçersiz.$"):
+                self.m.apply(self.payload(dns=dns))
         self.assertEqual(before, Path(self.env["DNSMASQ_CONF_FILE"]).read_bytes())
         self.assertIsNone(self.m.pending())
         self.assertFalse(self.m.config_path.exists())
@@ -259,18 +256,7 @@ class SettingsTests(Fixture):
             recovered = settings.Manager(self.state)
             recovered.guard()
             self.assertEqual(recovered.current()["dns"], dns)
-        self.assertEqual(self.m.config()["firewall"], [])
         self.assertIn(["systemctl", "restart", "dnsmasq"], self.calls)
-
-    def test_mixed_dns_keeps_confirmation_even_with_unchanged_firewall(self):
-        for extra in ({"firewall": []},):
-            with self.subTest(extra=extra):
-                self.m.apply(self.payload(dns=self.nas(), **extra))
-                self.assertEqual(self.m.status()["pending"]["seconds"], 60)
-                self.assertEqual(self.m.config()["dns"], settings.DEFAULT["dns"])
-                self.now += 61
-                self.m.guard()
-                self.assertEqual(self.m.current()["dns"], settings.DEFAULT["dns"])
 
     def test_dns_restart_or_commit_failure_restores_previous_config(self):
         self.m.apply(self.payload(dns=self.nas()))
@@ -306,7 +292,7 @@ class SettingsTests(Fixture):
 
     def test_dns_rejects_client_confirmation_bypass_flag(self):
         with self.assertRaises(settings.SettingsError):
-            self.m.apply(self.payload(dns=self.dns(), firewall=[], committed=True))
+            self.m.apply(self.payload(dns=self.dns(), committed=True))
         self.assertIsNone(self.m.pending())
 
     def test_dns_projection_writes_only_its_own_file_and_private_zone_stays_local(self):
@@ -368,12 +354,14 @@ class SettingsTests(Fixture):
                          ["install.lock", "settings.lock", "state.lock"])
 
     def test_commit_crash_window_does_not_undo_confirmed_transaction(self):
-        self.m.apply(self.payload(firewall=[self.rule()]))
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
         p = self.m.pending()
         settings.save_json(self.m.config_path, dict(p["candidate"], _transaction=p["id"]))
-        self.now += 61
+        self.now += 301
         self.m.guard()
-        self.assertEqual(self.m.config()["firewall"], [self.rule()])
+        self.assertEqual(self.m.config()["domain"], "ev")
+        self.assertEqual(settings.env_read(self.state)["LOCAL_DOMAIN"], "ev")
         self.assertIsNone(self.m.pending())
 
     def test_recovery_failure_keeps_pending_for_timer_retry(self):
@@ -390,9 +378,10 @@ class SettingsTests(Fixture):
         self.assertIsNone(self.m.pending())
 
     def test_rollback_that_keeps_failing_becomes_stuck_and_waits_for_the_operator(self):
-        self.m.apply(self.payload(firewall=[self.rule()]))
-        self.now += 61
-        with patch.object(self.m, "firewall_apply", side_effect=settings.SettingsError("iptables busy")):
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
+        self.now += 301
+        with patch.object(self.m, "domain_reload", side_effect=settings.SettingsError("caddy busy")):
             waits = []
             for attempt in range(1, 6):
                 with self.assertRaises(settings.SettingsError):
@@ -404,7 +393,7 @@ class SettingsTests(Fixture):
                     self.now = p["retry_at"]
             self.assertEqual(waits, [15, 30, 60, 120])
             self.assertEqual(self.m.pending()["phase"], "stuck")
-            self.assertEqual(self.m.status()["pending"]["error"], "iptables busy")
+            self.assertEqual(self.m.status()["pending"]["error"], "caddy busy")
             calls = len(self.calls)
             self.m.guard()  # no more automatic attempts
             self.assertEqual(len(self.calls), calls)
@@ -413,9 +402,11 @@ class SettingsTests(Fixture):
             self.assertEqual((self.m.pending()["phase"], self.m.pending()["attempts"]), ("stuck", 6))
         self.m.rollback(manual=True)
         self.assertIsNone(self.m.pending())
+        self.assertEqual(settings.env_read(self.state)["LOCAL_DOMAIN"], "ayc")
 
     def test_discard_needs_a_stuck_rollback_its_id_and_the_typed_word(self):
-        self.m.apply(self.payload(firewall=[self.rule()]))
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
         p = self.m.pending()
         with self.assertRaises(settings.SettingsError):
             self.m.discard({"id": p["id"], "confirm": "onayla"})  # awaiting, not stuck
@@ -427,13 +418,14 @@ class SettingsTests(Fixture):
             self.assertIsNotNone(self.m.pending())
         self.assertEqual(self.m.discard({"id": p["id"], "confirm": " ONAYLA "}), {"ok": True})
         self.assertIsNone(self.m.pending())
-        self.assertEqual(self.m.config()["firewall"], [])  # nothing was committed
+        self.assertNotIn("domain", self.m.config())  # nothing was committed
 
     def test_timer_must_be_active_before_any_mutation(self):
+        self.domain_fixture()
         self.fail_cmd = "master-settings-guard.timer"
         with self.assertRaises(settings.SettingsError):
-            self.m.apply(self.payload(firewall=[self.rule()]))
-        self.assertEqual(self.m.config()["firewall"], [])
+            self.m.apply(self.payload(domain="ev"))
+        self.assertEqual(settings.env_read(self.state)["LOCAL_DOMAIN"], "ayc")
         self.assertEqual([c for c in self.calls if "master-settings-guard.timer" not in c], [])
         self.assertIsNone(self.m.pending())
 
@@ -441,8 +433,9 @@ class SettingsTests(Fixture):
         start = ["systemctl", "start", "master-settings-guard.timer"]
         written = []
         original = settings.save_json
+        self.domain_fixture()
         with patch.object(settings, "save_json", side_effect=lambda *a, **k: (written.append(len(self.calls)), original(*a, **k))):
-            self.m.apply(self.payload(firewall=[self.rule()]))
+            self.m.apply(self.payload(domain="ev"))
         self.assertIn(start, self.calls)
         self.assertLess(self.calls.index(start), written[0])
 
@@ -461,7 +454,8 @@ class SettingsTests(Fixture):
         self.assertIn(stop, self.calls)
         # Something pending: the timer keeps running.
         self.calls.clear()
-        self.m.apply(self.payload(firewall=[self.rule()]))
+        self.domain_fixture()
+        self.m.apply(self.payload(domain="ev"))
         self.assertIsNotNone(self.m.pending())
         self.run_guard()
         self.assertNotIn(stop, self.calls)
@@ -488,13 +482,9 @@ class SettingsTests(Fixture):
         (self.root / "Caddyfile").write_text('(konsol) {\n\treverse_proxy x {\n\t\theader_up Host panel.ayc\n\t}\n}\n'
                                              'http://panel.ayc {\n respond "test"\n}\n# leave /some.ayc unchanged\n')
         (self.root / "caddy-modules").mkdir(exist_ok=True)
-        unit = "[Service]\nExecStart=/bin/backend --domain=ayc --version=test\n"
-        for rel in ("units/master-files-panel.service", "units/master-sistem-dosya.service"):
-            (self.root / rel).write_text(unit)
-        site = 'http://paylas.ayc, http://{$TAILSCALE_IPV4}:61010 {\n respond "test"\n}\n'
-        # WebDAV's tailnet site: the installer's rendering and the copy Caddy reads.
-        Path(self.env["SHARE_CADDY_SOURCE"]).write_text(site)
-        (self.root / "caddy-modules/paylasim.caddy").write_text(site)
+        (self.root / "units/master-files-panel.service").write_text("[Service]\nExecStart=/bin/backend --domain=ayc --version=test\n")
+        # WebDAV's tailnet site, as Caddy reads it from its import folder.
+        (self.root / "caddy-modules/paylasim.caddy").write_text('http://paylas.ayc, http://{$TAILSCALE_IPV4}:61010 {\n respond "test"\n}\n')
         (self.root / "dns/modul-paylasim.conf").write_text("interface-name=paylas.ayc,tailscale0/4\n")
         settings.save_json(self.m.config_path, dict(copy.deepcopy(settings.DEFAULT), dns=self.dns(
             records=[dict(name="nas.ayc", target="192.0.2.8", enabled=False)], forward=True, servers=["1.1.1.1"])))
@@ -509,21 +499,19 @@ class SettingsTests(Fixture):
         self.assertIn("\t\theader_up Host panel.ev\n", (self.root / "Caddyfile").read_text())
         self.assertIn("/some.ayc", (self.root / "Caddyfile").read_text())
         self.assertIn("http://paylas.ev, http://{$TAILSCALE_IPV4}:61010", (self.root / "caddy-modules/paylasim.caddy").read_text())
-        self.assertIn("http://paylas.ev, http://{$TAILSCALE_IPV4}:61010", Path(self.env["SHARE_CADDY_SOURCE"]).read_text())
         self.assertIn("interface-name=paylas.ev,", (self.root / "dns/modul-paylasim.conf").read_text())
-        for unit in ("master-files-panel.service", "master-sistem-dosya.service"):
-            self.assertIn("--domain=ev ", (self.root / "units" / unit).read_text())
+        self.assertIn("--domain=ev ", (self.root / "units/master-files-panel.service").read_text())
         self.assertIn("local=/ev/", Path(self.env["DNSMASQ_CONF_FILE"]).read_text())
         self.assertIn("interface-name=health.ev,tailscale0\n", Path(self.env["DNSMASQ_CONF_FILE"]).read_text())
         self.assertEqual(self.m.current()["dns"]["records"], [dict(name="nas.ev", target="192.0.2.8", enabled=False)])
         self.assertEqual(self.m.current()["dns"]["servers"], ["1.1.1.1"])
         for host in ("panel.ayc", "127.0.0.1", "panel.ev.evil", ""):
             with self.subTest(host=host), self.assertRaises(settings.SettingsError):
-                self.m.confirm({"id": self.m.pending()["id"], "client": "100.64.0.9", "host": host, "kanal": "tailscale"})
-        # DD-195: the public Konsol site may not confirm, even from a 100.64/10 (CGNAT) address.
-        with self.assertRaises(settings.SettingsError):
-            self.m.confirm({"id": self.m.pending()["id"], "client": "100.64.0.9", "host": "panel.ev", "kanal": "internet"})
-        self.m.confirm({"id": self.m.pending()["id"], "client": "100.64.0.9", "host": "panel.ev", "kanal": "tailscale"})
+                self.confirm(host)
+        # The new name is not enough: the client must be another Tailscale device.
+        with self.assertRaisesRegex(settings.SettingsError, "Tailscale üzerinden"):
+            self.m.confirm({"id": self.m.pending()["id"], "client": "203.0.113.5", "host": "panel.ev"})
+        self.confirm("panel.ev")
         self.assertEqual(settings.saved_domain(self.m.config_path), "ev")
         self.assertIn(["systemctl", "reload", "caddy.service"], self.calls)
         self.assertNotIn(["systemctl", "restart", "master-panel.service"], self.calls)
@@ -568,11 +556,11 @@ class SettingsTests(Fixture):
         for value in ("", "AyC", "new.example", "bad;id", "a\nb", "-bad", "bad-", "x" * 64, "ayc", None):
             with self.subTest(value=value), self.assertRaises(settings.SettingsError):
                 self.m.validate(self.payload(domain=value))
-        with self.assertRaises(settings.SettingsError):
-            self.m.validate(self.payload(domain="ev", firewall=[]))
+        with self.assertRaisesRegex(settings.SettingsError, "ayrı güncelleyin"):
+            self.m.validate(self.payload(domain="ev", dns=self.dns()))
         stale = self.payload(domain="ev")
         (self.root / "Caddyfile").write_text((self.root / "Caddyfile").read_text() + "# external edit\n")
-        with self.assertRaises(settings.SettingsError):
+        with self.assertRaises(settings.SettingsStale):
             self.m.validate(stale)
         original = self.fake_run
         def inactive(argv, **kwargs):
@@ -691,7 +679,7 @@ class WireGuardSectionTests(Fixture):
                 if state == "stopped":
                     self.marker.write_text("wg0\n")
                 before, self.calls = self.files(), []
-                plan = self.m.plan(self.wg(**item), client="100.64.0.9", kanal="tailscale")
+                plan = self.m.plan(self.wg(**item))
                 self.assertEqual(self.files(), before, "the plan writes nothing")
                 self.assertEqual(self.tool_calls, [], "the plan runs no tool")
                 self.assertTrue(all(c[1] in ("is-enabled", "is-active") for c in self.calls), self.calls)
@@ -729,8 +717,6 @@ class WireGuardSectionTests(Fixture):
         plan = self.m.plan(self.wg(eylem="ag-ekle", ag={"port": 61001, "dns": "1.1.1.1"}))
         self.assertEqual([(i["islem"], i["nesne"]) for i in plan["degisiklikler"]], [("ac", "WireGuard"), ("ekle", "WireGuard ağı wg0")])
         self.assertIn("Güvenlik duvarı yeniden kurulur: UDP 61001 internete açılır; yönlendirme ve NAT gelir.", plan["etkiler"])
-        # An opening is confirmed only over Tailscale.
-        self.assertFalse(self.m.plan(self.wg(eylem="ag-ekle", ag={"port": 61001, "dns": "1.1.1.1"}), kanal="internet")["uygulanabilir"])
 
     def test_the_section_is_checked_with_master_wg_rules(self):
         cases = [({"eylem": "sil"}, "eylemi geçersiz"), ({"eylem": "baslat", "iface": "wg0"}, "uyuşmuyor"),
@@ -758,6 +744,8 @@ class WireGuardSectionTests(Fixture):
             with self.subTest(item=item), self.assertRaisesRegex(settings.SettingsError, message):
                 self.m.plan(self.wg(**item))
         with self.assertRaisesRegex(settings.SettingsError, "ayrı kaydedin"):
+            self.m.plan(self.payload(wireguard={"eylem": "durdur"}, dns=self.dns()))
+        with self.assertRaisesRegex(settings.SettingsError, "^Bilinmeyen ayar alanı.$"):
             self.m.plan(self.payload(wireguard={"eylem": "durdur"}, firewall=[]))
         self.units["wg0"] = [False, False]
         with self.assertRaisesRegex(settings.SettingsError, "wg0 zaten kapalı"):
@@ -819,6 +807,11 @@ class WireGuardSectionTests(Fixture):
         self.assertEqual((p["phase"], p["until"]), ("awaiting", self.now + 60))
         self.assertEqual(self.m.pending_view()["wireguard"], {"eylem": "baslat", "iface": None})
         self.assertFalse(self.marker.exists())
+        # Only another Tailscale device confirms an opening.
+        for client in ("203.0.113.5", "127.0.0.1", "10.8.0.2"):
+            with self.subTest(client=client), self.assertRaisesRegex(settings.SettingsError, "Tailscale üzerinden"):
+                self.m.confirm({"id": p["id"], "client": client})
+        self.assertEqual(self.m.pending()["phase"], "awaiting")
         self.confirm()
         self.assertIsNone(self.m.pending())
         self.assertEqual(self.tool_calls, [(["baslat"], "applying", True)])

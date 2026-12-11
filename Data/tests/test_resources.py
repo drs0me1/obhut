@@ -127,6 +127,7 @@ class ResourceTests(unittest.TestCase):
             ("Konsol · dosya arka ucu", 61009, "tcp", "loopback")])
         self.assertEqual([r.get("vpn") for r in rows], [True, True, None, None, None, None])
         self.assertEqual(self.p.ports({}, []), [])
+        self.assertNotIn("SSH", [r["name"] for r in self.p.ports(dict(env, SSH_PUBLIC_PORT="not-a-port"), [])])
         self.assertEqual(self.p.ports(dict(env, CADDY_HTTP_PORT="80", DNS_PORT="53"), [])[2:4], [
             {"port": 80, "proto": "tcp", "scope": "tailscale", "name": "Caddy — panel ve öbür adresler"},
             {"port": 53, "proto": "udp+tcp", "scope": "tailscale", "name": "dnsmasq — yerel adlar"}])
@@ -157,7 +158,7 @@ class ResourceTests(unittest.TestCase):
                 pass
         Handler.panel = self.p
         _server, sock = start_unix(self, Handler)
-        for path in ("/api/konsol/wireguard/a/../../../konsol/oturum/giris", "/api/konsol/wireguard/%2e%2e/x",
+        for path in ("/api/konsol/wireguard/a/../../../konsol/kaynaklar", "/api/konsol/wireguard/%2e%2e/x",
                      "/api/konsol//kaynaklar", "/api/konsol/kaynaklar/.", "/api/konsol/wireguard/a%2f..%2fb"):
             status, _h, body = unix_get(sock, path, {"X-Konsol": "1"})
             self.assertEqual((status, json.loads(body)["error"]), (400, "geçersiz adres"), path)
@@ -177,7 +178,7 @@ class ResourceTests(unittest.TestCase):
             self.addCleanup(client.close)
             client.settimeout(5)
             client.connect(sock)
-            client.sendall(b"POST /api/konsol/oturum/giris HTTP/1.1\r\nHost: panel.test\r\nX-Konsol: 1\r\n"
+            client.sendall(b"POST /api/konsol/ayarlar/plan HTTP/1.1\r\nHost: panel.test\r\nX-Konsol: 1\r\n"
                            b"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
             started = time.monotonic()
             # Trickle one byte at a time, faster than any per-read timeout would notice.
@@ -327,11 +328,8 @@ class ResourceTests(unittest.TestCase):
             return outputs.get(argv[0], (0, ""))
         with patch.object(self.p, "health_cmd", side_effect=cmd), \
                 patch.object(self.p, "health_reboot", return_value=("warn", "reboot") if reboot else ("ok", "same kernel")), \
-                patch.object(panel.master_settings, "Manager") as manager, \
-                patch.object(panel.master_shares, "Manager") as shares:
-            manager.return_value.status.return_value = {"pending": pending}
-            shares.return_value.wan_info.return_value = {"available": True}
-            shares.return_value.read.return_value = {"items": []}
+                patch.object(panel.master_settings, "Manager") as manager:
+            manager.return_value.pending_view.return_value = pending
             self.p.health_cache = (0.0, None)
             return self.p.health()
 

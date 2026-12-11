@@ -77,7 +77,7 @@ main() {
     lock="$(sed -n 's/^RUNTIME_DIR="\(\/[^"]*\)"$/\1/p' "$incoming/config/defaults.env")/install.lock"
     if [[ -e "$lock" ]] && command -v flock >/dev/null 2>&1 && ! flock -n "$lock" true; then
         rm -rf -- "$incoming"
-        echo "HATA: bir kurulum ya da uygulama işlemi sürüyor; bitince yeniden çalıştırın" >&2
+        echo "HATA: bir kurulum ya da Konsol ayar işlemi sürüyor; bitince yeniden çalıştırın" >&2
         exit 1
     fi
 

@@ -1,0 +1,158 @@
+# Generation 3: a download server
+
+Status: in progress on the branch `nesil-3` (direction accepted on 2026-12-11). This document is the plan
+and the place where progress is tracked, as [`rebuild.md`](rebuild.md) was for generation 2: a phase's
+checklist is ticked in the commit that does the work. Until the branch is merged, `main` stays generation 2
+and installable; the other documents describe generation 2 until phase 6 rewrites them.
+
+## 1. What changes
+
+Generation 2 can run any software from its Compose or Kubernetes file. The operator needs one thing: a
+server that downloads with qBittorrent, shares the downloads folder over WebDAV with a media player on the
+tailnet, and is a Tailscale exit node and a WireGuard server. The general application engine is more than
+half of the root backend (9,752 of 17,252 lines in `panel/`, 7,695 of 18,916 lines of Python tests, about a
+quarter of Konsol's sources) and most of what makes Konsol hard to read.
+
+Generation 3 is that one server:
+
+- **qBittorrent is built in**, as one fixed Quadlet unit the installer writes. Obhut no longer reads
+  Compose or Kubernetes files and adds no other application. The rule "nothing in the shipped tree names
+  an application" (DD-271, DD-273) is given up, on the operator's word.
+- **The tailnet is the only way in.** The media player reaches WebDAV over Tailscale. Public HTTPS names,
+  Let's Encrypt, the WAN side of the shares and Konsol's public name are removed. The internet reaches SSH,
+  WireGuard's UDP ports and, if the operator opens it, the torrent port. Nothing else.
+- **Konsol has four sections:** İndirme, Dosyalar, VPN, Sistem.
+- **Still Podman, no Docker** (DD-152's measured reasons hold: Docker's own repository, daemon settings
+  and firewall chain, and 110–150 MB of memory for the engine). No Portainer: with one container, its
+  state, log and three actions fit on one card.
+- **RAR archives open in Dosyalar** again (removed without a replacement by DD-152 and DD-267).
+
+## 2. Ground rules
+
+rebuild.md's ground rules 1 to 3 and 6 to 8 carry over unchanged: no compatibility layer (clean installs
+only, `OBHUT_NESIL=3`, stage 0 refuses a generation 2 host), remove and do not disable, no back doors,
+single sources of truth, the security floor, smallest complete step.
+
+## 3. Decisions
+
+Taken by the operator on 2026-12-11.
+
+| | Decision |
+|---|---|
+| **N1** | Generation 3, clean install, built on its own branch |
+| **N2** | qBittorrent is the one application, fixed and named in the tree; the general engine is removed |
+| **N3** | The media player connects over Tailscale; no public name or certificate anywhere |
+| **N4** | Podman stays; no Docker, no Portainer |
+| **N5** | WireGuard stays as it is (DD-272, DD-291) |
+| **N6** | RAR extraction in Dosyalar; the tool is chosen after a test on the test host |
+| **N7** | No backup or restore of server state (DD-143 stands) |
+| **N8** | No Konsol account: the tailnet is the only gate |
+| **N9** | Sistem dosyaları, the firewall rule editor and İşlem geçmişi go; Yerel adlar stays |
+| **N10** | The torrent port is closed at install and opened by a switch in İndirme |
+
+## 4. Target
+
+### 4.1 The qBittorrent unit
+
+Taken from the unit generation 2 generated on the test host (Podman 5.4.2, running since November):
+
+- `master-indirme.container` and `master-indirme.network` in `KONTEYNER_BIRIM_DIR`, rendered from
+  `Data/systemd/` templates in stage 6. Image `ghcr.io/linuxserver/qbittorrent` pinned by digest in
+  `config/defaults.env`, `Pull=never`; the installer pulls the pinned digest, Konsol's update pulls a new
+  one only on confirmation (DD-214).
+- Environment: `PUID`/`PGID` = the downloads uid and gid (so Dosyalar and WebDAV read what it writes), `TZ`,
+  `WEBUI_PORT`, `TORRENTING_PORT`. No secret.
+- Volumes: its settings folder under `STATE` data, and `DOWNLOADS_PATH` (`/srv/downloads`) through the bind
+  anchor (DD-226).
+- Web interface on `127.0.0.1:<pool port>` only, behind a Caddy site `indir.<domain>` on the tailnet.
+- **No sign-in of its own.** qBittorrent prints a temporary password in its log on first start (seen four
+  times in the test host's journal). The installer seeds `qBittorrent.conf` so the interface trusts the
+  bridge's gateway; the tailnet is the gate, as it is for Konsol. The log view therefore never carries a
+  password.
+- The container guard stays (egress only to the internet, DD-224; WAN DNAT dropped, DD-294). The torrent
+  port is one fixed raw port, closed by default, opened to the internet by a switch in İndirme.
+
+### 4.2 Konsol
+
+| Section | Contents |
+|---|---|
+| **İndirme** | qBittorrent's state, "Aç", start / stop / restart, the torrent port switch, the log, the image update, CPU / memory / network |
+| **Dosyalar** | Sunucu klasörleri (with "Buraya çıkar" on an archive), Çöp kutusu, Paylaşımlar (Tailscale only), Depolama |
+| **VPN** | Tailscale (the device, the exit node), WireGuard (networks, devices, QR codes), Yerel adlar |
+| **Sistem** | Sağlık (check and repair), Güncellemeler, Sunucu (with restart) |
+
+### 4.3 What stays underneath
+
+`kur.sh`, `install.sh` stages 0–7, `common.sh`, the firewall, Tailscale, dnsmasq, Caddy (tailnet sites
+only), the Files backend, folder WebDAV, `master-wg`, `master-onar`, `master-guncelle`, `sudo obhut`, the
+settings transaction for what can cut the operator off (firewall, WireGuard, the local domain), the
+container guard and the bind anchors, live events, the route table with its generated files.
+
+## 5. Removed for good
+
+- **The engine:** `master_yaml.py`, `master_compose.py`, `master_kube.py`, `master_inspector.py`,
+  `master_generator.py`, `master_applications.py`, `master_container_worker.py`,
+  `master_container_manager.py`, `master_containers.py`, `master_container_config.py`,
+  `master_podman_api.py`; application records, the loopback pool, drafts, jobs, image cleanup.
+- **Konsol:** Uygulamalar, Uygulama ekle, each application's page, Podman and the container page, Erişim
+  (Genel, Adresler, access rows), Gelişmiş, Genel Bakış (İndirme is the first page), Uyarılar as a page of
+  its own if Sağlık covers it.
+- **The internet side:** `master_https.py`, the WAN Caddy sites, TLS-ALPN on 443, the shares' WAN scope
+  (registry schema 5: one connection policy per folder), plain-HTTP WAN WebDAV, the public sign-in budget.
+- **The Konsol account (N8):** `master_auth.py`'s account and sessions, the sign-in page, `master-konsol`,
+  Sistem → Hesap. The tailnet is the only gate; Caddy still asks the backend before every request so that
+  only the tailnet site's own pages can call it (the `X-Konsol` header and Host check stay).
+- **Sistem dosyaları (N9):** the root file view, its unit and socket. **The firewall rule editor (N9):** the
+  firewall is fixed (SSH, WireGuard's ports, the torrent port's switch). **İşlem geçmişi (N9).**
+- **Kept (N9):** Yerel adlar (local names and the upstream DNS), under VPN.
+
+## 6. Phases
+
+Each phase ends with the checks of section 7.
+
+### Phase 1 — remove the engine and the internet side (backend)
+
+- [x] Delete the engine modules and their tests; `master-panel`, `master_api.py`, `master_erisim.py`,
+      `master_publications.py`, `master_settings.py`, `master_obhut.py`, `install.sh`, `firewall.sh`,
+      `refresh-tailnet-config`, `defaults.env` no longer refer to them
+- [x] Remove public names, certificates and the shares' WAN scope
+- [x] `OBHUT_NESIL=3`; stage 0 refuses generation 2
+- [x] `py_compile`, unit tests and bats pass on what is left (one bats test stays red until phase 3: the committed Konsol build no longer matches the regenerated `sema.ts`)
+
+### Phase 2 — qBittorrent built in
+
+- [ ] Templates, defaults, stage 6 (pull, seed settings, units), stage 7 proof
+- [ ] Routes: state, action, log, image update, torrent port; `master-onar` step; `sudo obhut indirme …`
+- [ ] Tests for each
+
+### Phase 3 — Konsol
+
+- [ ] Regenerate `sema.ts`; remove the pages of section 5
+- [ ] İndirme; VPN (Tailscale card + the WireGuard page); Dosyalar and Sistem trimmed
+- [ ] Browser suites rewritten for four sections; layout audit
+
+### Phase 4 — RAR
+
+- [ ] Tool chosen on the test host (RAR5, multipart, a password-protected archive refused cleanly)
+- [ ] Sandboxed extraction job in the Files backend, bounded in size and count; "Buraya çıkar"
+
+### Phase 5 — live
+
+- [ ] Clean install on the test host through `kur.sh` (only when the operator asks)
+- [ ] A torrent downloaded, opened from a WebDAV client over Tailscale; exit node; a WireGuard device
+
+### Phase 6 — documents and versions
+
+- [ ] `contract.md`, `architecture.md`, `CLAUDE.md`, `README.md`, `tests/README.md`, the reviewer agent and
+      Cursor rule rewritten for generation 3; generation 2's entries moved to the archive
+- [ ] `DD-295` (the direction) and entries for what is non-obvious; `CHANGELOG.md` 3.0.0; `V2_VERSION`
+
+## 7. Checks at the end of every phase
+
+Static checks, `bats tests`, the Python unit tests (only the known macOS failures), the generated files in
+step with the route table, the committed build in step with its sources, and the browser suites of every
+screen touched (`.claude/skills/sinama`).
+
+## 8. Open questions
+
+None. (The account, the four screens and the torrent port were answered on 2026-12-11: N8 to N10.)

@@ -30,7 +30,6 @@ class TextEditTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         (self.root / "etc").mkdir()
         self.files = fp.Files(str(self.root), ".cop")
-        self.system = fp.Files(str(self.root), "", system=True)
 
     def write(self, name, data, mode=0o644):
         path = self.root / "etc" / name
@@ -38,9 +37,9 @@ class TextEditTests(unittest.TestCase):
         os.chmod(path, mode)
         return path
 
-    def save(self, name, text, enc="utf-8", files=None, version=None):
+    def save(self, name, text, enc="utf-8", version=None):
         data = (self.root / "etc" / name).read_bytes()
-        return (files or self.files).save_text(["etc", name], text, enc, version or sha(data))
+        return self.files.save_text(["etc", name], text, enc, version or sha(data))
 
     def leftovers(self):
         return [p.name for p in (self.root / "etc").iterdir() if p.name.startswith(".konsol-kayit-")]
@@ -159,17 +158,6 @@ class TextEditTests(unittest.TestCase):
             self.assertIn("sahibi", self.files.text(["etc", "o.txt"], "auto")["reason"])
             with self.assertRaises(fp.PanelError):
                 self.save("o.txt", "y\n")
-            # The root view (DD-235) writes as root: another owner is no obstacle there.
-            self.assertTrue(self.system.text(["etc", "o.txt"], "auto")["editable"])
-
-    @unittest.skipUnless(os.geteuid() == 0, "root keeps another account's ownership")
-    def test_root_view_edits_read_only_files_and_keeps_their_owner(self):
-        path = self.write("sudoers", b"root ALL=(ALL) ALL\n", 0o440)
-        os.chown(path, 1234, 4321)
-        self.save("sudoers", "root ALL=(ALL) ALL\n# not\n", files=self.system)
-        st = path.stat()
-        self.assertEqual((stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid), (0o440, 1234, 4321))
-        self.assertEqual(path.read_bytes(), b"root ALL=(ALL) ALL\n# not\n")
 
     def test_extended_attributes_are_copied(self):
         path = self.write("x.txt", b"x\n")

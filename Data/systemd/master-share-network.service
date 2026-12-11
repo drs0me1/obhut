@@ -1,6 +1,6 @@
 [Unit]
-Description=WebDAV WAN expiry and interrupted-operation recovery
-After=caddy.service master-paylasim.service master-firewall.service
+Description=WebDAV interrupted-operation recovery
+After=master-paylasim.service
 
 [Service]
 Type=oneshot

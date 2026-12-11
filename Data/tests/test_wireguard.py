@@ -159,7 +159,6 @@ class RouteTests(Fixture):
 class NetworkTests(Fixture):
     def test_settings_go_to_the_tool_once_with_the_revision(self):
         data = {"dns": "9.9.9.9, 2620:fe::fe", "revision": "a" * 64}
-        self.p.settings_cache = (1, {"old": True})
         with patch.object(self.p, "run_tool", return_value=(0, "", "")) as run:
             status, answer = self.post("/nets/wg0/ayarlar", data)
             self.assertEqual((status, answer), (200, {"iface": "wg0", "dns": data["dns"]}))
@@ -168,7 +167,6 @@ class NetworkTests(Fixture):
             self.assertEqual(self.post("/nets/wg0/ayarlar", dict(data, label="Ev ağı"))[1]["label"], "Ev ağı")
             self.assertEqual(self.calls(run)[-1][-1], "Ev ağı")
             self.assertEqual(self.post("/nets/wg0/ayarlar", dict(data, label=""))[0], 200, "an empty name is allowed")
-        self.assertEqual(self.p.settings_cache, (0, None))
         with patch.object(self.p, "run_tool", side_effect=AssertionError("must not run")):
             for override in ({"label": " baş"}, {"label": "son "}, {"label": "iki\tsütun"}, {"label": "x" * 65},
                              {"label": "ş" * 33}, {"label": None}, {"label": 5}, {"scope": "all"}, {"dns": None},
@@ -255,9 +253,9 @@ class SettingsActionTests(Fixture):
                 patch("builtins.print") as out:
             body = {"revision": "r", "wireguard": {"eylem": "ag-kaldir", "iface": "wg0", "onay": "onayla"}}
             self.assertEqual(self.settings_post("uygula", body)[0], 200)
-            self.assertEqual(run.call_args.args, ("apply", dict(body, kanal="yerel")))
+            self.assertEqual(run.call_args.args, ("apply", body), "the body as sent: no channel is added")
             self.settings_post("uygula", {"revision": "r", "wireguard": {"eylem": "ag-ekle", "ag": {"port": 61020, "dns": "1.1.1.1"}}})
-            self.settings_post("uygula", {"revision": "r", "firewall": []})
+            self.settings_post("uygula", {"revision": "r", "dns": {"records": [], "forward": False, "servers": []}})
         lines = [str(c.args[0]) for c in out.call_args_list if " ayar-apply " in str(c.args[0])]
         self.assertEqual([line.split(" ayar-apply ", 1)[1] for line in lines],
                          ["wireguard ag-kaldir wg0 -> ok", "wireguard ag-ekle UDP 61020 -> ok", "ayarlar -> ok"])
@@ -268,20 +266,15 @@ class SettingsActionTests(Fixture):
         self.assertTrue(any(" ayar-rollback wireguard ag-ekle wg1 -> hata" in str(c.args[0]) for c in out.call_args_list),
                         out.call_args_list)
 
-    def test_apply_carries_caddy_s_channel_and_never_the_body_s(self):
-        """The worker refuses a timed change asked from the internet (master_settings.TIMED_FROM_INTERNET): the
-        channel it gets is the one Caddy wrote; a body that names one is not a settings request."""
+    def test_a_body_that_names_a_channel_or_a_removed_section_never_reaches_the_worker(self):
+        """Generation 3 has one channel (Tailscale); a body naming one, or a section that no longer exists, is no
+        settings request."""
         body = {"revision": "r", "wireguard": {"eylem": "ag-ac", "iface": "wg0"}}
-        answers = []
-        handler = types.SimpleNamespace(channel=lambda: "internet", panel=self.p, audit=lambda *a: None,
-                                        json=lambda code, result: answers.append(code))
-        with patch.object(self.p, "settings_run", return_value=(400, {"error": "x"})) as run:
-            panel.Handler.settings_action(handler, "konsol", "apply", dict(body, kanal="tailscale"))
-        self.assertEqual(run.call_args.args, ("apply", dict(body, kanal="internet")))
-        self.assertEqual(answers, [400])
-        # Over HTTP a body that names a channel is no settings request: it never reaches the worker.
         with patch.object(self.p, "settings_run", side_effect=AssertionError("must not run")), patch("builtins.print"):
-            self.assertEqual(self.settings_post("uygula", dict(body, kanal="tailscale"))[0], 400)
+            for bad in (dict(body, kanal="tailscale"), dict(body, client="100.64.0.9"), {"revision": "r", "firewall": []},
+                        dict(body, dns={"records": [], "forward": False, "servers": []})):
+                with self.subTest(bad=bad):
+                    self.assertEqual(self.settings_post("uygula", bad)[0], 400)
 
     def test_the_section_shape_is_checked_before_the_worker(self):
         with patch.object(self.p, "settings_run", side_effect=AssertionError("must not run")):
@@ -299,7 +292,7 @@ class SettingsActionTests(Fixture):
 
 
 class ReadTests(Fixture):
-    """The networks the Erişim view, the firewall view, the port catalogue and health read."""
+    """The networks the WireGuard section, the port catalogue and health read."""
 
     def test_the_port_offered_for_a_new_network_comes_from_the_base(self):
         """defaults.port: WG_PORT_DEFAULT for the first network while it is free, else the first free port from

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""DD-157: real Caddy + dnsmasq + both API Host gates, isolated from host services.
+"""DD-157: real Caddy + dnsmasq + both API Host gates and Caddy's device check (/cihaz-denetle), isolated
+from host services.
 
 Root: unshare --net --fork python3 Data/tests/settings-domain-linux.py
 Only systemctl is adapted to disposable processes. No real host units touched.
@@ -45,21 +46,17 @@ def main():
         paths = {"SETTINGS_FILE": "etc/settings.json", "SETTINGS_PENDING_FILE": "etc/pending.json",
                  "SETTINGS_DNS_FILE": "dns/konsol.conf", "DNSMASQ_CONF_FILE": "dns/base.conf", "DNSMASQ_CONF_DIR": "dns",
                  "UNIT_DIR": "units", "RUNTIME_DIR": "run", "SERVER_ROOT": "srv", "DOWNLOADS_PATH": "srv/downloads",
-                 "CADDYFILE": "Caddyfile", "CADDY_MODULES_DIR": "caddy-modules", "SHARE_CADDY_SOURCE": "share/paylasim.caddy",
-                 "KONSOL_AUTH_DIR": "etc/konsol", "WG_NETWORKS_FILE": "etc/networks", "WG_STOPPED_FILE": "etc/.durduruldu",
-                 "UYGULAMA_STATE_DIR": "etc/uygulamalar", "UYGULAMA_VERI_DIR": "veri"}
+                 "CADDYFILE": "Caddyfile", "CADDY_MODULES_DIR": "caddy-modules",
+                 "WG_NETWORKS_FILE": "etc/networks", "WG_STOPPED_FILE": "etc/.durduruldu"}
         e.update({k: str(root / v) for k, v in paths.items()})
-        # The applications' records are this run's own, never the host's; the container guard has its own suite.
-        e["KONTEYNER_STATE_DIR"] = ""
         # DD-180: both private sockets live in the disposable tree, never in the host's /run.
         e.update(PANEL_SOCKET=str(root / "run/api.sock"), CADDY_ADMIN_SOCKET=str(root / "run/caddy-admin.sock"))
         e.update(LOCAL_DOMAIN="ayc", WAN_IPV4="192.0.2.1", TAILSCALE_IPV4="100.64.0.2", CONSOLE_WEB_DIR=str(DATA / "console"),
                  DOWNLOADS_UID="1000", DOWNLOADS_GID="1000", V2_VERSION="test", FILES_PANEL_USER="test", FILES_PANEL_GROUP="test")
-        for folder in ("etc", "dns", "share", "units", "caddy-modules", "run", "srv/downloads", "srv/media"):
+        for folder in ("etc", "dns", "units", "caddy-modules", "run", "srv/downloads", "srv/media"):
             (root / folder).mkdir(parents=True, exist_ok=True)
         for p in [root / "srv", *(root / "srv").rglob("*")]:
             os.chown(p, 1000, 1000)
-        (root / "etc/konsol").mkdir(mode=0o700)  # DD-194: never the host's account folder
         (root / "etc/networks").write_text("")
         state = root / "state.env"
         state.write_text("".join(k + '="' + v + '"\n' for k, v in e.items()))
@@ -73,7 +70,6 @@ def main():
             "Caddyfile": "templates/Caddyfile", "dns/base.conf": "templates/dnsmasq.conf",
             "dns/modul-paylasim.conf": "templates/paylasim-dnsmasq.conf",
             "caddy-modules/paylasim.caddy": "templates/paylasim.caddy",
-            "share/paylasim.caddy": "templates/paylasim.caddy",
             "units/master-files-panel.service": "systemd/master-files-panel.service",
         }.items():
             (root / target).write_text(render(source))
@@ -97,6 +93,9 @@ def main():
             if header:
                 args += ["-H", "X-Konsol: 1"]
             return cmd(*args, "http://" + address + path, check=False)
+        def body(host, path="/"):
+            return cmd("curl", "--noproxy", "*", "-s", "--max-time", "2", "-H", "Host: " + host,
+                       "http://" + e["TAILSCALE_IPV4"] + path, check=False)
         def dig(name):
             return cmd("dig", "@127.0.0.1", "+short", "+time=1", "+tries=1", name)
         def start(name):
@@ -107,7 +106,8 @@ def main():
                 ready = lambda: dig("panel." + domain) == e["TAILSCALE_IPV4"]
             elif name == "caddy":
                 args = ["caddy", "run", "--config", e["CADDYFILE"], "--adapter", "caddyfile"]
-                ready = lambda: http("panel." + domain, "/giris.html") == "200"
+                # No sign-in page: every request asks the root backend first, which refuses this host itself.
+                ready = lambda: "Tailscale cihazından" in body("panel." + domain)
             elif name == "files":
                 args = ["setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", "python3", str(DATA / "files-panel/master-files-panel"),
                         "serve", "--listen", "127.0.0.1:" + e["FILES_PANEL_PORT"], "--root", e["SERVER_ROOT"], "--domain=" + domain]
@@ -142,21 +142,22 @@ def main():
             assert dig("panel." + old) != e["TAILSCALE_IPV4"]
             assert dig("paylas." + domain) == e["TAILSCALE_IPV4"]
             assert dig("health." + domain) == ""
-            # DD-194: the sign-in page is open; Konsol itself asks the root backend through
-            # forward_auth, which refuses this host-local caller (DD-180) under the new name.
-            assert http("panel." + domain, "/giris.html") == "200"
-            assert http("panel." + domain) == "403"
-            # DD-195: the refusal is the address rule, so the snippet's rewritten backend
-            # Host (panel.<new>) passed the backend's Host check first.
-            assert "Tailscale cihazından" in cmd("curl", "--noproxy", "*", "-s", "--max-time", "2", "-H", "Host: panel." + domain,
-                                                 "http://" + e["TAILSCALE_IPV4"] + "/", check=False)
+            # Generation 3: no account and no sign-in page. Every request (pages, files, API) goes through
+            # forward_auth to /cihaz-denetle, which refuses this host itself (DD-180) under the new name.
+            for path in ("/", "/index.html", "/manifest.json"):
+                assert http("panel." + domain, path) == "403", path
+            # The refusal is the address rule, so the rewritten backend Host (panel.<new>) passed the Host check first.
+            assert "Tailscale cihazından" in body("panel." + domain)
+            # The device check itself, over the root socket without Caddy's X-Forwarded-For, answers the new name only.
+            assert http("panel." + domain, "/cihaz-denetle", e["PANEL_SOCKET"], header=False) == "204"
+            assert http("panel." + old, "/cihaz-denetle", e["PANEL_SOCKET"], header=False) == "403"
             # Caddy may return an empty 200 for an unmatched Host; there is no
             # site or health payload. Do not mistake status alone for a route.
             assert cmd("curl", "--noproxy", "*", "-s", "--max-time", "2", "-H", "Host: health." + domain,
                        "http://" + e["TAILSCALE_IPV4"] + "/") == ""
             for path, port in (("/api/konsol/kaynaklar", e["PANEL_SOCKET"]), ("/api/state", e["FILES_PANEL_PORT"])):
                 root_api = port == e["PANEL_SOCKET"]
-                # DD-180/194: Caddy's session check refuses what it relays from this host (100.64.0.2
+                # DD-180: Caddy's device check refuses what it relays from this host (100.64.0.2
                 # is local here); the reply still proves the new name reaches the root backend.
                 # Direct calls (root socket, loopback Files port) answer the new name.
                 assert http("panel." + domain, path) == "403"
@@ -175,16 +176,17 @@ def main():
                     proof("ev", "ayc")
                     with m.locked():
                         if confirm:
-                            m.confirm({"id": m.pending()["id"], "client": "100.64.0.9", "host": "panel.ev", "kanal": "tailscale"})
+                            m.confirm({"id": m.pending()["id"], "client": "100.64.0.9", "host": "panel.ev"})
                         else:
                             m.rollback()
                             proof("ayc", "ev")
                 assert settings.saved_domain(m.config_path) == "ev"
                 assert "--domain=ev " in (root / "units/master-files-panel.service").read_text()
-                # WebDAV's site source follows too: the next publication renders it under the new name.
-                assert "http://paylas.ev," in (root / "share/paylasim.caddy").read_text()
+                # WebDAV's site in Caddy's import folder follows too.
+                assert "http://paylas.ev," in (root / "caddy-modules/paylasim.caddy").read_text()
                 assert not m.pending()
-            print("PASS real Caddy reload, dnsmasq names, both API Host/header gates, disabled health, domain rollback/confirm, saved-domain")
+            print("PASS real Caddy reload, dnsmasq names, both API Host/header gates, the device check, disabled health, "
+                  "domain rollback/confirm, saved-domain")
         finally:
             for name in list(processes):
                 stop(name)

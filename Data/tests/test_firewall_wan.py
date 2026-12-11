@@ -14,10 +14,10 @@ SOURCE, _ = (DATA / "scripts/firewall.sh").read_text().split(
 FIXTURES = r'''
 python3() {
     case "$*" in
-        *wan-firewall) printf '%s\n' "$WAN_RESULT"; return "${HELPER_RC:-0}" ;;
-        *'rules 4 '*) printf '%s\n' "$MANUAL_RULE" ;;
-        *'rules 6 '*) return 0 ;;
-        *tailnet-ports) printf '4 tcp %s\n4 tcp %s\n6 tcp %s\n' "$SSH_PUBLIC_PORT" "$SHARE_PORT" "$SSH_PUBLIC_PORT" ;;
+        *tailnet-ports)
+            if [[ -n "${PORTS:-}" ]]; then printf '%s\n' "$PORTS"
+            else printf '4 tcp %s\n4 tcp %s\n6 tcp %s\n' "$SSH_PUBLIC_PORT" "$SHARE_PORT" "$SSH_PUBLIC_PORT"; fi
+            return "${HELPER_RC:-0}" ;;
         *) return 99 ;;
     esac
 }
@@ -65,11 +65,9 @@ class FirewallWANTests(unittest.TestCase):
         self.state = self.root / "state.env"
         self.state.write_text(
             "source " + shlex.quote(str(DATA / "config/defaults.env")) + "\n"
-            "WAN_INTERFACE=eth0\nSHARE_HTTPS_PORT=443\n"
-            "SETTINGS_FILE=fixture-settings\nSBIN_DIR=fixture-bin\n")
-        self.env = dict(os.environ, STATE_FILE=str(self.state),
-                        CALLS=str(self.calls), WAN_RESULT="1 16 64 443", HELPER_RC="0",
-                        MANUAL_RULE="", LISTING="", HEALTHY="0", LC_ALL="C")
+            "WAN_INTERFACE=eth0\nSBIN_DIR=fixture-bin\n")
+        self.env = dict(os.environ, STATE_FILE=str(self.state), CALLS=str(self.calls), HELPER_RC="0",
+                        PORTS="", LISTING="", HEALTHY="0", LC_ALL="C")
 
     def shell(self, body, **env):
         self.calls.write_text("")
@@ -81,95 +79,63 @@ class FirewallWANTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
-    def emitted(self, function, **env):
-        self.ok("load_share_wan\n" + function, **env)
-        return self.calls.read_text().splitlines()
-
-    def input_listing(self, **env):
+    def input_listing(self):
+        self.ok("apply_input4")
         return "\n".join(line.replace("iptables -A fixture", "-A MASTER-INPUT").replace(
             "ESTABLISHED,RELATED", "RELATED,ESTABLISHED")
-            for line in self.emitted("apply_input4", **env))
+            for line in self.calls.read_text().splitlines())
 
-    def test_four_fields_required_and_port_allowlisted_even_when_inactive(self):
-        for record in ("1 16 64 443", "1\t16\t64\t61010", "0 16 64 443", "0 16 64 61010"):
-            with self.subTest(record=record):
-                output = self.ok('load_share_wan\nprintf "%s %s %s %s" "$SHARE_WAN_ACTIVE" '
-                                 '"$SHARE_SOCKET_IP" "$SHARE_SOCKET_TOTAL" "$SHARE_WAN_PORT"',
-                                 WAN_RESULT=record)
-                self.assertEqual(output.split(), record.split())
-        invalid = ("", "1 16 64", "0 16 64", "1 16 64 443 extra", "1 16 64 443\n0 16 64 61010",
-                   "1 16 64 0", "1 16 64 65536", "1 16 64 -1", "1 16 64 https", "1 16 64 0443",
-                   "1 16 64 22", "0 16 64 80", "1 16 64 443;true", "2 16 64 443",
-                   "1 0 64 443", "1 16 x 443", "1 65 64 443", "1 16 64 99999999999999999999",
-                   "1 16 4294967296 443", "1 18446744073709551632 64 443")
-        for record in invalid:
-            with self.subTest(record=record):
-                result = self.shell("load_share_wan", WAN_RESULT=record)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("WebDAV WAN", result.stderr)
-                self.assertEqual(self.calls.read_text(), "")
+    def test_wan_opens_only_ssh_tailscale_and_wireguard(self):
+        # Generation 3: no WebDAV, HTTPS or other TCP port on the WAN.
+        listing = self.input_listing()
+        accepts = sorted(line for line in listing.splitlines() if line.startswith("-A MASTER-INPUT -i eth0 -p "))
+        self.assertEqual(accepts, ["-A MASTER-INPUT -i eth0 -p tcp --dport 22 -j ACCEPT",
+                                   "-A MASTER-INPUT -i eth0 -p udp --dport 41641 -j ACCEPT",
+                                   "-A MASTER-INPUT -i eth0 -p udp --dport 61001 -j ACCEPT"])
+        self.assertTrue(listing.endswith("-A MASTER-INPUT -j DROP"))
+        self.assertLess(listing.index("-i wg0 -j DROP"), listing.index("--ctstate"))
+        self.ok("check_input_chain iptables v4", LISTING=listing)
+        self.assertEqual(self.ok("wan_allow_pairs v4").split("\n"), ["udp 41641", "tcp 22", "udp 61001", ""])
+        self.assertEqual(self.ok("wan_allow_pairs v6").split("\n"), ["udp 41641", "tcp 22", ""])
 
-    def test_plain_http_https_and_disabled_wan_allow_projections(self):
-        for record, port in (("1 16 64 61010", "61010"), ("1 16 64 443", "443"),
-                             ("0 16 64 443", None), ("0 16 64 61010", None)):
-            with self.subTest(record=record):
-                listing = self.input_listing(WAN_RESULT=record)
-                self.assertIn("-i eth0 -p udp --dport 61001 -j ACCEPT", listing)
-                self.assertTrue(listing.endswith("-A MASTER-INPUT -j DROP"))
-                self.assertLess(listing.index("-i wg0 -j DROP"), listing.index("--ctstate"))
-                for candidate in ("443", "61010"):
-                    self.assertEqual(f"-i eth0 -p tcp --dport {candidate} -j ACCEPT" in listing,
-                                     candidate == port)
-                self.ok("load_share_wan\ncheck_input_chain iptables v4", WAN_RESULT=record, LISTING=listing)
-                v6 = self.ok("load_share_wan\nwan_allow_pairs v6", WAN_RESULT=record)
-                self.assertNotIn("tcp 443", v6)
-                self.assertNotIn("tcp 61010", v6)
+    def test_check_rejects_a_stale_wan_tcp_accept(self):
+        valid = self.input_listing()
+        for port in ("443", "61010"):
+            stale = "-A MASTER-INPUT -i eth0 -p tcp --dport %s -j ACCEPT" % port
+            for listing in (valid.replace("-A MASTER-INPUT -i eth0 -j DROP", stale + "\n-A MASTER-INPUT -i eth0 -j DROP"),
+                            valid + "\n" + stale):
+                with self.subTest(listing=listing):
+                    result = self.shell("check_input_chain iptables v4", LISTING=listing)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(self.calls.read_text(), "")
 
-    def test_https_limits_precede_manual_denies_and_tailnet_remains_internal(self):
-        manual = "-i eth0 -p tcp --dport 443 -m comment --comment konsol:deny -j DROP"
-        output = self.ok('load_share_wan\nload_settings_rules\nprintf "%s\\n" "$SETTINGS4"',
-                         MANUAL_RULE=manual)
+    def test_tailnet_allowlist_holds_only_the_base_entries(self):
+        output = self.ok('load_settings_rules\nprintf "%s\\n" "$SETTINGS4"')
         lines = output.splitlines()
-        self.assertIn("--dport 443 -m connlimit --connlimit-above 64 --connlimit-mask 0", lines[0])
-        self.assertIn("--dport 443 -m connlimit --connlimit-above 16 --connlimit-mask 32", lines[1])
-        self.assertEqual(lines[2], manual)
-        self.assertIn("-i tailscale0 -p tcp --dport 61010", output)
-        self.assertNotIn("-i eth0 -p tcp --dport 61010", output)
+        self.assertNotIn("connlimit", output)
+        self.assertNotIn("-i eth0", output)
+        self.assertEqual([line.split("--comment ")[1].split()[0] for line in lines],
+                         ["konsol-base:tail-tcp-22", "konsol-base:tail-tcp-61010", "konsol-base:wg-61001",
+                          "konsol-base:icmp", "konsol-base:tail-drop"])
         rules = ["-A MASTER-SETTINGS -i wg0 -j DROP", "-A MASTER-SETTINGS -i lo -j RETURN",
                  "-A MASTER-SETTINGS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"]
-        rules += ["-A MASTER-SETTINGS " + line for line in lines if line]
-        body = 'load_share_wan\nload_settings_rules\ncheck_settings_rules iptables "$SETTINGS4"'
-        self.ok(body, MANUAL_RULE=manual, LISTING="\n".join(rules))
-        rules[3], rules[5] = rules[5], rules[3]
-        self.assertNotEqual(self.shell(body, MANUAL_RULE=manual, LISTING="\n".join(rules)).returncode, 0)
-
-    def test_off_removes_limits_and_preserves_tailnet_allowlist(self):
-        output = self.ok('load_share_wan\nload_settings_rules\nprintf "%s\\n" "$SETTINGS4"',
-                         WAN_RESULT="0 16 64 443")
-        self.assertNotIn("connlimit", output)
-        self.assertNotIn("--dport 443", output)
-        self.assertIn("--dport 61010", output)
-        self.assertTrue(output.rstrip().endswith("konsol-base:tail-drop -j DROP"))
-
-    def test_check_rejects_stale_missing_and_misordered_https_rules(self):
-        valid = self.input_listing()
-        allow = "-A MASTER-INPUT -i eth0 -p tcp --dport 443 -j ACCEPT"
-        stale = "-A MASTER-INPUT -i eth0 -p tcp --dport 61010 -j ACCEPT"
-        invalid = (valid.replace(allow, stale), valid.replace(allow + "\n", ""),
-                   valid + "\n" + stale, valid.replace(allow + "\n", "") + "\n" + allow)
-        for listing in invalid:
-            with self.subTest(listing=listing):
-                result = self.shell("load_share_wan\ncheck_input_chain iptables v4", LISTING=listing)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.calls.read_text(), "")
+        rules += ["-A MASTER-SETTINGS " + line for line in lines]
+        body = 'load_settings_rules\ncheck_settings_rules iptables "$SETTINGS4"'
+        self.ok(body, LISTING="\n".join(rules))
+        rules[3], rules[4] = rules[4], rules[3]
+        self.assertNotEqual(self.shell(body, LISTING="\n".join(rules)).returncode, 0)
+        # An operator rule from generation 2 left in the chain fails the exact count.
+        rules[3], rules[4] = rules[4], rules[3]
+        rules.insert(3, "-A MASTER-SETTINGS -i eth0 -p tcp --dport 443 -m comment --comment konsol:deny -j DROP")
+        self.assertNotEqual(self.shell(body, LISTING="\n".join(rules)).returncode, 0)
 
     def test_invalid_helper_preserves_existing_rules_or_installs_cold_rescue(self):
-        for record, rc in (("1 16 64 22", "0"), ("1 16 64", "0"), ("1 16 64 443", "1")):
+        for ports, rc in (("4 tcp 22;true", "0"), ("4 tcp 0", "0"), ("", "1")):
             for healthy, mode in (("1", "apply"), ("0", "--check"), ("0", "apply")):
-                with self.subTest(record=record, healthy=healthy, mode=mode):
+                with self.subTest(ports=ports, healthy=healthy, mode=mode):
                     body = "MODE=" + ("check" if mode == "--check" else mode)
-                    result = self.shell(body + "\ntrap startup_failure EXIT\nload_share_wan",
-                                        WAN_RESULT=record, HELPER_RC=rc, HEALTHY=healthy)
+                    result = self.shell(body + "\ntrap startup_failure EXIT\nload_settings_rules",
+                                        PORTS=ports, HELPER_RC=rc, HEALTHY=healthy)
                     self.assertNotEqual(result.returncode, 0)
                     calls = self.calls.read_text()
                     if healthy == "1" or mode == "--check":
@@ -187,8 +153,8 @@ class FirewallWANTests(unittest.TestCase):
     def test_incomplete_rescue_input_is_not_attached_but_forward_guard_still_is(self):
         # A failed ICMPv6 accept must neither abort the remaining families nor attach a
         # partial INPUT chain (DD-193); the independent FORWARD guard is still installed.
-        result = self.shell("MODE=apply\ntrap startup_failure EXIT\nload_share_wan",
-                            WAN_RESULT="1 16 64", FAIL_CALL="ip6tables -A MASTER-NEXT-SAFE -p ipv6-icmp --icmpv6-type packet-too-big")
+        result = self.shell("MODE=apply\ntrap startup_failure EXIT\nload_settings_rules",
+                            HELPER_RC="1", FAIL_CALL="ip6tables -A MASTER-NEXT-SAFE -p ipv6-icmp --icmpv6-type packet-too-big")
         self.assertNotEqual(result.returncode, 0)
         calls = self.calls.read_text()
         self.assertIn("iptables -I INPUT 1 -j MASTER-NEXT-SAFE", calls)

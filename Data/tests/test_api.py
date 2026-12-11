@@ -1,28 +1,29 @@
 """DD-259: master_api's route table. Every route has its handler method, the committed OpenAPI
 description and TypeScript types are what the table generates, the schema check refuses wrong
-shapes, and the table's routes answer through the real handler with replies of their declared shape.
-DD-271: the backend answers nothing outside the table but the session check and the sign-in POST."""
+shapes, and every route answers through the real handler with its declared status and shape.
+Generation 3: the backend answers nothing outside the table but Caddy's device check (/cihaz-denetle)."""
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
+import tempfile
+import time
+import types
 import unittest
-import unittest.mock
 from unittest.mock import patch
 
-import app_fixtures
 import test_resources
-from test_overview import Fixture
 
 DATA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DATA / "panel"))
 import master_api  # noqa: E402
 
-FIXTURES = DATA / "tests" / "fixtures" / "uygulama"
-
 panel = test_resources.panel
-SAMPLES = {"app": "notlar", "iface": "wg0", "name": "telefon"}
+SAMPLES = {"iface": "wg0", "name": "telefon"}
+NET = "wg0\t61001\tinet\t10.8.0.1\t10.8.0.0/24\tfdcc::1\tfdcc::/112\t1.1.1.1\tEv ağı"
+PEER = "telefon\t10.8.0.2\tfdcc::2\t0\t500\t700\tvar\t1.1.1.1\t21\t1420\t1"
 
 
 def concrete(route):
@@ -33,9 +34,45 @@ def concrete(route):
     return path
 
 
+class Fixture(unittest.TestCase):
+    """A Panel on a temporary state: the local domain and the server root."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="konsol-api-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.state = self.root / "state.env"
+        self.state.write_text("SERVER_ROOT=%s\nLOCAL_DOMAIN=test\nV2_VERSION=test\nWAN_INTERFACE=eth0\n" % self.root)
+        self.p = panel.Panel(types.SimpleNamespace(state=str(self.state)))
+
+    def serve(self):
+        class Handler(panel.Handler):
+            def log_message(self, *_args):
+                pass
+        Handler.panel = self.p
+        _server, self.sock = test_resources.start_unix(self, Handler)
+
+
+def schema_refs(value, found):
+    """Every schema name value refers to, following references into SCHEMAS."""
+    if isinstance(value, dict):
+        if "$ref" in value:
+            name = value["$ref"].rsplit("/", 1)[1]
+            if name not in found:
+                found.add(name)
+                schema_refs(master_api.SCHEMAS[name], found)
+        for item in value.values():
+            schema_refs(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            schema_refs(item, found)
+    return found
+
+
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
+        self.assertEqual(len(names), 30, "generation 3, phase 1")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -44,10 +81,16 @@ class TableTests(unittest.TestCase):
             self.assertIs(master_api.find(route.method, concrete(route)), route)
             self.assertTrue((route.reply is None) != (route.events is None), route.name)
             self.assertLessEqual(set(route.params), set(master_api.PATH_PARAMS), route.name)
-        self.assertIsNone(master_api.find("POST", "/api/konsol/erisim"))
         # A handler method without a route would be dead code, or a way in that the table does not show.
         handlers = {name[len("api_"):] for name in dir(panel.Handler) if name.startswith("api_")}
         self.assertEqual(handlers, set(names))
+
+    def test_every_schema_is_used_by_a_route(self):
+        found = set()
+        for route in master_api.ROUTES:
+            schema_refs([route.reply, route.request, route.events or {}], found)
+        # Hata is every error reply's shape (the description's 400/403/503).
+        self.assertEqual(set(master_api.SCHEMAS), found | {"Hata"})
 
     def test_the_committed_descriptions_are_generated_from_the_table(self):
         # Regenerate: python3 panel/master_api.py openapi > docs/konsol-api.json (and ts > ...sema.ts).
@@ -90,226 +133,308 @@ class TableTests(unittest.TestCase):
         with self.assertRaises(master_api.SchemaError):
             master_api.check(master_api.arr(master_api.STR), ["a", 1])
 
+    def test_a_settings_request_is_one_section_and_nothing_else(self):
+        request = master_api.ref("AyarIstegi")
+        dns = {"records": [], "forward": False, "servers": []}
+        wireguard = {"eylem": "durdur"}
+        for good in ({"revision": "r", "dns": dns}, {"revision": "r", "domain": "ev"}, {"revision": "r", "wireguard": wireguard}):
+            master_api.check(request, good)
+        # The removed sections (firewall rules, web, access rows) and a channel are unknown fields; two sections never pass.
+        for bad in ({"revision": "r", "firewall": []}, {"revision": "r", "rules": []}, {"revision": "r", "web": {}},
+                    {"revision": "r", "erisim": {}}, {"revision": "r", "dns": dns, "kanal": "tailscale"},
+                    {"revision": "r", "dns": dns, "domain": "ev"}, {"revision": "r", "domain": "ev", "wireguard": wireguard},
+                    {"revision": "r"}, {"dns": dns}):
+            with self.subTest(bad=bad), self.assertRaises(master_api.SchemaError):
+                master_api.check(request, bad)
+
 
 class RouteReplyTests(Fixture):
+    """Every route of the table through the real handler, with fake tools: its declared status, media type
+    and shape. Each answer is counted; a route without one here fails the test."""
+
     def setUp(self):
         super().setUp()
-
-        class Handler(panel.Handler):
-            def log_message(self, *_args):
-                pass
-        Handler.panel = self.p
-        _server, self.sock = test_resources.start_unix(self, Handler)
-
-    def get(self, name, query=""):
-        route = next(r for r in master_api.ROUTES if r.name == name)
-        status, headers, body = test_resources.unix_get(self.sock, route.path + query, {"X-Konsol": "1"})
-        self.assertEqual(status, 200, body)
-        self.assertEqual(headers["Content-Type"], "application/json; charset=utf-8")
-        answer = json.loads(body)
-        master_api.check(route.reply, answer)
-        return answer
-
-    def post(self, name, data):
-        route = next(r for r in master_api.ROUTES if r.name == name)
-        status, _headers, body = test_resources.unix_get(
-            self.sock, route.path, {"X-Konsol": "1", "Content-Type": "application/json"}, method="POST",
-            body=json.dumps(data).encode())
-        answer = json.loads(body)
-        if status == route.status:
-            master_api.check(route.reply, answer)
-        return status, answer
-
-    def test_the_table_routes_answer_with_their_shapes(self):
-        self.assertEqual(self.get("kaynaklar")["domain"], "test")
-        with patch.object(self.p, "health_compute", return_value={"status": "warn", "read_at": 1,
-                                                                    "checks": [{"id": "units", "name": "Servisler", "status": "warn", "detail": "x"}]}):
-            self.assertEqual(self.get("saglik")["status"], "warn")
-        self.assertEqual(self.get("etkinlik"), {"items": []})
-        self.assertEqual(self.get("bekleyen"), {"bekleyen": None})
-        with patch.object(self.p.updates, "latest", return_value={"at": 7, "ok": True, "son": "2026.08.06-v2-300", "nesil": 2,
-                                                                  "commit": "a" * 40, "hata": ""}), \
-             patch.object(self.p, "unit_active", return_value=False):
-            update = self.get("guncelleme")
-        self.assertEqual((update["son"], update["baslatilabilir"], update["is"]["durum"]), ("2026.08.06-v2-300", True, "yok"))
-
-    def test_phase_4a_routes_answer_with_their_shapes(self):
-        # DD-266: Sistem. No account yet, and the Unix socket is the local channel.
-        self.assertEqual(self.get("oturum"), {"durum": "kurulum", "kanal": "yerel"})
-        rows = [{"at": 1, "source": "panel", "user": "-", "client": "100.64.0.9", "action": "onarim", "detail": "x", "ok": True}]
-        with patch.object(self.p, "actions", return_value=rows):
-            self.assertEqual(self.get("islemler"), {"items": rows})
-        with patch.object(self.p, "repair_log", return_value="satır 1\n") as log:
-            status, headers, body = test_resources.unix_get(self.sock, "/api/konsol/onarim/gunluk?sure=7g", {"X-Konsol": "1"})
-        self.assertEqual((status, headers["Content-Type"], body.decode()), (200, "text/plain; charset=utf-8", "satır 1\n"))
-        log.assert_called_once_with("7g")
-        # Gelişmiş: the settings view's Caddy and dnsmasq parts.
-        view = {"read_at": 3, "web": {"entries": [{"address": "panel.test:80", "routes": [{"path": "/", "kind": "proxy", "to": "x"}], "source": "base",
-                                                    "access": "tailscale", "scheme": "http"}],
-                                       "raw": [{"file": "/etc/caddy/Caddyfile", "text": "panel.test:80 {}"}]},
-                "dns": {"listen": ["100.64.0.1"], "domains": ["test"], "names": [], "dhcp": False, "raw": []}}
-        with patch.object(self.p, "settings", return_value=view) as settings:
-            self.assertEqual(self.get("gelismis", "?yenile=1"), {"read_at": 3, "caddy": view["web"], "dnsmasq": view["dns"]})
-        settings.assert_called_once_with(fresh=True)
-        # The Podman list reads the container manager's view.
-        row = {"id": "abc", "name": "notlar_web", "image": "registry.example/notlar/web@sha256:" + "a" * 64, "state": "running",
-               "status": "Up", "unit": "konsol-notlar_web.service", "network": "ksl-notlar", "created": 1, "started": 2, "exit_code": 0,
-               "restarts": 0, "ports": [{"host_ip": "127.0.0.1", "host_port": 62100, "container_port": 80, "protocol": "tcp",
-                                          "scope": "local"}],
-               "mounts": 1, "health": "", "live": True, "source": "uygulama", "uygulama": "notlar",
-               "cpu_percent": None, "memory_bytes": 1024, "busy": None, "listening": None}
-        listing = {"read_at": 1, "runtime": {"version": "5.4.2", "ok": True, "error": ""}, "containers": [row],
-                   "images": [{"id": "i1", "name": "docker.io/library/nginx:alpine", "size": 10, "created": 1, "used_by": ["notlar"],
-                               "managed": True}],
-                   "volumes": [{"name": "v", "driver": "local", "size": None, "used_by": [], "managed": True}],
-                   "networks": [{"name": "ksl-notlar", "id": "n1", "driver": "bridge", "subnets": ["10.89.1.0/24"], "used_by": ["notlar"],
-                                 "managed": True, "internal": False}],
-                   "storage": {"images": 1, "containers": 1, "size": None}, "resource_errors": {}}
-        fake = unittest.mock.Mock()
-        fake.liste.return_value = listing
-        with patch.object(panel.Handler, "container_view", return_value=fake):
-            self.assertEqual(self.get("konteyner_listesi"), listing)
-
-    def test_a_body_of_another_shape_is_refused_before_the_handler(self):
-        self.assertEqual(self.post("oturum_cikis", {}), (200, {"durum": "cikis"}))
-        status, answer = self.post("oturum_cikis", {"x": 1})
-        self.assertEqual(status, 400)
-        self.assertIn("İstek biçimi geçersiz", answer["error"])
-        self.assertEqual(self.post("hesap_parola", {"yeni": 5})[0], 400)
-
-    def test_shares_and_storage_from_the_table(self):
-        # DD-267: Dosyalar → Paylaşımlar reads the share manager's own view; a pause request is gone.
-        conn = {"enabled": True, "permission": "ro", "expires": 1900000000, "expired": False, "available": True, "active": True,
-                "reason": "", "url": "http://100.64.0.1:61010/s/abc/"}
-        view = {"host": "http://100.64.0.1:61010", "max": 32, "tail_enabled": True,
-                "items": [{"id": "abc", "path": "media/filmler", "name": "filmler", "username": "film", "created": 1, "changed": 2,
-                           "type": "dir", "available": True, "connections": {"tailscale": conn}, "urls": {"tailscale": conn["url"]},
-                           "url": conn["url"]}],
-                "wan": {"available": False, "address": "", "reason": "x", "mode": "off", "domain": "", "port": 443}, "limits": {}}
-        with patch.object(panel.master_shares, "Manager") as manager:
-            manager.return_value.public.return_value = view
-            self.assertEqual(self.get("paylasimlar"), view)
-        with patch.object(self.p, "settings_run", return_value=(200, view)) as run:
-            self.assertEqual(self.post("paylasim_kaldir", {"id": "abc"}), (200, view))
-        run.assert_called_once_with("remove", {"id": "abc"}, shares=True)
-        self.assertEqual(self.post("paylasim_kaldir", {"id": "abc", "x": 1})[0], 400)
-        # Depolama (K7): each application's /srv folders from its record, and each share.
-        values = app_fixtures.env(self.root)
+        root = self.root
+        (root / "dns").mkdir()
+        (root / "dns/base.conf").write_text("local=/test/\nno-resolv\ninterface-name=panel.test,tailscale0/4\n")
+        (root / "dns/modul-paylasim.conf").write_text("interface-name=paylas.test,tailscale0/4\n")
+        (root / "media/filmler").mkdir(parents=True)
+        self.networks = root / "wg-networks"
+        values = {
+            "SETTINGS_FILE": root / "settings.json", "SETTINGS_PENDING_FILE": root / "pending.json",
+            "SETTINGS_DNS_FILE": root / "dns/konsol.conf", "DNSMASQ_CONF_FILE": root / "dns/base.conf",
+            "DNSMASQ_CONF_DIR": root / "dns", "UNIT_DIR": root / "units", "RUNTIME_DIR": root / "run", "SBIN_DIR": root / "sbin",
+            "TAILSCALE_IF": "tailscale0", "TAILSCALE_IPV4": "100.64.0.2", "WAN_IPV4": "203.0.113.7",
+            "SHARE_STATE_FILE": root / "webdav.json", "SHARE_PORT": "61010", "FILES_PANEL_TRASH": ".cop",
+            "ONARIM_UNIT": "master-onar.service", "ONARIM_DURUM_FILE": root / "onarim.json",
+            "GUNCELLEME_UNIT": "master-guncelle.service", "GUNCELLEME_DURUM_FILE": root / "guncelleme.durum",
+            "OBHUT_NESIL": "3", "DNS_PORT": "53", "CADDY_HTTP_PORT": "80", "SSH_PUBLIC_PORT": "22", "TAILSCALE_UDP_PORT": "41641",
+            "WG_NETWORKS_FILE": self.networks, "WG_STOPPED_FILE": root / "wg-stopped", "WG_NETWORKS_MAX": "9",
+            "WG_CLIENT_DNS_DEFAULT": "1.1.1.1", "WG_CLIENT_KEEPALIVE_DEFAULT": "21", "WG_MTU": "1420",
+            "WG_PORT_DEFAULT": "61001", "WG_PORT_NEXT": "61020"}
         with self.state.open("a") as fh:
-            fh.write("UYGULAMA_STATE_DIR=%s\nUYGULAMA_VERI_DIR=%s\n" % (values["UYGULAMA_STATE_DIR"], values["UYGULAMA_VERI_DIR"]))
-        app_fixtures.record(dict(values, STATE_FILE=str(self.state)))
-        (Path(values["UYGULAMA_VERI_DIR"]) / "notlar" / "uploads").mkdir(parents=True)
-        registry = {"root": "/srv", "items": [{"id": "abc", "path": "media/filmler", "name": "filmler",
-                                               "connections": {"tailscale": {"enabled": True, "permission": "rw", "expires": None}}}]}
-        with patch.object(panel.master_shares, "Manager") as manager, patch.object(panel.subprocess, "run",
-                                                                                   side_effect=AssertionError("no command")):
-            manager.return_value.read.return_value = registry
-            answer = self.get("depolama")
-        self.assertEqual(answer["kok"], os.path.realpath(str(self.root)))
-        self.assertEqual(answer["kullananlar"], [
-            {"yol": "/srv/media", "id": "notlar", "ad": "notlar", "tur": "uygulama", "hedef": "web: /media", "yazilabilir": False},
-            {"yol": "/srv/media/filmler", "id": "paylasim", "ad": "filmler", "tur": "paylasim", "hedef": "/s/abc/", "yazilabilir": True}])
-        # Each application's data folders (A5) with their sizes; one the walk did not find says so.
-        [data] = answer["uygulamalar"]
-        self.assertEqual((data["ad"], data["yol"], data["neden"]), ("notlar", str(Path(values["UYGULAMA_VERI_DIR"]) / "notlar"), ""))
-        self.assertIsInstance(data["boyut"], int)
-        self.assertEqual([(f["ad"], f["hedefler"], f["boyut"] is None, f["neden"]) for f in data["klasorler"]],
-                         [("db-data", ["db: /var/lib/db"], True, "Klasör yok."), ("uploads", ["web: /app/uploads"], False, "")])
-        self.assertEqual(answer["hatalar"], [])
+            fh.write("".join("%s=%s\n" % kv for kv in values.items()))
+        self.networks.write_text(NET + "\n")
+        self.serve()
+        self.covered, self.commands = set(), []
+        settings = panel.master_settings
+        for target, name, value in ((settings, "boot_id", lambda: "boot-a"),
+                                    (settings, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, "", "")),
+                                    (panel.subprocess, "run", self.fake_run), (self.p, "unit_active", lambda unit: False),
+                                    (self.p, "health_cmd", lambda argv, timeout=10: (None, "")), (self.p, "run_tool", self.wg_tool),
+                                    (self.p, "settings_run", self.worker)):
+            patch.object(target, name, side_effect=value).start()
+        self.addCleanup(patch.stopall)
 
-    def raw_post(self, path, body):
-        status, _headers, raw = test_resources.unix_get(
-            self.sock, path, {"X-Konsol": "1", "Content-Type": "application/json"}, method="POST", body=body)
-        return status, raw
+    def fake_run(self, argv, **_kwargs):
+        """systemd-run (the repair, the update and the reboot start as units) and journalctl; nothing else runs."""
+        self.commands.append(list(argv))
+        if argv[0] == "journalctl":
+            return subprocess.CompletedProcess(argv, 0, "2026-12-11T10:00:00+0000 sunucu master-onar[1]: tamam\n".encode(), b"")
+        self.assertEqual(argv[0], "systemd-run", argv)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
 
-    def test_the_inspector_dry_run_from_the_table(self):
-        # DD-271 (phase 2): a whole file fits in the request, nothing is run or written, no secret value comes back.
-        text = (FIXTURES / "notlar-compose.yaml").read_text()
-        answers = {"name": "notlar", "answers": {
-            "var:NOTLAR_VERSION": {"value": "1.5"}, "var:BASE_URL": {"value": ""}, "var:DB_PASSWORD": {"value": "Gizli-7f3a9"},
-            "var:LOG_LEVEL": {"value": "debug"}, "port:web:3000/tcp": {"use": "caddy", "tailscale_name": "notlar"},
-            "mount:web:/app/uploads": {"to": "app"},
-            "mount:web:/media/notlar": {"to": "srv", "path": "/srv/media/notlar", "read_only": True},
-            "start:web": {"mode": "direct"}, "mount:db:/var/lib/postgresql/data": {"to": "app"}, "start:db": {"mode": "root"}}}
-        route = next(r for r in master_api.ROUTES if r.name == "uygulama_denetle")
-        handler = panel.Handler.api_uygulama_denetle
+    def wg_tool(self, argv, binary=False, timeout=120):
+        """master-wg: one network with one device; every change succeeds."""
+        if argv[-1] == "nets":
+            return 0, NET + "\t1\t1\n", ""
+        if argv[1:] == ["--if", "wg0", "info"]:
+            return 0, PEER + "\n", ""
+        if "add" in argv:
+            return 0, "telefon\t10.8.0.3\n", ""
+        if binary:
+            return 0, b"\x89PNG\r\n\x1a\nDATA", ""
+        if "profile" in argv:
+            return 0, "[Interface]\nAddress = 10.8.0.2/32\n", ""
+        return 0, "", ""
 
-        def guarded(self, user, data):
-            # While the handler runs (the gates before it read state.env), no file is opened.
-            with patch("builtins.open", side_effect=AssertionError("nothing is read or written")), \
-                    patch.object(panel.os, "open", side_effect=AssertionError("nothing is read or written")):
-                return handler(self, user, data)
-        with patch.object(panel.subprocess, "run", side_effect=AssertionError("no command may run")), \
-                patch.object(panel.subprocess, "Popen", side_effect=AssertionError("no command may run")), \
-                patch.object(panel.Handler, "api_uygulama_denetle", guarded):
-            status, answer = self.post("uygulama_denetle", {"metin": text})
-            self.assertEqual((status, set(answer)), (200, {"inceleme"}))
-            self.assertEqual((answer["inceleme"]["format"], answer["inceleme"]["refusals"]), ("compose", []))
-            self.assertIn("var:DB_PASSWORD", [q["id"] for q in answer["inceleme"]["questions"]])
-            status, raw = self.raw_post(route.path, json.dumps({"metin": text, "yanitlar": answers}).encode())
-        self.assertEqual(status, 200, raw)
+    def worker(self, action, data, shares=False):
+        """The settings and share workers in this process (master-panel runs them as transient units)."""
+        if shares:
+            return 200, panel.master_shares.Manager(str(self.state)).public()
+        m = panel.master_settings.Manager(str(self.state))
+        try:
+            with m.locked():
+                return 200, m.rollback(manual=True) if action == "rollback" else getattr(m, action)(data)
+        except panel.master_settings.SettingsError as err:
+            return 400, {"error": str(err)}
+
+    def pending(self, phase):
+        """A change waiting for its confirmation (or a stuck rollback), as the worker writes it."""
+        record = {"id": os.urandom(16).hex(), "boot": "boot-a", "until": time.monotonic() + 60, "phase": phase,
+                  "candidate": panel.master_settings.DEFAULT, "changes": {"dns": False, "domain": False, "wireguard": False},
+                  "files": {}, "old_domain": "test", "files_active": False}
+        if phase == "stuck":
+            record.update(attempts=5, error="geri alınamadı")
+        (self.root / "pending.json").write_text(json.dumps(record))
+        return record["id"]
+
+    def answer(self, name, query="", body=None, headers=None):
+        route = next(r for r in master_api.ROUTES if r.name == name)
+        sent = dict({"X-Konsol": "1"}, **(headers or {}))
+        if body is not None:
+            sent["Content-Type"] = "application/json"
+        status, head, raw = test_resources.unix_get(self.sock, concrete(route) + query, sent, method=route.method,
+                                                    body=None if body is None else json.dumps(body).encode())
+        self.assertEqual(status, route.status, (name, raw[:300]))
+        self.assertEqual(head["Cache-Control"], "no-store")
+        self.covered.add(name)
+        if route.content != master_api.JSON:
+            self.assertTrue(head["Content-Type"].startswith(route.content), head["Content-Type"])
+            return raw
+        self.assertEqual(head["Content-Type"], "application/json; charset=utf-8")
         reply = json.loads(raw)
         master_api.check(route.reply, reply)
-        self.assertEqual(set(reply), {"inceleme", "tanim"})
-        self.assertNotIn(b"Gizli-7f3a9", raw)
-        env = {e["name"]: e for e in reply["tanim"]["services"][0]["environment"]}
-        self.assertEqual((env["DB_PASSWORD"], env["LOG_LEVEL"]),
-                         ({"name": "DB_PASSWORD", "secret": "notlar-db-password"}, {"name": "LOG_LEVEL", "value": "debug"}))
-        # Answers the checker refuses come back by question, without a definition.
-        answers["answers"]["port:web:3000/tcp"] = {"use": "caddy", "tailscale_name": "panel"}
-        answers["answers"].pop("start:db")
-        status, answer = self.post("uygulama_denetle", {"metin": text, "yanitlar": answers})
-        self.assertEqual((status, set(answer)), (200, {"inceleme", "hatalar"}))
-        self.assertEqual(set(answer["hatalar"]), {"port:web:3000/tcp", "start:db"})
-        # A refused file is an inspection, not an error.
-        status, answer = self.post("uygulama_denetle", {"metin": (FIXTURES / "unsafe-compose.yaml").read_text()})
-        self.assertEqual((status, len(answer["inceleme"]["refusals"])), (200, 8))
-        status, answer = self.post("uygulama_denetle", {"metin": "services: ["})
-        self.assertEqual((status, answer["inceleme"]["format"], answer["inceleme"]["refusals"][0]["line"]), (200, None, 1))
+        return reply
 
-    def test_the_inspector_takes_a_whole_file_and_no_more(self):
-        route = next(r for r in master_api.ROUTES if r.name == "uygulama_denetle")
-        padding = "# %s\n" % ("x" * 76)
-        big = (FIXTURES / "ornek-compose.yaml").read_text() + padding * 2500
-        self.assertGreater(len(big), 3 * 65536)
-        status, answer = self.post("uygulama_denetle", {"metin": big})
-        self.assertEqual((status, answer["inceleme"]["refusals"]), (200, []), "larger than the usual body limit")
-        status, answer = self.post("uygulama_denetle", {"metin": "#" * (256 * 1024 + 1)})
-        self.assertEqual(status, 400)
-        self.assertIn("256 KiB", answer["error"])
-        status, raw = self.raw_post(route.path, json.dumps({"metin": "\n" * (route.body_limit // 2)}).encode())
-        self.assertEqual(status, 400, "the body limit holds before anything is parsed")
-        self.assertIn("JSON", json.loads(raw)["error"])
-        status, raw = self.raw_post(route.path, b'{"metin": "\\ud800"}')
-        self.assertEqual(status, 400, raw)
-        for bad in ({"metin": 5}, {"metin": "x", "extra": 1}, {"metin": "x", "yanitlar": {"name": "x"}},
-                    {"metin": "x", "yanitlar": {"name": "x", "answers": {"start:a": {"mode": 1}}}}):
-            with self.subTest(bad=bad):
-                self.assertEqual(self.post("uygulama_denetle", bad)[0], 400)
-        # Every other route keeps the usual limit.
-        status, raw = self.raw_post("/api/konsol/oturum/cikis", json.dumps({"x": "y" * 70000}).encode())
-        self.assertEqual(status, 400)
-        self.assertIn("JSON", json.loads(raw)["error"])
+    def stream(self):
+        """The live events until the stream ends: each frame has its declared shape."""
+        route = next(r for r in master_api.ROUTES if r.name == "olaylar")
+        with patch.object(panel, "STREAM_SECONDS", 1.5), socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(10)
+            client.connect(self.sock)
+            client.sendall(b"GET /api/konsol/olaylar HTTP/1.1\r\nHost: panel.test\r\nX-Konsol: 1\r\n\r\n")
+            raw = b""
+            while chunk := client.recv(65536):
+                raw += chunk
+        head, _, body = raw.decode("utf-8").partition("\r\n\r\n")
+        self.assertTrue(head.startswith("HTTP/1.1 200 "), head)
+        seen = []
+        for block in body.split("\n\n"):
+            fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line and not line.startswith(":"))
+            if "event" in fields:
+                master_api.check(route.events[fields["event"]], json.loads(fields["data"]))
+                seen.append(fields["event"])
+        self.assertEqual(seen[-1], "kapat")
+        self.assertIn("kaynaklar", seen)
+        self.covered.add("olaylar")
+
+    def test_every_route_answers_with_its_declared_shape(self):
+        self.assertEqual(self.answer("kaynaklar")["domain"], "test")
+        self.assertIn(self.answer("saglik")["status"], ("warn", "bad"), "no command answers here")
+        self.assertEqual(self.answer("etkinlik"), {"items": []})
+        self.assertEqual(self.answer("bekleyen"), {"bekleyen": None})
+        self.assertEqual(self.answer("onarim"), {"calisiyor": False, "rapor": None, "kurulu": True})
+        self.assertEqual(self.answer("onarim_baslat", body={"kip": "denetle"}), {"kip": "denetle"})
+        self.assertEqual(self.answer("onarim_gunlugu", "?sure=7g").decode(), "2026-12-11T10:00:00+0000 sunucu master-onar[1]: tamam\n")
+        self.assertEqual(self.commands[-1][:5], ["journalctl", "--since", "-7d", "-t", "master-onar"])
+        with patch.object(self.p.updates, "latest", return_value={"at": 7, "ok": True, "son": "2026.12.11-v3-1", "nesil": 3,
+                                                                  "commit": "a" * 40, "hata": ""}):
+            update = self.answer("guncelleme")
+        self.assertEqual((update["son"], update["is"]["durum"]), ("2026.12.11-v3-1", "yok"))
+        with patch.object(self.p.updates, "check_start", return_value=("a" * 40, "2026.12.11-v3-1")):
+            self.assertEqual(self.answer("guncelleme_baslat", body={"surum": "2026.12.11-v3-1", "commit": "a" * 40}),
+                             {"surum": "2026.12.11-v3-1"})
+        self.assertEqual(self.answer("yeniden_baslat", body={}), {"sure": panel.REBOOT_DELAY_SECONDS})
+        # Yerel adlar and the settings transaction, with the real settings worker in this process.
+        names = self.answer("adlar")
+        self.assertEqual([(n["ad"], n["kaynak"]) for n in names["adlar"]], [("panel.test", "base"), ("paylas.test", "paylasim")])
+        dns = {"records": [{"name": "nas.test", "target": "192.0.2.5", "enabled": True}], "forward": False, "servers": []}
+        plan = self.answer("ayarlar_plan", body={"revision": names["revizyon"], "dns": dns})
+        self.assertEqual((plan["onay_sn"], plan["degisiklikler"][0]["nesne"]), (0, "nas.test"))
+        self.assertEqual(self.answer("ayarlar_uygula", body={"revision": names["revizyon"], "dns": dns}),
+                         {"pending": None, "committed": True})
+        pending = self.pending("awaiting")
+        self.assertEqual(self.answer("bekleyen")["bekleyen"]["phase"], "awaiting")
+        tailnet = {"X-Forwarded-For": "100.64.0.9"}
+        with patch.object(panel, "own_address", return_value=False):
+            self.assertEqual(self.answer("ayarlar_onayla", body={"id": pending}, headers=tailnet), {"ok": True})
+            self.assertEqual(self.answer("ayarlar_geri_al", body={"id": self.pending("awaiting")}, headers=tailnet), {"ok": True})
+            self.assertEqual(self.answer("ayarlar_birak", body={"id": self.pending("stuck"), "confirm": "onayla"}, headers=tailnet),
+                             {"ok": True})
+        self.assertFalse((self.root / "pending.json").exists())
+        # Dosyalar: the shares (the real manager's view of an empty registry) and the folders they use.
+        shares = self.answer("paylasimlar")
+        self.assertEqual((shares["host"], shares["items"]), ("http://100.64.0.2:61010", []))
+        self.answer("paylasim_kaydet", body={"path": "media/filmler", "username": "film", "password": "x" * 12, "enabled": True,
+                                             "permission": "ro", "days": 7})
+        self.answer("paylasim_kaldir", body={"id": "abc"})
+        self.assertEqual(self.answer("depolama")["kullananlar"], [])
+        # WireGuard.
+        state = self.answer("wireguard")
+        self.assertEqual([n["iface"] for n in state["networks"]], ["wg0"])
+        self.assertEqual(len(state["revizyon"]), 64)
+        self.assertEqual(self.answer("wireguard_cihaz_ekle", body={"name": "telefon", "dns": "1.1.1.1", "keepalive": 21, "mtu": 1420}),
+                         {"name": "telefon", "ipv4": "10.8.0.3"})
+        self.answer("wireguard_ag_ayarlar", body={"dns": "9.9.9.9", "revision": "a" * 64, "label": "Ev"})
+        self.answer("wireguard_cihaz_dns", body={"dns": "9.9.9.9"})
+        self.answer("wireguard_cihaz_keepalive", body={"keepalive": 25})
+        self.answer("wireguard_cihaz_durum", body={"on": False})
+        self.answer("wireguard_cihaz_kaldir", body={})
+        self.assertIn(b"[Interface]", self.answer("wireguard_profil"))
+        self.assertTrue(self.answer("wireguard_qr").startswith(b"\x89PNG"))
+        self.stream()
+        self.assertEqual(self.covered, {r.name for r in master_api.ROUTES})
+        # The starts ran as their own units, nothing else.
+        self.assertEqual(sorted(c[1] for c in self.commands if c[0] == "systemd-run"),
+                         ["--unit=master-guncelle.service", "--unit=master-onar.service", "--unit=" + panel.REBOOT_UNIT])
+
+    def test_storage_lists_the_folders_shares_use(self):
+        # DD-267: Dosyalar → Depolama reads the share registry (one policy per folder); a writable share says so.
+        registry = {"root": "/srv", "items": [
+            {"id": "abc", "path": "media/filmler", "name": "filmler", "enabled": True, "permission": "rw"},
+            {"id": "def", "path": "media/diziler", "name": "", "enabled": False, "permission": "rw"}]}
+        with patch.object(panel.master_shares, "Manager") as manager:
+            manager.return_value.read.return_value = registry
+            answer = self.answer("depolama")
+        self.assertEqual(answer["kok"], os.path.realpath(str(self.root)))
+        self.assertEqual(answer["kullananlar"], [
+            {"yol": "/srv/media/diziler", "id": "paylasim", "ad": "media/diziler", "tur": "paylasim", "hedef": "/s/def/",
+             "yazilabilir": False},
+            {"yol": "/srv/media/filmler", "id": "paylasim", "ad": "filmler", "tur": "paylasim", "hedef": "/s/abc/", "yazilabilir": True}])
+        self.assertEqual(answer["hatalar"], [])
+        with patch.object(panel.master_shares, "Manager", side_effect=panel.master_shares.ShareError("bozuk")):
+            answer = self.answer("depolama")
+        self.assertEqual((answer["kullananlar"], answer["hatalar"]), ([], ["Paylaşım kaydı okunamadı."]))
+
+    def test_a_body_of_another_shape_is_refused_before_the_handler(self):
+        with patch.object(self.p, "settings_run", side_effect=AssertionError("must not run")):
+            for body in ({"revision": "r", "firewall": []}, {"revision": "r", "web": {}}, {"revision": "r", "erisim": {}},
+                         {"revision": "r", "domain": "ev", "kanal": "tailscale"}):
+                with self.subTest(body=body):
+                    status, _head, raw = test_resources.unix_get(
+                        self.sock, "/api/konsol/ayarlar/uygula", {"X-Konsol": "1", "Content-Type": "application/json"},
+                        method="POST", body=json.dumps(body).encode())
+                    self.assertEqual(status, 400)
+                    self.assertIn("İstek biçimi geçersiz", json.loads(raw)["error"])
+
+    def test_a_confirmation_from_the_server_itself_is_refused(self):
+        # Without Caddy's X-Forwarded-For the client is "yerel": the worker refuses it and the change keeps waiting.
+        pending = self.pending("awaiting")
+        status, _head, raw = test_resources.unix_get(self.sock, "/api/konsol/ayarlar/onayla",
+                                                     {"X-Konsol": "1", "Content-Type": "application/json"}, method="POST",
+                                                     body=json.dumps({"id": pending}).encode())
+        self.assertEqual((status, json.loads(raw)["error"]), (400, "Yönetim istemcisinin adresi doğrulanamadı."))
+        self.assertEqual(json.loads((self.root / "pending.json").read_text())["phase"], "awaiting")
+
+    def test_a_repair_report_has_the_declared_shape(self):
+        # master-onar's report as it writes it; one left "calisiyor" by a unit that is gone reads as failed, halfway.
+        (self.root / "onarim.json").write_text(json.dumps({
+            "durum": "calisiyor", "kip": "onar", "kaynak": "konsol", "baslangic": 1, "bitis": None,
+            "adimlar": [{"id": "duvar", "ad": "Güvenlik duvarı", "durum": "onarildi", "detay": "kurallar yeniden kuruldu"}]}))
+        report = self.answer("onarim")["rapor"]
+        self.assertEqual((report["durum"], report["yarida"]), ("hata", True))
 
     def test_a_real_health_reply_has_the_declared_shape(self):
         # Commands that do not exist on the test machine read as failed checks, not as a broken reply.
-        with patch.object(self.p, "health_cmd", return_value=(None, "")):
-            master_api.check(master_api.ref("Saglik"), self.p.health_compute())
+        master_api.check(master_api.ref("Saglik"), self.p.health_compute())
 
 
-class OnlyTheTableAnswers(Fixture):
-    """DD-271 (rebuild.md §2.3, §7.4): no request reaches the backend outside the route table except the
-    session check Caddy asks and the sign-in POST. With the table emptied, every other path is 404 and
-    no handler runs."""
+class DeviceCheckTests(Fixture):
+    """Caddy asks /cihaz-denetle before every panel request (pages, files, API): 204 lets it through. Over
+    the socket without Caddy's X-Forwarded-For it is the server itself (root, the installer's probe); through
+    Caddy the client must be another Tailscale device. The Host gate stays in front."""
 
     def setUp(self):
         super().setUp()
+        self.serve()
+        patch.object(panel, "own_address", side_effect=lambda ip: str(ip) in ("100.66.81.14", "127.0.0.1")).start()
+        self.addCleanup(patch.stopall)
 
-        class Handler(panel.Handler):
-            def log_message(self, *_args):
-                pass
-        Handler.panel = self.p
-        _server, self.sock = test_resources.start_unix(self, Handler)
+    def ask(self, headers, method="GET"):
+        if method == "POST":
+            headers = dict(headers, **{"Content-Type": "application/json"})
+        return test_resources.unix_get(self.sock, "/cihaz-denetle", headers, method=method, body=b"{}" if method == "POST" else None)
+
+    def test_the_socket_itself_passes_without_a_forwarding_header(self):
+        status, head, raw = self.ask({})
+        self.assertEqual((status, raw, head["Content-Length"]), (204, b"", "0"), "no X-Konsol: a page load carries none")
+        self.assertEqual(head["Cache-Control"], "no-store")
+
+    def test_a_remote_tailnet_device_passes(self):
+        # Caddy appends the client it saw; the last entry is the one the backend reads.
+        for forwarded in ("100.64.0.9", "fd7a:115c:a1e0::9", "::ffff:100.64.0.9", "203.0.113.5, 100.64.0.9"):
+            with self.subTest(forwarded=forwarded):
+                self.assertEqual(self.ask({"X-Forwarded-For": forwarded})[0], 204)
+
+    def test_any_other_client_is_refused(self):
+        for forwarded in ("203.0.113.5", "100.66.81.14", "::ffff:100.66.81.14", "127.0.0.1", "10.8.0.2", "fdcc::2",
+                          "100.64.0.9, 203.0.113.5", "yerel", ""):
+            with self.subTest(forwarded=forwarded):
+                status, _head, raw = self.ask({"X-Forwarded-For": forwarded})
+                self.assertEqual((status, json.loads(raw)["error"]),
+                                 (403, "Konsol yalnız başka bir Tailscale cihazından kullanılır"))
+
+    def test_an_unknown_host_is_refused(self):
+        for host in ("evil.test", "panel.test.evil.test", "panel.ev", "100.64.0.2", "localhost", ""):
+            for forwarded in ({}, {"X-Forwarded-For": "100.64.0.9"}):
+                with self.subTest(host=host, forwarded=forwarded):
+                    status, _head, raw = self.ask(dict(forwarded, Host=host))
+                    self.assertEqual((status, json.loads(raw)["error"]), (403, "bu adresten erişilemez"))
+
+    def test_only_get_and_head_answer(self):
+        self.assertEqual(self.ask({}, "HEAD")[0], 204)
+        self.assertEqual(self.ask({}, "POST")[0], 404)
+        self.assertEqual(test_resources.unix_get(self.sock, "/cihaz-denetle/x", {})[0], 404)
+
+
+class OnlyTheTableAnswers(Fixture):
+    """No request reaches the backend outside the route table except the device check Caddy asks. With the
+    table emptied, every other path is 404 and no handler runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.serve()
 
     def request(self, method, path, body=None):
         headers = {"X-Konsol": "1"}
@@ -320,43 +445,47 @@ class OnlyTheTableAnswers(Fixture):
 
     def test_nothing_outside_the_table_answers(self):
         paths = sorted({concrete(r) for r in master_api.ROUTES} | {
-            "/", "/api", "/api/konsol", "/api/konsol/", "/api/x/y", "/api/state", "/giris.html",
-            "/api/konsol/oturum/giris", "/oturum-denetle/x", "/api/konsol/erisim/x", "/api/konsol/wireguard/nets/wg0"})
-        empty = (None, None)
-        with patch.object(panel.master_api, "match", return_value=empty) as match, \
+            "/", "/api", "/api/konsol", "/api/konsol/", "/api/x/y", "/api/state", "/giris.html", "/oturum-denetle",
+            "/api/konsol/oturum", "/api/konsol/oturum/giris", "/cihaz-denetle/x", "/api/konsol/erisim/x",
+            "/api/konsol/wireguard/nets/wg0"})
+        with patch.object(panel.master_api, "match", return_value=(None, None)) as match, \
                 patch.object(panel.subprocess, "run", side_effect=AssertionError("no handler may run")):
             for path in paths:
                 for method, body in (("GET", None), ("HEAD", None), ("POST", b"{}")):
-                    if (method, path) == ("POST", "/api/konsol/oturum/giris"):
-                        continue
                     with self.subTest(method=method, path=path):
                         self.assertEqual(self.request(method, path, body)[0], 404)
         self.assertTrue(match.called)
 
-    def test_removed_reads_are_404(self):
-        # Rebuild §2.2: no screen read the old folder picker; its route is gone. (A container's detail came back with
-        # its page, DD-294: GET …/konteynerler/ayrinti.)
-        paths = ("/api/konsol/ayarlar/klasorler", "/api/konsol/ayarlar/klasorler?path=/srv")
+    def test_removed_routes_are_404(self):
+        # Generation 3 removed the account and sign-in, the access rows, the applications and Podman, the firewall
+        # view, İşlem geçmişi, Gelişmiş and Sistem dosyaları: nothing answers on their paths.
+        reads = ("/oturum-denetle", "/api/konsol/oturum", "/api/konsol/erisim", "/api/konsol/islemler", "/api/konsol/gelismis",
+                 "/api/konsol/uygulamalar", "/api/konsol/konteynerler", "/api/konsol/guvenlik-duvari", "/api/konsol/ayarlar",
+                 "/api/konsol/ayarlar/klasorler", "/api/sistem/liste")
+        writes = ("/api/konsol/oturum/giris", "/api/konsol/oturum/cikis", "/api/konsol/hesap/parola", "/api/konsol/uygulama/denetle",
+                  "/api/konsol/paylasim/wan")
         with patch.object(panel.subprocess, "run", side_effect=AssertionError("no handler may run")):
-            for path in paths:
-                self.assertIsNone(master_api.find("GET", path.partition("?")[0]), path)
+            for path in reads:
+                self.assertIsNone(master_api.find("GET", path), path)
                 for method in ("GET", "HEAD"):
                     with self.subTest(method=method, path=path):
                         self.assertEqual(self.request(method, path)[0], 404)
-        self.assertFalse(hasattr(panel.Handler, "api_klasorler"))
+            for path in writes:
+                self.assertIsNone(master_api.find("POST", path), path)
+                with self.subTest(path=path):
+                    self.assertEqual(self.request("POST", path, b'{"kullanici": "x", "parola": "y"}')[0], 404)
+        for name in ("session", "auth", "public_open", "settings", "actions", "containers", "erisim"):
+            self.assertFalse(hasattr(panel.Panel, name), name)
 
-    def test_the_two_exceptions_answer_without_the_table(self):
+    def test_the_device_check_answers_without_the_table(self):
         with patch.object(panel.master_api, "match", side_effect=AssertionError("not through the table")):
-            status, _raw = self.request("GET", "/oturum-denetle")
-            self.assertNotEqual(status, 404)
-            status, raw = self.request("POST", "/api/konsol/oturum/giris", b'{"kullanici": "x", "parola": "y"}')
-            self.assertNotEqual(status, 404, raw)
+            self.assertEqual(self.request("GET", "/cihaz-denetle")[0], 204)
 
     def test_other_methods_are_not_implemented(self):
         self.assertEqual({name for name in dir(panel.Handler) if name.startswith("do_")}, {"do_GET", "do_HEAD", "do_POST"})
         for method in ("PUT", "DELETE", "PATCH", "OPTIONS"):
             with self.subTest(method=method):
-                self.assertEqual(self.request(method, "/api/konsol/erisim")[0], 501)
+                self.assertEqual(self.request(method, "/api/konsol/kaynaklar")[0], 501)
 
 
 if __name__ == "__main__":

@@ -48,13 +48,12 @@ class HealthTests(unittest.TestCase):
         return self.outputs[argv[0]]
 
     def units(self, env=None):
-        with patch.object(self.p, "health_cmd", side_effect=self.cmd), \
-                patch.object(panel.pwd, "getpwuid", return_value=types.SimpleNamespace(pw_name="downloads")):
+        with patch.object(self.p, "health_cmd", side_effect=self.cmd):
             return self.p.health_units(self.env if env is None else env)
 
     def test_core_units_are_required_even_with_no_failed_units(self):
         expected = {"tailscaled.service", "dnsmasq.service", "caddy.service", "master-firewall.service",
-                    "master-panel.service", "master-files-panel.service", "master-sistem-dosya.service", "master-paylasim.service",
+                    "master-panel.service", "master-files-panel.service", "master-paylasim.service",
                     "refresh-tailnet-config.timer", "master-duvar-denetim.timer", "master-share-network.timer"}
         self.assertEqual(self.units()[0], "ok")
         shown = set(self.calls[-1][0][4:])
@@ -81,15 +80,6 @@ class HealthTests(unittest.TestCase):
         status, detail = self.units()
         self.assertEqual(status, "bad")
         self.assertIn("example.service", detail)
-
-    def test_a_failed_application_unit_is_listed_like_any_failed_unit(self):
-        # DD-271 (phase 3): an application's units are ordinary units; a stopped application's are inactive, not failed.
-        self.failed = (0, "konsol-notlar_web.service loaded failed failed Konsol uygulaması notlar: web\n")
-        status, detail = self.units()
-        self.assertEqual(status, "bad")
-        self.assertIn("konsol-notlar_web.service", detail)
-        self.assertFalse([u for argv, _ in self.calls if argv[:2] == ["systemctl", "show"] for u in argv if u.startswith("konsol-")],
-                         "only the base's own units are required to run")
 
     def test_nonzero_missing_malformed_and_timeout_probes_never_pass(self):
         for response in ((1, ""), (None, ""), (0, ""), (0, "Id=caddy.service\nActiveState=active\n")):
@@ -156,32 +146,42 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(status, "warn")
         self.assertIn("WireGuard ağ kaydı okunamadı", detail)
 
-    def compute(self, settings_error=None, shares_error=None, disk_error=False):
+    def compute(self, settings_error=None, pending=None, disk_error=False):
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(self.p, "health_cmd", side_effect=self.cmd))
             stack.enter_context(patch.object(self.p, "health_reboot", return_value=("ok", "same kernel")))
             manager = stack.enter_context(patch.object(panel.master_settings, "Manager"))
-            manager.return_value.status.return_value = {"pending": None}
-            manager.return_value.status.side_effect = settings_error
-            shares = stack.enter_context(patch.object(panel.master_shares, "Manager"))
-            shares.return_value.wan_info.return_value = {"available": True}
-            shares.return_value.read.return_value = {"items": []}
-            shares.return_value.read.side_effect = shares_error
+            manager.return_value.pending_view.return_value = pending
+            manager.return_value.pending_view.side_effect = settings_error
             if disk_error:
                 stack.enter_context(patch.object(panel.os, "statvfs", side_effect=OSError("unreadable")))
             data = self.p.health_compute()
             return data, {c["id"]: c for c in data["checks"]}
 
+    def test_the_checks_are_the_base_s_own(self):
+        # Generation 3: no internet side (no WAN share or certificate check), no application or container check.
+        data, checks = self.compute()
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual({key for key in checks if not key.startswith("disk:")},
+                         {"units", "tailscale", "firewall", "reboot", "clock", "settings"})
+        # The server root's disk is shown once, after the system disk, unless it is the same file system.
+        self.assertIn({key for key in checks if key.startswith("disk:")}, ({"disk:/"}, {"disk:/", "disk:" + str(self.root)}))
+        resources.panel.master_api.check(resources.panel.master_api.ref("Saglik"), data)
+
+    def test_a_pending_change_warns_and_a_stuck_rollback_is_red(self):
+        checks = self.compute(pending={"id": "a" * 32, "phase": "awaiting", "seconds": 40})[1]
+        self.assertEqual(checks["settings"]["status"], "warn")
+        checks = self.compute(pending={"id": "a" * 32, "phase": "stuck", "seconds": 0, "attempts": 5, "error": "x"})[1]
+        self.assertEqual(checks["settings"]["status"], "bad")
+
     def test_aggregate_unknowns_are_visible_and_firewall_failclosed_stays_red(self):
         self.assertEqual(self.compute()[0]["status"], "ok")
         for key, kwargs in (("settings", dict(settings_error=panel.master_settings.SettingsError("bad registry"))),
-                            ("wan", dict(shares_error=panel.master_shares.ShareError("bad registry"))),
+                            ("settings", dict(settings_error=OSError("unreadable"))),
                             ("disk:/", dict(disk_error=True))):
             data, checks = self.compute(**kwargs)
             self.assertNotEqual(data["status"], "ok")
             self.assertEqual(checks[key]["status"], "warn")
-            if key == "wan":
-                self.assertIn("bad registry", checks[key]["detail"])
         self.outputs["master-firewall"] = (1, "degraded policy; invalid registry")
         data, checks = self.compute()
         self.assertEqual((data["status"], checks["firewall"]["status"]), ("bad", "bad"))

@@ -6,11 +6,12 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
 import test_resources
-from test_overview import Fixture
 
 DATA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DATA / "panel"))
@@ -21,7 +22,7 @@ class FakeKonsol:
     """Answers GETs from `reads` (a route → reply or an ObhutError) and records POSTs."""
 
     def __init__(self, reads, replies=None):
-        self.reads, self.replies, self.posts, self.timeouts = reads, replies or {}, [], []
+        self.reads, self.replies, self.posts = reads, replies or {}, []
 
     def get(self, route):
         value = self.reads[route]
@@ -29,9 +30,8 @@ class FakeKonsol:
             raise value
         return value
 
-    def post(self, route, data, timeout=None):
+    def post(self, route, data):
         self.posts.append((route, data))
-        self.timeouts.append(timeout)
         return self.replies.get(route, {"ok": True})
 
 
@@ -44,38 +44,6 @@ def run(argv, konsol, root=True):
     return code, out.getvalue(), err.getvalue()
 
 
-# GET /api/konsol/uygulamalar items (DD-271, phase 3): applications by name with their services.
-APPS = {"items": [
-    {"ad": "medya", "durum": "calisiyor", "servisler": [{"ad": "web", "durum": "calisiyor"}, {"ad": "db", "durum": "calisiyor"}],
-     "eylemler": ["durdur", "yeniden-baslat", "guncelle"], "revizyon": "a" * 32},
-    {"ad": "notlar", "durum": "durduruldu", "servisler": [{"ad": "app", "durum": "durduruldu"}],
-     "eylemler": ["baslat"], "revizyon": "b" * 32}]}
-# GET /api/konsol/erisim (rebuild phase 4): Konsol's and WebDAV's rows, an application's three ports and a row
-# that is no access row (SSH).
-ERISIM = {"revizyon": "v1", "hatalar": [], "hizmetler": [
-    {"id": "panel", "tur": "konsol", "uygulama": None, "anahtar": None, "satir": None,
-     "web": {"tail": True, "enabled": True, "domain": "konsol.example.org"},
-     "tailscale": {"durum": "acik", "adresler": ["panel.ev"]}, "internet": {"durum": "acik", "adresler": ["konsol.example.org"]}},
-    {"id": "paylasim", "tur": "paylasim", "uygulama": None, "anahtar": None, "satir": None,
-     "web": {"tail": True, "enabled": False, "domain": "dav.example.org"},
-     "tailscale": {"durum": "acik", "adresler": ["paylas.ev"]}, "internet": {"durum": "kapali", "adresler": []}},
-    {"id": "uygulama:notlar:web:8080/tcp", "tur": "uygulama", "uygulama": "notlar", "anahtar": "web:8080/tcp", "web": None,
-     "satir": {"tur": "adres", "ad": "notlar", "tailscale_portu": 8080, "internet": "notlar.example.org"},
-     "tailscale": {"durum": "acik", "adresler": ["notlar.ev"]}, "internet": {"durum": "acik", "adresler": ["notlar.example.org"]}},
-    {"id": "uygulama:notlar:web:6881/udp", "tur": "uygulama", "uygulama": "notlar", "anahtar": "web:6881/udp", "web": None,
-     "satir": {"tur": "ham", "kapsam": "internet", "port": 6881},
-     "tailscale": {"durum": "kapali", "adresler": []}, "internet": {"durum": "acik", "adresler": ["203.0.113.10:6881/udp"]}},
-    {"id": "uygulama:notlar:web:7000/tcp", "tur": "uygulama", "uygulama": "notlar", "anahtar": "web:7000/tcp", "web": None,
-     "satir": {"tur": "ham", "kapsam": "tailscale", "port": 7000},
-     "tailscale": {"durum": "acik", "adresler": ["100.64.0.2:7000/tcp"]}, "internet": {"durum": "kapali", "adresler": []}},
-    {"id": "sistem:ssh", "tur": "sistem", "internet": {"durum": "acik", "adresler": ["203.0.113.10:22/tcp"]}}]}
-
-
-def obhut_worker_seconds():
-    import master_settings
-    return master_settings.ERISIM_WORKER_SECONDS
-
-
 class CommandTests(unittest.TestCase):
     def test_status_reads_the_backend_and_falls_back_to_systemd(self):
         konsol = FakeKonsol({
@@ -83,17 +51,18 @@ class CommandTests(unittest.TestCase):
                                       "net": {"tailscale": "100.64.0.2", "wan": "203.0.113.10"}},
             "/api/konsol/saglik": {"status": "warn", "checks": [{"name": "Disk", "status": "warn", "detail": "%91 dolu"},
                                                                  {"name": "Servisler", "status": "ok", "detail": ""}]},
-            "/api/konsol/uygulamalar": APPS, "/api/konsol/bekleyen": {"bekleyen": {"id": "abc"}},
+            "/api/konsol/bekleyen": {"bekleyen": {"id": "abc"}},
             "/api/konsol/guncelleme": {"kurulu": "v2-252", "son": "v2-253", "son_surum": "1.3.0", "yeni": True}})
         code, out, _ = run(["durum"], konsol)
         self.assertEqual(code, 0)
         for text in ("Obhut 1.2.0 (yapı v2-252) · sunucu", "Konsol: http://panel.ev (Tailscale)",
                      "Adresler: Tailscale 100.64.0.2 · internet 203.0.113.10", "Yeni sürüm var: 1.3.0 (sudo obhut guncelle)",
-                     "Sağlık: dikkat", "  ! Disk: %91 dolu", "medya", "sudo obhut geri-al"):
+                     "Sağlık: dikkat", "  ! Disk: %91 dolu", "sudo obhut geri-al"):
             self.assertIn(text, out)
         self.assertNotIn("Servisler:", out)
+        self.assertNotIn("Uygulamalar", out)
         code, out, _ = run(["durum", "--json"], konsol)
-        self.assertEqual(json.loads(out)["uygulamalar"], APPS)
+        self.assertEqual(sorted(json.loads(out)), ["bekleyen", "guncelleme", "kaynaklar", "saglik"])
         # The backend does not answer: the units from systemd and the way to repair.
         down = FakeKonsol({"/api/konsol/kaynaklar": obhut.ObhutError("Konsol'un arka ucuna ulaşılamadı")})
         with patch.object(obhut, "unit_states", return_value={"caddy": "active", "master-panel": "failed"}):
@@ -103,69 +72,17 @@ class CommandTests(unittest.TestCase):
         self.assertIn("master-panel", out)
         self.assertIn("sudo obhut onar", out)
 
-    def test_checks_repairs_and_the_account_run_the_root_tools(self):
+    def test_checks_and_repairs_run_the_root_tool(self):
         with patch.object(obhut, "run_tool", return_value=0) as tool:
             self.assertEqual(run(["denetle"], FakeKonsol({}))[0], 0)
             self.assertEqual(run(["onar"], FakeKonsol({}))[0], 0)
-            self.assertEqual(run(["hesap", "sifirla"], FakeKonsol({}))[0], 0)
-        self.assertEqual([c.args for c in tool.call_args_list], [("master-onar", "--denetle"), ("master-onar",), ("master-konsol", "sifirla")])
+        self.assertEqual([c.args for c in tool.call_args_list], [("master-onar", "--denetle"), ("master-onar",)])
 
-    def test_applications_start_and_stop_with_their_revision(self):
-        konsol = FakeKonsol({"/api/konsol/uygulamalar": APPS})
-        code, out, _ = run(["uygulama", "liste"], konsol)
-        self.assertIn("medya", out)
-        self.assertIn("web calisiyor, db calisiyor", out)
-        # An application is named by its name; the action goes to its own route with the revision shown.
-        self.assertEqual(run(["uygulama", "durdur", "medya"], konsol)[0], 0)
-        self.assertEqual(run(["uygulama", "baslat", "notlar"], konsol)[0], 0)
-        self.assertEqual(run(["uygulama", "yeniden-baslat", "medya"], konsol)[0], 0)
-        self.assertEqual(konsol.posts, [("/api/konsol/uygulamalar/medya/islem", {"eylem": "durdur", "revizyon": "a" * 32}),
-                                        ("/api/konsol/uygulamalar/notlar/islem", {"eylem": "baslat", "revizyon": "b" * 32}),
-                                        ("/api/konsol/uygulamalar/medya/islem", {"eylem": "yeniden-baslat", "revizyon": "a" * 32})])
-        self.assertEqual(run(["uygulama", "durdur", "medya_web"], konsol)[0], 1, "a container's name is not an application")
-        code, _, err = run(["uygulama", "baslat", "medya"], konsol)
-        self.assertEqual(code, 1)
-        self.assertIn("medya şu an başlatılamaz (durum: calisiyor).", err)
-        self.assertEqual(run(["uygulama", "durdur", "yok"], konsol)[0], 1)
-        self.assertEqual(run(["uygulama", "durdur"], konsol)[0], 2)
-        self.assertEqual(len(konsol.posts), 3)
-
-    def test_access_rows_list_and_their_internet_side_closes_at_once(self):
-        konsol = FakeKonsol({"/api/konsol/erisim": ERISIM})
-        code, out, _ = run(["erisim", "liste"], konsol)
-        self.assertEqual(code, 0)
-        self.assertIn("uygulama:notlar:web:6881/udp", out)
-        self.assertIn("konsol.example.org", out)
-        self.assertNotIn("sistem:ssh", out, "SSH is no access row")
-        code, out, _ = run(["erisim", "liste", "--json"], konsol)
-        self.assertEqual([r["id"] for r in json.loads(out)["satirlar"]][:2], ["panel", "paylasim"])
-        # Konsol's internet name switches off (the name is remembered), the Tailscale name stays.
-        self.assertEqual(run(["erisim", "kapat", "panel"], konsol)[0], 0)
-        self.assertEqual(konsol.posts, [("/api/konsol/ayarlar/uygula", {"revision": "v1", "web": {
-            "service": "panel", "tail": True, "enabled": False, "domain": "konsol.example.org"}})])
-        # An application's internet name goes; its Tailscale name and port stay.
-        konsol.posts.clear()
-        self.assertEqual(run(["erisim", "kapat", "uygulama:notlar:web:8080/tcp"], konsol)[0], 0)
-        self.assertEqual(konsol.posts, [("/api/konsol/ayarlar/uygula", {"revision": "v1", "erisim": {
-            "uygulama": "notlar", "anahtar": "web:8080/tcp",
-            "satir": {"tur": "adres", "ad": "notlar", "tailscale_portu": 8080, "internet": ""}}})])
-        # --hepsi: every row open to the internet, a raw port closed; a Tailscale-only row is left alone.
-        konsol.posts.clear()
-        self.assertEqual(run(["erisim", "kapat", "--hepsi"], konsol)[0], 0)
-        self.assertEqual([p[1].get("web", {}).get("service") or p[1]["erisim"]["anahtar"] for p in konsol.posts],
-                         ["panel", "web:8080/tcp", "web:6881/udp"])
-        self.assertEqual(konsol.posts[2][1]["erisim"]["satir"], {"tur": "ham", "kapsam": "kapali", "port": 6881})
-        # An application row's change may restart its container: it waits as long as the settings worker may run.
-        self.assertEqual(konsol.timeouts[-3:], [None, obhut_worker_seconds() + 10, obhut_worker_seconds() + 10])
-        konsol.posts.clear()
-        for row in ("paylasim", "uygulama:notlar:web:7000/tcp"):
-            code, out, _ = run(["erisim", "kapat", row], konsol)
-            self.assertEqual((code, konsol.posts), (0, []), row)
-            self.assertIn("İnternete açık erişim satırı yok", out)
-        self.assertEqual(run(["erisim", "kapat", "uygulama:yok:web:1/tcp"], konsol)[0], 1)
-        self.assertEqual(run(["erisim", "kapat"], konsol)[0], 2)
-        with self.assertRaises(SystemExit):
-            obhut.parser().parse_args(["yayin", "liste"])
+    def test_the_account_application_and_access_commands_are_gone(self):
+        # Generation 3: no Konsol account, no applications, no access rows.
+        for argv in (["hesap", "durum"], ["uygulama", "liste"], ["erisim", "liste"], ["yayin", "liste"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                obhut.parser().parse_args(argv)
 
     def test_a_pending_change_is_rolled_back(self):
         konsol = FakeKonsol({"/api/konsol/bekleyen": {"bekleyen": {"id": "abc"}}})
@@ -208,9 +125,14 @@ class CommandTests(unittest.TestCase):
             obhut.parser().parse_args(["--state", "/tmp/state.env", "durum"])
 
 
-class SocketTests(Fixture):
+class SocketTests(unittest.TestCase):
     def setUp(self):
-        super().setUp()
+        temp = tempfile.TemporaryDirectory(prefix="obhut-socket-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        state = root / "state.env"
+        state.write_text("SERVER_ROOT=%s\nLOCAL_DOMAIN=test\nV2_VERSION=test\nWAN_INTERFACE=eth0\n" % root)
+        self.p = test_resources.panel.Panel(types.SimpleNamespace(state=str(state)))
 
         class Handler(test_resources.panel.Handler):
             def log_message(self, *_args):
@@ -222,7 +144,7 @@ class SocketTests(Fixture):
         konsol = obhut.Konsol({"PANEL_SOCKET": self.sock, "LOCAL_DOMAIN": "test"})
         self.assertEqual(konsol.get("/api/konsol/kaynaklar")["domain"], "test")
         with self.assertRaises(obhut.ObhutError) as caught:
-            konsol.post("/api/konsol/oturum/cikis", {"x": 1})
+            konsol.post("/api/konsol/guncelleme", {"x": 1})
         self.assertIn("İstek biçimi geçersiz", str(caught.exception))
         # Another Host is refused by the backend's gate, and a missing socket is a plain error.
         with self.assertRaises(obhut.ObhutError):

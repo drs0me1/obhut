@@ -9,12 +9,9 @@ DD-275: WireGuard's access-changing actions are the "wireguard" section. The wor
 in its caller mode: the install.lock descriptor it holds (OBHUT_KILIT_FD) and the pending change's id
 (OBHUT_AYAR_ISLEMI). WireGuard's private keys and device profiles never enter the pending file.
 
-Rebuild phase 4: the settings transaction is the single writer of access. Its sections, each alone in a
-request except firewall + dns: firewall, dns, domain, web (Konsol's and WebDAV's fixed rows), erisim (one
-access row of one application, checked in master_publications.section) and wireguard. Decision 1: a change
-that opens or widens access waits for the 60 s confirmation from Tailscale; one that only closes commits at
-once. An erisim change runs its container side in this process (master_container_worker.Manager.row_change,
-under the contract its docstring holds), then the firewall and the projection (master_shares publish).
+Generation 3: the sections are dns, domain and wireguard, each alone in a request. A WireGuard action that
+opens access waits for the 60 s confirmation from Tailscale and the local domain for 300 s; DNS records and an
+action that only closes commit at once.
 """
 import argparse
 import base64
@@ -28,7 +25,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shlex
 import stat
 import subprocess
 import sys
@@ -47,20 +43,11 @@ CONFIRM_WORD = "onayla"
 # DD-275: the worker's exit status for a page that showed another revision; the backend answers 409.
 STALE_EXIT = 75
 BASE_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
-DEFAULT = {"firewall": [], "dns": {"records": [], "forward": False, "servers": []}}
-# The applying deadline: a change must be applied (or rolled back by the guard) within this many seconds. An
-# erisim change may restart a container and wait up to 300 s for it to be ready (master_container_worker
-# READY_SECONDS), then publish and wait for a certificate: it gets ERISIM_SECONDS, and the backend runs its
-# worker (apply, and the rollback of a pending erisim change) with ERISIM_WORKER_SECONDS (RuntimeMaxSec), enough
-# for an apply that fails at the deadline and its rollback. Every other change keeps the shorter limits.
+DEFAULT = {"dns": {"records": [], "forward": False, "servers": []}}
+# The applying deadline: a change must be applied (or rolled back by the guard) within this many seconds.
 APPLY_SECONDS = 180
-ERISIM_SECONDS = 900
 WORKER_SECONDS = 150
-ERISIM_WORKER_SECONDS = 1800
-# A change that waits for the timed confirmation, asked from the internet name (plan and apply say the same).
-TIMED_FROM_INTERNET = ("Bu değişiklik süreli onay ister ve onay yalnız Tailscale'den verilir; "
-                       "internet adresinden uygulanamaz.")
-SECTIONS = ("firewall", "dns", "domain", "web", "erisim", "wireguard")
+SECTIONS = ("dns", "domain", "wireguard")
 DOMAIN_RE = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
 
@@ -220,27 +207,7 @@ def tailnet_ports(env):
         # PeerAPI normally also has a userspace netstack path; never grant an
         # ephemeral port range or abort host protection on a failed status read.
         pass
-    # DD-172 amended (rebuild phase 4, K5): an address row's Tailscale port, where Caddy listens on the
-    # Tailscale IPv4. An application record that cannot be read stops the caller (the firewall keeps its rules).
-    import master_publications
-    for item in master_publications.app_rows(env):
-        row = item["satir"]
-        if row["tur"] == "adres" and row["tailscale_portu"] is not None:
-            port = dict(family=4, proto="tcp", port=row["tailscale_portu"], name="%s · Tailscale portu" % item["uygulama"])
-            if not any(all(r[k] == port[k] for k in ("family", "proto", "port")) for r in rows):
-                rows.append(port)
     return rows
-
-
-SCOPE_TEXT = {"wan": "İnternet", "tail": "Tailscale"}
-
-
-def rule_text(r):
-    """A firewall rule as the plan shows it: "TCP 8080 · İnternet · IPv4 · izin"."""
-    text = "%s %d · %s · IPv%d" % (r["proto"].upper(), r["port"], SCOPE_TEXT.get(r["scope"], r["scope"]), r["family"])
-    if r["source"]:
-        text += " · yalnız " + r["source"]
-    return text + (" · izin" if r["allow"] else " · engel")
 
 
 def plan_item(alan, islem, nesne, once=None, sonra=None):
@@ -257,14 +224,9 @@ def forward_text(d):
 
 def audit_detail(item):
     """The audit line's detail for a settings action (DD-275): a WireGuard action by its name and network
-    (item: the request's "wireguard" object or the pending change's), an access row by its id and what it becomes
-    (the request's "erisim" object, or the pending change's row id), "ayarlar" for the other sections. Only checked
-    words reach the journal."""
+    (item: the request's "wireguard" object or the pending change's), "ayarlar" for the other sections. Only
+    checked words reach the journal."""
     import master_wireguard
-    if isinstance(item, str):
-        return "erisim " + item if erisim_id(item) else "ayarlar"
-    if isinstance(item, dict) and {"uygulama", "anahtar", "satir"} <= set(item):
-        return erisim_detail(item)
     if not isinstance(item, dict) or item.get("eylem") not in master_wireguard.ACTIONS:
         return "ayarlar"
     words = ["wireguard", item["eylem"]]
@@ -274,28 +236,6 @@ def audit_detail(item):
     if isinstance(ag, dict) and type(ag.get("port")) is int and 0 < ag["port"] < 65536:
         words.append("UDP %d" % ag["port"])
     return " ".join(words)
-
-
-def erisim_id(value):
-    """True for an application access row's id (uygulama:<app>:<service>:<port>/<proto>)."""
-    import master_applications as apps
-    app, sep, key = value.removeprefix(apps.ROW_PREFIX).partition(":") if value.startswith(apps.ROW_PREFIX) else ("", "", "")
-    match = apps.PORT_KEY_RE.fullmatch(key) if sep else None
-    return bool(match and apps.APP_NAME_RE.fullmatch(app) and apps.SERVICE_RE.fullmatch(match.group(1)))
-
-
-def erisim_detail(item):
-    """"erisim <row id> <what the row becomes>" for a request whose application, key and row are well formed."""
-    import master_applications as apps
-    app, key, row = item.get("uygulama"), item.get("anahtar"), item.get("satir")
-    if not (isinstance(app, str) and isinstance(key, str) and apps.APP_NAME_RE.fullmatch(app)
-            and apps.row_problem(key, row) is None):
-        return "erisim"
-    rid = apps.row_id(app, key)
-    if row["tur"] == "ham":
-        return "erisim %s ham %s %d" % (rid, row["kapsam"], row["port"])
-    return "erisim %s adres %s tailscale-portu %s internet %s" % (
-        rid, row["ad"], row["tailscale_portu"] if row["tailscale_portu"] is not None else "kapali", row["internet"] or "kapali")
 
 
 def dns_interface(value):
@@ -332,8 +272,7 @@ class Manager:
     def revision(self):
         h = hashlib.sha256(json.dumps(self.config(), sort_keys=True).encode())
         # Detect installer changes too, and WireGuard's networks and stopped marker (DD-275).
-        for path in [Path(self.state), self.dns_file, *self.dns_paths(), *self.domain_paths(), *self.wireguard_paths(),
-                     *self.row_paths()]:
+        for path in [Path(self.state), self.dns_file, *self.dns_paths(), *self.domain_paths(), *self.wireguard_paths()]:
             try:
                 s = path.stat()
                 h.update((str(path) + str(s.st_mtime_ns) + str(s.st_size)).encode())
@@ -359,17 +298,6 @@ class Manager:
                 yield
             finally:
                 self.install_lock = None
-
-    def row_paths(self):
-        """Rebuild phase 4: every application's erisim.json (the access rows; a fingerprint only, read by stat)."""
-        root = self.e.get("UYGULAMA_STATE_DIR")
-        if not root:
-            return []
-        try:
-            return sorted(Path(entry.path) / "erisim.json" for entry in os.scandir(root)
-                          if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False))
-        except OSError:
-            return []
 
     def wireguard_paths(self):
         """DD-275: WireGuard's non-secret files that master-wg changes for a planned action."""
@@ -401,15 +329,6 @@ class Manager:
         if "wireguard" in data:
             # DD-275: checked against the files and units in prepare (wireguard_section).
             require(set(data) == {"revision", "wireguard"}, "WireGuard değişikliğini diğer ayarlardan ayrı kaydedin.")
-        if "erisim" in data:
-            # Rebuild phase 4: checked against every row, the host's ports and DNS in prepare (erisim_section).
-            require(set(data) == {"revision", "erisim"}, "Erişim satırını diğer ayarlardan ayrı kaydedin.")
-            require(not Path(self.e["SHARE_STATE_FILE"] + ".pending").exists(), "Önceki paylaşım işlemi kurtarılıyor.")
-        if "web" in data:
-            import master_publications
-            require(set(data) == {"revision", "web"}, "Caddy yayınını diğer ayarlardan ayrı kaydedin.")
-            require(not Path(self.e["SHARE_STATE_FILE"] + ".pending").exists(), "Önceki paylaşım işlemi kurtarılıyor.")
-            c = master_publications.validate(self.e, c, data["web"])
         if "domain" in data:
             require(set(data) == {"revision", "domain"}, "Alan adını diğer ayarlardan ayrı güncelleyin.")
             domain = data["domain"]
@@ -422,45 +341,15 @@ class Manager:
                 return name[:-len(old)] + domain if name.endswith("." + old) else name
             for record in c["dns"]["records"]:
                 record["name"] = rename(record["name"])
-        if "firewall" in data:
-            rules = data["firewall"]
-            require(isinstance(rules, list) and len(rules) <= 100, "En çok 100 kullanıcı kuralı olabilir.")
-            seen, selectors = set(), set()
-            held = self.app_rule_ports()
-            for r in rules:
-                require(isinstance(r, dict) and set(r) == {"id", "name", "family", "scope", "proto", "port", "source", "allow"}, "Kural biçimi geçersiz.")
-                require(isinstance(r["id"], str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", r["id"]), "Kural kimliği geçersiz.")
-                require(r["id"] not in seen, "Tekrar eden kural kimliği.")
-                seen.add(r["id"])
-                require(isinstance(r["name"], str) and 1 <= len(r["name"]) <= 64 and r["name"].isprintable(), "Kural adı geçersiz.")
-                require(type(r["family"]) is int and r["family"] in (4, 6), "IPv4 veya IPv6 seçin.")
-                require(r["scope"] in ("wan", "tail"), "Port kuralları yalnız İnternet ve Tailscale için düzenlenebilir.")
-                require(r["proto"] in ("tcp", "udp") and type(r["port"]) is int and 1 <= r["port"] <= 65535, "Port/protokol geçersiz.")
-                require(type(r["allow"]) is bool and isinstance(r["source"], str), "Kural eylemi/kaynağı geçersiz.")
-                if r["source"]:
-                    try:
-                        src = ipaddress.ip_network(r["source"], strict=False)
-                    except ValueError as err:
-                        raise SettingsError("Kaynak IP/CIDR geçersiz.") from err
-                    require(src.version == r["family"], "Kaynak adresinin IP ailesi uyuşmuyor.")
-                    r["source"] = str(src)
-                selector = (r["family"], r["scope"], r["proto"], r["port"], r["source"])
-                require(selector not in selectors, "Aynı port/kaynak için iki kural olamaz.")
-                # Rebuild phase 4: a raw port or a Tailscale port is its access row's; a rule there would mislead.
-                import master_publications
-                require((r["scope"], r["proto"], r["port"]) not in held, master_publications.RULE_HELD)
-                selectors.add(selector)
-            c["firewall"] = rules
         if "dns" in data:
             d = data["dns"]
-            # Rebuild phase 6: no managed name is switched here (Konsol's, WebDAV's and the applications' names change in
-            # their own rows), so the object has no "disabled" key; an unknown key is refused.
+            # No managed name is switched here, so the object has no "disabled" key; an unknown key is refused.
             require(isinstance(d, dict) and set(d) == {"records", "forward", "servers"}, "DNS biçimi geçersiz.")
             require(type(d["forward"]) is bool and isinstance(d["records"], list) and isinstance(d["servers"], list),
                     "DNS alanları geçersiz.")
             require(len(d["records"]) <= 100 and len(d["servers"]) <= 4, "Çok fazla DNS kaydı.")
-            # A record may not take a managed name: the base's, a modul-*.conf file's or an application row's.
-            reserved = {n["name"] for n in self.dns_names()} | set(self.app_names())
+            # A record may not take a managed name: the base's or a modul-*.conf file's.
+            reserved = {n["name"] for n in self.dns_names()}
             for r in d["records"]:
                 require(isinstance(r, dict) and set(r) == {"name", "target", "enabled"}, "DNS kaydı biçimi geçersiz.")
                 name = r["name"]
@@ -489,23 +378,9 @@ class Manager:
             c["dns"] = d
         return c
 
-    def app_rows(self):
-        import master_publications
-        return master_publications.app_rows(self.e)
-
-    def app_rule_ports(self):
-        """{(scope, protocol, port): row id} the operator's firewall rules may not name (master_publications)."""
-        import master_publications
-        return master_publications.rule_ports(self.app_rows())
-
-    def app_names(self):
-        """{full Tailscale name: row id} of the applications' address rows."""
-        return {"%s.%s" % (r["satir"]["ad"], self.e["LOCAL_DOMAIN"]): r["id"]
-                for r in self.app_rows() if r["satir"]["tur"] == "adres"}
-
     def project_dns(self, config=None):
-        """SETTINGS_DNS_FILE from the operator's records and forwarding. The managed names' files (the base's,
-        WebDAV's, the applications') are their owners'; nothing here rewrites them."""
+        """SETTINGS_DNS_FILE from the operator's records and forwarding. The managed names' files (the base's
+        and the built-ins') are their owners'; nothing here rewrites them."""
         d = (config or self.current())["dns"]
         lines = ["# Konsol (DD-156); kalıcı kaynak SETTINGS_FILE."]
         for r in d["records"]:
@@ -516,21 +391,6 @@ class Manager:
             lines += ["server=" + ip for ip in d["servers"]]
         # Base local=/DOMAIN/ + no-resolv remain authoritative: a local name never goes upstream.
         atomic(self.dns_file, "\n".join(lines) + "\n", 0o644)
-
-    def rules(self, family, wan=None):
-        out = []
-        for r in self.current()["firewall"]:
-            if r["family"] != family or r["scope"] not in ("wan", "tail"):
-                continue
-            iface = (wan or self.e["WAN_INTERFACE"]) if r["scope"] == "wan" else self.e["TAILSCALE_IF"]
-            require(bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", iface)), "Arayüz adı geçersiz.")
-            args = ["-i", iface, "-p", r["proto"], "--dport", str(r["port"])]
-            if r["source"]:
-                args += ["-s", r["source"]]
-            # The core continues protecting loopback, established flows and IPv6 ICMP.
-            args += ["-m", "comment", "--comment", "konsol:" + r["id"], "-j", "ACCEPT" if r["allow"] else "DROP"]
-            out.append(args)
-        return out
 
     def pending_view(self):
         """The pending change as pages show it (None without one); reads only the pending file."""
@@ -544,21 +404,13 @@ class Manager:
                 pending["retry_in"] = max(0, int(p.get("retry_at", 0) - time.monotonic()))
         if p["changes"].get("domain"):
             pending["domain"] = {"old": p["old_domain"], "new": p["candidate"]["domain"]}
-        if p["changes"].get("web"):
-            pending["web"] = True
-        if p["changes"].get("erisim"):
-            pending["erisim"] = p["changes"]["erisim"]["id"]
         wg = p["changes"].get("wireguard")
         if wg:
             pending["wireguard"] = {"eylem": wg["eylem"], "iface": wg["iface"]}
         return pending
 
     def status(self):
-        import master_https
-        import master_publications
-        pending = self.pending_view()
-        return {"revision": self.revision(), "config": self.current(), "pending": pending,
-                "https": master_https.status(self.e), "publications": master_publications.status(self.e)}
+        return {"revision": self.revision(), "config": self.current(), "pending": self.pending_view()}
 
     def snapshot(self, path):
         require(not path.is_symlink(), "Sembolik ayar dosyası reddedildi.")
@@ -585,10 +437,7 @@ class Manager:
 
     def domain_paths(self):
         # Only installer-owned renderings; never touch credentials or download data.
-        paths = [Path(self.e["UNIT_DIR"]) / "master-files-panel.service",
-                 Path(self.e["UNIT_DIR"]) / "master-sistem-dosya.service"]
-        if self.e.get("SHARE_CADDY_SOURCE"):
-            paths.append(Path(self.e["SHARE_CADDY_SOURCE"]))
+        paths = [Path(self.e["UNIT_DIR"]) / "master-files-panel.service"]
         if self.e.get("CADDYFILE"):
             paths.append(Path(self.e["CADDYFILE"]))
         if self.e.get("CADDY_MODULES_DIR"):
@@ -614,9 +463,6 @@ class Manager:
         if files_active:
             run(["systemctl", "restart", "master-files-panel.service"], timeout=20)
             run(["systemctl", "is-active", "--quiet", "master-files-panel.service"])
-        # DD-235: the system view checks the Host name it was started with.
-        if Path(self.e["UNIT_DIR"], "master-sistem-dosya.service").exists():
-            run(["systemctl", "restart", "master-sistem-dosya.service"], timeout=20)
         run(["systemctl", "restart", "dnsmasq"], timeout=20)
         # Caddy's graceful reload keeps the in-flight apply response alive.
         run(["systemctl", "reload", "caddy.service"], timeout=20)
@@ -647,19 +493,9 @@ class Manager:
         sections change. plan() runs the same, so a plan and an apply cannot disagree."""
         require(not self.pending(), "Önce bekleyen işlemi onaylayın veya geri alın.")
         candidate = self.validate(data)
-        change = {k: k in data for k in ("firewall", "dns", "domain")}
-        change["web"] = False
-        if "web" in data:
-            # Decision 1 for a fixed row: whether it opens or widens access (master_publications.web_opening).
-            import master_publications
-            service = data["web"]["service"]
-            before = master_publications.config(self.e, self.config())[service]
-            after = master_publications.config(self.e, candidate)[service]
-            change["web"] = {"service": service, "acilir": master_publications.web_opening(before, after)}
+        change = {k: k in data for k in ("dns", "domain")}
         # DD-275: the checked WireGuard change (master_wireguard.section), False without the section.
         change["wireguard"] = self.wireguard_section(data["wireguard"]) if "wireguard" in data else False
-        # Rebuild phase 4: the checked access row change (master_publications.section), False without the section.
-        change["erisim"] = self.erisim_section(data["erisim"], candidate) if "erisim" in data else False
         require(any(change.values()), "Değişiklik yok.")
         if change["domain"]:
             require(Path(self.e["CADDYFILE"]).is_file(), "Caddy yapılandırması bulunamadı.")
@@ -667,65 +503,29 @@ class Manager:
 
     @staticmethod
     def confirm_seconds(change):
-        """0 when the change commits at once, else the window the operator has to confirm it (decision 1/4,
-        DD-275): 300 s for the local domain; 60 s for the firewall, a WireGuard action that opens, an access row
-        (erisim) or a fixed row (web) that opens or widens access. DNS alone and any change that only closes or
-        narrows access commit at once."""
+        """0 when the change commits at once, else the window the operator has to confirm it (DD-275): 300 s for
+        the local domain, 60 s for a WireGuard action that opens. DNS records and a closing action commit at once."""
         if change.get("wireguard"):
             import master_wireguard
             return 60 if change["wireguard"]["eylem"] in master_wireguard.OPENING else 0
-        if change.get("erisim"):
-            import master_publications
-            return 60 if master_publications.opening(change["erisim"]) else 0
-        if change.get("web"):
-            return 60 if change["web"]["acilir"] else 0
-        if change["dns"] and not any(change[k] for k in ("firewall", "domain")):
-            return 0
-        return 300 if change["domain"] else 60
+        return 300 if change["domain"] else 0
 
-    def client_blocked(self, candidate, client):
-        """The message when the candidate's Tailscale rules shut this client out of Konsol or DNS."""
-        for proto, port in (("tcp", self.e["CADDY_HTTP_PORT"]), ("udp", self.e["DNS_PORT"]), ("tcp", self.e["DNS_PORT"])):
-            for r in candidate["firewall"]:
-                if (r["scope"] == "tail" and r["family"] == client.version and r["proto"] == proto and r["port"] == int(port)
-                        and (not r["source"] or client in ipaddress.ip_network(r["source"]))):
-                    if not r["allow"]:
-                        return "Bu kural yeni Konsol/DNS bağlantınızı engelliyor; geri alın veya sürenin dolmasını bekleyin."
-                    break
-        return ""
-
-    def plan(self, data, client="", kanal=""):
+    def plan(self, data):
         """DD-265: what applying `data` would change, before anything changes. The same checks as
         apply (prepare), on a copy; no lock, file, timer or service is touched. A validation error is
-        the same SettingsError apply would raise. client/kanal: the operator's address and channel,
-        to say when a change could not be confirmed from there."""
+        the same SettingsError apply would raise."""
         saved = self.config()
         candidate, change = self.prepare(copy.deepcopy(data))
         items = self.plan_items(saved, candidate, change, data)
         require(bool(items), "Değişiklik yok.")
         seconds = self.confirm_seconds(change)
         effects, warnings, ok = [], [], True
-        if change["firewall"]:
-            effects.append("Güvenlik duvarı kuralları yeniden kurulur.")
         if change["dns"] or change["domain"]:
             effects.append("dnsmasq yeniden başlar; yerel adlar birkaç saniye yanıt vermeyebilir.")
         if change["domain"]:
             effects.append("Caddy ve dosya servisleri yeni adla yeniden başlar.")
             warnings.append({"seviye": "warn", "metin": "Değişikliği 5 dakika içinde yeni adresten onaylayın: http://panel.%s. "
                              "Tailscale yönetim panelindeki split DNS kaydını da yeni ada çevirin." % candidate["domain"]})
-        if change["web"]:
-            import master_publications
-            effects.append("Caddy yapılandırması yeniden yüklenir.")
-            before = master_publications.config(self.e, saved)[change["web"]["service"]]
-            after = master_publications.config(self.e, candidate)[change["web"]["service"]]
-            if after["enabled"] and (not before["enabled"] or before["domain"] != after["domain"]):
-                effects.append("İnternet adı için HTTPS sertifikası alınır (en çok 1 dakika).")
-        if change["erisim"]:
-            import master_publications
-            notes, notices, applicable = master_publications.plan_notes(self.e, change["erisim"])
-            effects += notes
-            warnings += notices
-            ok = ok and applicable
         if change["wireguard"]:
             import master_wireguard
             wg_effects, wg_warnings = master_wireguard.plan_notes(change["wireguard"])
@@ -737,39 +537,11 @@ class Manager:
         if seconds:
             warnings.append({"seviye": "info", "metin": "Uygulandıktan sonra %d saniye içinde onaylamazsanız kendiliğinden geri alınır."
                              % seconds})
-            if kanal == "internet":
-                ok = False
-                warnings.append({"seviye": "bad", "metin": TIMED_FROM_INTERNET})
-        try:
-            address = ipaddress.ip_address(client) if client else None
-        except ValueError:
-            address = None
-        if address is not None and change["firewall"]:
-            blocked = self.client_blocked(candidate, address)
-            if blocked:
-                ok = False
-                warnings.append({"seviye": "bad", "metin": "Bu kurallar şu anki Konsol bağlantınızı keser; onay verilemez ve "
-                                 "değişiklik geri alınır."})
         return {"revizyon": self.revision(), "onay_sn": seconds, "degisiklikler": items, "etkiler": effects,
                 "uyarilar": warnings, "uygulanabilir": ok}
 
     def plan_items(self, saved, candidate, change, data):
         items = []
-        if change["firewall"]:
-            before = {r["id"]: r for r in saved.get("firewall", [])}
-            after = {r["id"]: r for r in candidate["firewall"]}
-            for rid, r in after.items():
-                old = before.get(rid)
-                if old is None:
-                    items.append(plan_item("guvenlik-duvari", "ekle", r["name"], None, rule_text(r)))
-                elif old != r:
-                    once, sonra = rule_text(old), rule_text(r)
-                    if once == sonra:
-                        once, sonra = "Ad: " + old["name"], "Ad: " + r["name"]
-                    items.append(plan_item("guvenlik-duvari", "degistir", r["name"], once, sonra))
-            for rid, r in before.items():
-                if rid not in after:
-                    items.append(plan_item("guvenlik-duvari", "kaldir", r["name"], rule_text(r), None))
         if change["domain"]:
             items.append(plan_item("alan-adi", "degistir", "Yerel alan adı", self.e["LOCAL_DOMAIN"], candidate["domain"]))
         elif change["dns"]:
@@ -786,11 +558,6 @@ class Manager:
                     items.append(plan_item("dns", "kaldir", name, dns_record_text(r), None))
             if (b["forward"], b["servers"]) != (a["forward"], a["servers"]):
                 items.append(plan_item("dns", "degistir", "Dış adlar", forward_text(b), forward_text(a)))
-        if change["web"]:
-            items += self.publication_items(saved, candidate, data)
-        if change["erisim"]:
-            import master_publications
-            items += master_publications.plan_items(self.e, change["erisim"])
         if change["wireguard"]:
             import master_wireguard
             items += master_wireguard.plan_items(change["wireguard"])
@@ -810,73 +577,26 @@ class Manager:
         return (run(["systemctl", "is-enabled", "--quiet", unit], check=False).returncode == 0,
                 run(["systemctl", "is-active", "--quiet", unit], check=False).returncode == 0)
 
-    def publication_items(self, saved, candidate, data):
-        """A fixed row (Konsol, WebDAV) before and after: its Tailscale name and its internet (HTTPS) name, as
-        access rows (alan "erisim")."""
-        import master_publications
-        service = data["web"]["service"]
-        before = master_publications.config(self.e, saved)[service]
-        after = master_publications.config(self.e, candidate)[service]
-        name, local = ("Konsol", "panel") if service == master_publications.PANEL_ID else ("WebDAV", "paylas")
-        tailnet = "%s.%s" % (local, self.e["LOCAL_DOMAIN"])
-        out = []
-        if before["tail"] != after["tail"]:
-            out.append(plan_item("erisim", "ac" if after["tail"] else "kapat", "%s · Tailscale adı" % name,
-                                 tailnet + (" açık" if before["tail"] else " kapalı"), tailnet + (" açık" if after["tail"] else " kapalı")))
-        if (before["enabled"], before["domain"]) != (after["enabled"], after["domain"]):
-            out.append(plan_item("erisim", "ac" if after["enabled"] and not before["enabled"] else
-                                 "kapat" if before["enabled"] and not after["enabled"] else "degistir",
-                                 "%s · internet adı" % name, before["domain"] if before["enabled"] else "kapalı",
-                                 after["domain"] if after["enabled"] else "kapalı"))
-        return out
-
-    def erisim_section(self, item, saved):
-        """Rebuild phase 4: the erisim section checked against every row, the host's ports and DNS
-        (master_publications.section; saved: SETTINGS_FILE, whose firewall rules a port may not collide with)."""
-        import master_publications
-        return master_publications.section(self.e, saved, item)
-
     def apply(self, data):
-        # The channel the request came by (the root backend writes it, never the browser); not a setting.
-        data = dict(data)
-        kanal = data.pop("kanal", "")
         candidate, change = self.prepare(data)
         if change["wireguard"]:
             import master_wireguard
             require(change["wireguard"]["eylem"] not in master_wireguard.TYPED or change["wireguard"]["onay"],
                     master_wireguard.TYPED_TEXT)
-        if change["erisim"]:
-            import master_publications
-            # A2: a raw port opens to the internet only with the consent the plan asked for.
-            require(not change["erisim"]["internet_acilir"] or change["erisim"]["internet_onayi"],
-                    master_publications.CONSENT_MISSING)
         seconds = self.confirm_seconds(change)
-        # The plan's rule: a change that waits for the timed confirmation cannot be confirmed from the internet, so it
-        # is not applied from there at all (it would open access until the rollback). Nothing is written before this.
-        require(not (seconds and kanal == "internet"), TIMED_FROM_INTERNET)
         run(["systemctl", "start", GUARD_TIMER])
         run(["systemctl", "is-active", "--quiet", GUARD_TIMER])
         paths = [self.dns_file] if change["dns"] else []
         files_active = False
-        if change["web"]:
-            import master_publications
-            # Snapshot private projections too: a first-time row has no saved
-            # web key for the publisher to reconstruct after a failed apply.
-            paths.append(Path(self.e["CADDY_MODULES_DIR"]) / (master_publications.BUILTIN_ID + ".caddy"))
-        if change["erisim"]:
-            paths += self.erisim_paths(change["erisim"]["uygulama"])
         if change["domain"]:
             paths += [*self.dns_paths(), self.dns_file, *self.domain_paths()]
             files_active = run(["systemctl", "is-active", "--quiet", "master-files-panel.service"], check=False).returncode == 0
         # Pending is durable BEFORE the first mutation, and the timer already runs.
         p = {"id": secrets.token_hex(16), "boot": boot_id(),
-             "until": time.monotonic() + (ERISIM_SECONDS if change["erisim"] else APPLY_SECONDS),
+             "until": time.monotonic() + APPLY_SECONDS,
              "phase": "applying", "candidate": candidate, "changes": change,
              "files": {str(path): self.snapshot(path) for path in paths},
              "old_domain": self.e["LOCAL_DOMAIN"], "files_active": files_active}
-        if change["erisim"]:
-            # The units row_change restarted; None until it returns (a rollback then restarts every service).
-            p["erisim"] = {"yeniden_baslatilan": None}
         if change["wireguard"]:
             # DD-275: the networks file and the stopped marker only; keys and profiles are never copied.
             p["wireguard"] = {"files": {str(path): self.snapshot(path) for path in self.wireguard_paths()}}
@@ -884,20 +604,12 @@ class Manager:
         try:
             if change["wireguard"]:
                 self.wireguard_apply(p)
-            if change["web"]:
-                row = data["web"]
-                self.https_apply(candidate["web"][row["service"]]["domain"] if row.get("enabled") else None,
-                                 row["service"])
-            if change["erisim"]:
-                self.erisim_apply(p)
             if change["domain"]:
                 self.domain_apply(candidate)
             if change["dns"]:
                 self.project_dns(candidate)
                 self.dns_test()
                 run(["systemctl", "restart", "dnsmasq"], timeout=20)
-            if change["firewall"]:
-                self.firewall_apply()
             p = self.pending()
             require(p["until"] > time.monotonic(), "Uygulama zaman aşımına uğradı.")
             if not seconds:
@@ -995,98 +707,6 @@ class Manager:
         else:
             self.firewall_apply()
 
-    def publish(self):
-        """master_shares.Manager.publish (the access projection) under its contract: this worker holds install.lock,
-        the share lock is taken here around the call (its other holders hold install.lock too, so it is free)."""
-        import master_shares
-        with open(Path(self.e["RUNTIME_DIR"]) / "paylasim.lock", "a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as err:
-                raise SettingsBusy("Paylaşım işlemi sürüyor; biraz sonra yeniden deneyin.") from err
-            shares = master_shares.Manager(self.state)
-            try:
-                shares.publish()
-            except master_shares.ShareError as err:
-                raise SettingsError(str(err)) from err
-            return shares
-
-    def https_apply(self, name=None, service="paylasim"):
-        import master_https
-        import master_shares
-        shares = self.publish()
-        if not name:
-            return
-        # Without the listener the certificate wait can only time out after a
-        # minute with a DNS/CAA hint; report the actual cause instead (DD-193).
-        import master_publications
-        try:
-            if service == master_publications.PANEL_ID:
-                require(master_publications.panel_active(self.e),
-                        "Panel internet yayını açılamadı; Konsol hesabını ve sunucunun WAN IPv4 adresini kontrol edin.")
-            elif not shares.wan_active():
-                raise SettingsError(shares.wan_info()["reason"] or
-                                    "WAN HTTPS dinleyicisi açılamadı; paylaşım servisini ve WAN adresini kontrol edin.")
-        except master_shares.ShareError as err:
-            raise SettingsError(str(err)) from err
-        master_https.wait_certificate(self.e, name)
-
-    # -- rebuild phase 4: an access row of an application (the "erisim" section)
-    def container_manager(self):
-        """The container worker's Manager in this process (row_files, row_change, row_restore)."""
-        import master_container_worker
-        return master_container_worker.Manager(self.state)
-
-    def container_call(self, method, *args):
-        import master_applications as apps
-        try:
-            return getattr(self.container_manager(), method)(*args)
-        except apps.AppError as err:
-            raise SettingsError(str(err)) from err
-
-    def erisim_paths(self, app):
-        """Every file an erisim change may change: the application's erisim.json, yerler.json and unit files
-        (row_files), its two Caddy files, WebDAV's internet site (an internet name may close plaintext WebDAV) and
-        the applications' DNS file."""
-        import master_publications
-        modules = Path(self.e["CADDY_MODULES_DIR"])
-        return ([Path(name) for name in self.container_call("row_files", app)]
-                + [modules / name for name in master_publications.app_files(app)]
-                + [modules / "paylasim-wan.caddy", Path(master_publications.dns_path(self.e))])
-
-    def erisim_apply(self, p):
-        """The row through the container side (units, restart, ready check: row_change), then the firewall (K5 ports,
-        the guard), the projection (Caddy sites, names, 443) and the certificate of a new internet name."""
-        import master_https
-        import master_publications
-        change = p["changes"]["erisim"]
-        result = self.container_call("row_change", change["uygulama"], change["anahtar"], change["sonra"])
-        p["erisim"] = {"yeniden_baslatilan": list(result["yeniden_baslatilan"])}
-        save_json(self.pending_path, p)
-        self.firewall_apply()
-        self.publish()
-        name = master_publications.certificate_name(change)
-        if name:
-            item = next((r for r in master_publications.app_rows(self.e) if r["id"] == change["id"]), None)
-            require(item is not None and master_publications.app_active(self.e, item),
-                    "İnternet adı açılamadı; sunucunun WAN IPv4 adresini kontrol edin.")
-            master_https.wait_certificate(self.e, name)
-
-    def erisim_rollback(self, p):
-        """Puts the snapshot back; when the row change wrote anything, the container side follows (row_restore:
-        the guard, systemd and the services it restarted, every service when that is not known), then the firewall
-        and the projection, and the snapshot once more (the projection's files exactly as before)."""
-        change = p["changes"]["erisim"]
-        restarted = (p.get("erisim") or {}).get("yeniden_baslatilan")
-        files = p["files"]
-        written = any(self.snapshot(Path(name)) != record for name, record in files.items())
-        self.restore(files)
-        if written or restarted:
-            self.container_call("row_restore", change["uygulama"], restarted)
-        self.firewall_apply()
-        self.publish()
-        self.restore(files)
-
     def confirm(self, data):
         p = self.pending()
         require(p and p["id"] == data.get("id") and p["phase"] == "awaiting" and p["boot"] == boot_id()
@@ -1097,19 +717,12 @@ class Manager:
             client = ipaddress.ip_address(data.get("client", ""))
         except ValueError as err:
             raise SettingsError("Yönetim istemcisinin adresi doğrulanamadı.") from err
-        # DD-195: 100.64.0.0/10 is also carrier NAT space, so the Caddy site matters too:
-        # a confirmation through the public Konsol address is refused.
-        require((client in ipaddress.ip_network("100.64.0.0/10") or client in ipaddress.ip_network("fd7a:115c:a1e0::/48"))
-                and data.get("kanal") == "tailscale", "Onay Tailscale üzerinden Konsol'dan gelmeli.")
+        require(client in ipaddress.ip_network("100.64.0.0/10") or client in ipaddress.ip_network("fd7a:115c:a1e0::/48"),
+                "Onay Tailscale üzerinden Konsol'dan gelmeli.")
         if p["changes"].get("domain"):
             require(data.get("host") == "panel." + p["candidate"]["domain"], "Alan adı değişikliğini yeni Konsol adresinden onaylayın.")
             self.dns_test()
             self.caddy_test()
-        blocked = self.client_blocked(p["candidate"], client)
-        require(not blocked, blocked)
-        # Recheck validators before committing.
-        if p["changes"]["dns"]:
-            self.dns_test()
         require(p["until"] > time.monotonic(), "Onay süresi doldu.")
         self.commit(p)
         return {"ok": True}
@@ -1150,12 +763,6 @@ class Manager:
     def rollback_steps(self, p):
         if p["changes"].get("wireguard"):
             self.wireguard_rollback(p)
-        if p["changes"].get("erisim"):
-            self.erisim_rollback(p)
-            return
-        if p["changes"].get("web"):
-            self.restore(p["files"])
-            self.https_apply()
         self.restore(p["files"])
         if p["changes"].get("domain"):
             self.set_domain_state(p["old_domain"])
@@ -1164,8 +771,6 @@ class Manager:
             self.project_dns(self.config())
             self.dns_test()
             run(["systemctl", "restart", "dnsmasq"], timeout=20)
-        if p["changes"]["firewall"]:
-            self.firewall_apply()
 
     def discard(self, data):
         """DD-182: stop a stuck rollback. Files stay as they are now; the installer re-applies
@@ -1195,9 +800,8 @@ def guard_idle(p):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", default=os.environ.get("STATE_FILE", "/etc/master-stack/state.env"))
-    parser.add_argument("action", choices=("apply", "confirm", "rollback", "discard", "guard", "rules", "tailnet-ports", "project-dns", "dns-forward", "status", "saved-domain"))
+    parser.add_argument("action", choices=("apply", "confirm", "rollback", "discard", "guard", "tailnet-ports", "project-dns", "dns-forward", "status", "saved-domain"))
     parser.add_argument("value", nargs="?")
-    parser.add_argument("wan", nargs="?")
     args = parser.parse_args()
     try:
         if args.action == "saved-domain":
@@ -1215,10 +819,6 @@ def main():
                 if guard_idle(m.pending()):
                     run(["systemctl", "stop", "--no-block", GUARD_TIMER], check=False)
                     return
-        if args.action == "rules":
-            for rule in m.rules(int(args.value), args.wan):
-                print(shlex.join(rule))
-            return
         if args.action == "project-dns":
             m.project_dns()
             return

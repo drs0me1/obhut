@@ -110,20 +110,18 @@ class Fixture(unittest.TestCase):
             p.chmod(0o755)
         for name, value in DEFAULTS.items():
             (self.fake / name).write_text(value)
-        for unit in ("master-sistem-dosya.service", "chrony.service"):
+        for unit in ("chrony.service",):
             (self.fake / "missing" / unit).write_text("")
         # WireGuard as installed (K6): no network yet, not stopped.
         self.networks, self.wg_stopped = self.root / "networks", self.root / "wg.stopped"
         self.state, self.report, self.caddyfile = self.root / "state.env", self.root / "onarim.json", self.root / "Caddyfile"
         self.caddyfile.write_text("{\n}\n")
-        self.auth = self.root / "konsol"
-        self.auth.mkdir(mode=0o700)
         self.state.write_text(
             "TAILSCALE_IPV4=100.64.0.2\nTAILSCALE_IF=tailscale0\nLOCAL_DOMAIN=ev\nSBIN_DIR=%s\nRUNTIME_DIR=%s\n"
             "ONARIM_DURUM_FILE=%s\nWAN_INTERFACE=eth0\nWAN_IPV4=192.0.2.1\nPANEL_SOCKET=/run/x.sock\nFILES_PANEL_PORT=61009\n"
-            "CADDYFILE=%s\nKONTEYNER_NFT_TABLE=master_containers\nKONSOL_AUTH_DIR=%s\nNET_BUF_FLOOR_BYTES=16777216\n"
+            "CADDYFILE=%s\nKONTEYNER_NFT_TABLE=master_containers\nNET_BUF_FLOOR_BYTES=16777216\n"
             "SYSCTL_FORWARD_FILE=%s\nSERVER_ROOT=%s\nWG_NETWORKS_FILE=%s\nWG_STOPPED_FILE=%s\n"
-            % (self.bin, self.root / "run", self.report, self.caddyfile, self.auth, self.caddyfile, self.root,
+            % (self.bin, self.root / "run", self.report, self.caddyfile, self.caddyfile, self.root,
                self.networks, self.wg_stopped))
         self.state.chmod(0o600)
         env = {"PATH": "%s:%s" % (self.bin, os.environ["PATH"]), "FAKE": str(self.fake), "STATE_FILE": str(self.state)}
@@ -331,11 +329,9 @@ class RepairTests(Fixture):
 
     def test_wide_record_modes_are_narrowed(self):
         self.state.chmod(0o644)
-        self.auth.chmod(0o755)
         _, steps, _ = self.run_repair()
         self.assertEqual(steps["izinler"]["durum"], "onarildi")
         self.assertEqual(oct(self.state.stat().st_mode & 0o777), "0o600")
-        self.assertEqual(oct(self.auth.stat().st_mode & 0o777), "0o700")
 
     def test_low_disk_cleans_apt_and_the_journal_only(self):
         def disk(path):
@@ -490,20 +486,6 @@ class PanelTests(unittest.TestCase):
             self.assertIn(word, str(err.exception))
         self.assertEqual(self.calls(), [])
 
-    def test_repair_and_reboot_wait_for_application_jobs_and_the_cleanup(self):
-        """A repair restarts services and a reboot cuts everything off: neither starts beside a running job."""
-        for action, word in (("uygulama-kur", "Bir uygulama işlemi sürüyor"), ("temizlik", "Temizlik işlemi sürüyor")):
-            self.p.containers.jobs = {"j1": {"id": "j1", "action": action, "name": "x", "state": "running"}}
-            for start in (lambda: self.p.repair_start("onar"), self.p.reboot_start):
-                with self.subTest(action=action, start=start), self.assertRaises(mu.UpdateError) as err:
-                    start()
-                self.assertEqual(err.exception.status, 409)
-                self.assertIn(word, str(err.exception))
-        self.assertEqual(self.calls(), [])
-        # A finished job is no obstacle.
-        self.p.containers.jobs = {"j1": {"id": "j1", "action": "uygulama-kur", "name": "x", "state": "done"}}
-        self.assertEqual(self.p.repair_start("denetle"), "denetle")
-
     def test_reboot_waits_for_a_settings_change_being_applied(self):
         pending = self.root / "ayarlar-bekleyen.json"
         with self.state.open("a") as fh:
@@ -566,31 +548,26 @@ class RouteTests(unittest.TestCase):
             def gate(self):
                 return panel.ACTOR
 
-            def channel(self):
-                return self.headers.get("X-Test-Kanal", "tailscale")
-
         Handler.panel = FakePanel()
         _server, self.sock = test_resources.start_unix(self, Handler)
 
-    def request(self, method, kanal, body=None, path="/api/konsol/onarim"):
-        headers = {"X-Konsol": "1", "X-Test-Kanal": kanal}
+    def request(self, method, body=None, path="/api/konsol/onarim"):
+        headers = {"X-Konsol": "1"}
         if body is not None:
             headers["Content-Type"] = "application/json"
         status, hdrs, raw = test_resources.unix_get(self.sock, path, headers, method, json.dumps(body) if body is not None else None)
         return status, (json.loads(raw) if hdrs.get("Content-Type", "").startswith("application/json") else raw.decode())
 
-    def test_only_the_tailnet_starts_a_repair(self):
-        self.assertTrue(self.request("GET", "tailscale")[1]["baslatilabilir"])
-        self.assertFalse(self.request("GET", "internet")[1]["baslatilabilir"])
-        status, body = self.request("POST", "internet", {"kip": "onar"})
-        self.assertEqual(status, 403)
+    def test_get_reports_and_post_starts_a_repair(self):
+        # Generation 3: Konsol answers only another tailnet device, so the route has no channel of its own.
+        self.assertEqual(self.request("GET"), (200, {"calisiyor": False, "rapor": None, "kurulu": True}))
         self.assertEqual(self.started, [])
-        self.assertEqual(self.request("POST", "tailscale", {"kip": "denetle"}), (202, {"kip": "denetle"}))
+        self.assertEqual(self.request("POST", {"kip": "denetle"}), (202, {"kip": "denetle"}))
         self.assertEqual(self.started, ["denetle"])
 
     def test_log_route(self):
-        self.assertEqual(self.request("GET", "tailscale", path="/api/konsol/onarim/gunluk?sure=7g"), (200, "satır 7g"))
-        self.assertEqual(self.request("GET", "tailscale", path="/api/konsol/onarim/gunluk?sure=bozuk")[0], 400)
+        self.assertEqual(self.request("GET", path="/api/konsol/onarim/gunluk?sure=7g"), (200, "satır 7g"))
+        self.assertEqual(self.request("GET", path="/api/konsol/onarim/gunluk?sure=bozuk")[0], 400)
 
 
 if __name__ == "__main__":
