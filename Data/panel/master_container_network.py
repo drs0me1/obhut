@@ -37,6 +37,8 @@ import stat
 import subprocess
 import tempfile
 
+import master_indirme
+
 
 class NetworkError(ValueError):
     def __init__(self, message, status=400):
@@ -164,8 +166,11 @@ def env_read(path):
 
 
 def services(env):
-    """[{"app", "interface", "publications"}]: the base's bridges. It has none."""
-    return []
+    """[{"app", "interface", "publications"}]: the base's bridges and what they publish. One: the download service."""
+    try:
+        return [master_indirme.guard_row(env)]
+    except master_indirme.IndirmeError as err:
+        raise NetworkError(str(err), 503) from err
 
 
 def _match(left, right, op="=="):

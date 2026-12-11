@@ -9,6 +9,7 @@ says how to repair.
     sudo obhut durum [--json]
     sudo obhut denetle | onar
     sudo obhut guncelle [--evet]
+    sudo obhut indirme durum | baslat | durdur | yeniden-baslat | torrent-ac | torrent-kapat
     sudo obhut geri-al
 
 Python standard library only; operator text is Turkish.
@@ -190,6 +191,16 @@ def cmd_guncelle(konsol, args):
     return 0
 
 
+def cmd_indirme(konsol, args):
+    if args.eylem != "durum":
+        konsol.timeout = 300  # a start waits for the container
+        konsol.post("/api/konsol/indirme/eylem", {"eylem": args.eylem})
+    view = konsol.get("/api/konsol/indirme")
+    print("İndirme: %s · %s · torrent portu %d %s" % (view["durum"], view["adres"], view["torrent"]["port"],
+                                                     "açık" if view["torrent"]["acik"] else "kapalı"))
+    return 0
+
+
 def cmd_geri_al(konsol, args):
     pending = (konsol.get("/api/konsol/bekleyen") or {}).get("bekleyen")
     if not pending:
@@ -211,6 +222,9 @@ def parser():
     s = sub.add_parser("guncelle", help="yeni sürüm varsa güncellemeyi başlatır")
     s.add_argument("--evet", action="store_true", help="sormadan başlat")
     s.set_defaults(run=cmd_guncelle)
+    s = sub.add_parser("indirme", help="indirme servisi (qBittorrent): durum, başlat, durdur, torrent portu")
+    s.add_argument("eylem", choices=("durum", "baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat"))
+    s.set_defaults(run=cmd_indirme)
     sub.add_parser("geri-al", help="onay bekleyen ayar değişikliğini geri alır").set_defaults(run=cmd_geri_al)
     return p
 

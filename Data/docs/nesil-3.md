@@ -121,9 +121,9 @@ Each phase ends with the checks of section 7.
 
 ### Phase 2 — qBittorrent built in
 
-- [ ] Templates, defaults, stage 6 (pull, seed settings, units), stage 7 proof
-- [ ] Routes: state, action, log, image update, torrent port; `master-onar` step; `sudo obhut indirme …`
-- [ ] Tests for each
+- [x] Templates, defaults, stage 6 (pull, seed settings, units), stage 7 proof
+- [x] Routes: state, action, log, image update, torrent port; `master-onar` step; `sudo obhut indirme …`
+- [x] Tests for each
 
 ### Phase 3 — Konsol
 

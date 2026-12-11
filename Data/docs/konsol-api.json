@@ -894,6 +894,249 @@
         }
       }
     },
+    "/api/konsol/indirme": {
+      "get": {
+        "operationId": "indirme",
+        "summary": "İndirme servisi: durumu, adresi, imajı, torrent portu",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Indirme"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/indirme/eylem": {
+      "post": {
+        "operationId": "indirme_eylem",
+        "summary": "Servisi başlatır, durdurur, yeniden başlatır; torrent portunu internete açar ya da kapatır",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndirmeEylemi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/indirme/imaj": {
+      "get": {
+        "operationId": "indirme_imaj",
+        "summary": "İmajın kanalında yeni yapı var mı (DD-214; yalnız tanım okunur, katman indirilmez)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndirmeImaji"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "indirme_imaj_guncelle",
+        "summary": "İmajı kanalındaki yapıya günceller ve servisi yeniden başlatır",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bos"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/indirme/gunluk": {
+      "get": {
+        "operationId": "indirme_gunlugu",
+        "summary": "Servisin son günlük satırları (düz metin)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/konsol/paylasim": {
       "get": {
         "operationId": "paylasimlar",
@@ -2606,6 +2849,131 @@
         },
         "required": [],
         "additionalProperties": true
+      },
+      "Indirme": {
+        "type": "object",
+        "properties": {
+          "adres": {
+            "type": "string"
+          },
+          "durum": {
+            "type": "string"
+          },
+          "imaj": {
+            "type": "string"
+          },
+          "kanal": {
+            "type": "string"
+          },
+          "torrent": {
+            "type": "object",
+            "properties": {
+              "acik": {
+                "type": "boolean"
+              },
+              "port": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "acik",
+              "port"
+            ],
+            "additionalProperties": false
+          },
+          "guncelleniyor": {
+            "type": "boolean"
+          },
+          "guncelleme": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "durum": {
+                    "type": "string",
+                    "enum": [
+                      "calisiyor",
+                      "tamam",
+                      "hata"
+                    ]
+                  },
+                  "mesaj": {
+                    "type": "string"
+                  },
+                  "bitis": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "durum",
+                  "mesaj",
+                  "bitis"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "adres",
+          "durum",
+          "imaj",
+          "kanal",
+          "torrent",
+          "guncelleniyor",
+          "guncelleme"
+        ],
+        "additionalProperties": false
+      },
+      "IndirmeEylemi": {
+        "type": "object",
+        "properties": {
+          "eylem": {
+            "type": "string",
+            "enum": [
+              "baslat",
+              "durdur",
+              "yeniden-baslat",
+              "torrent-ac",
+              "torrent-kapat"
+            ]
+          }
+        },
+        "required": [
+          "eylem"
+        ],
+        "additionalProperties": false
+      },
+      "IndirmeImaji": {
+        "type": "object",
+        "properties": {
+          "durum": {
+            "type": "string",
+            "enum": [
+              "guncel",
+              "yeni",
+              "denetlenemedi"
+            ]
+          },
+          "hata": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "durum",
+          "hata"
+        ],
+        "additionalProperties": false
       },
       "Adlar": {
         "type": "object",

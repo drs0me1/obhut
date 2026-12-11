@@ -92,6 +92,14 @@ KONTEYNER_BIRIM_DIR=$KONTEYNER_BIRIM_DIR
 KONTEYNER_BAGLAMA_DIR=$KONTEYNER_BAGLAMA_DIR
 KONTEYNER_BRIDGE_PREFIX=$KONTEYNER_BRIDGE_PREFIX
 KONTEYNER_NFT_TABLE=$KONTEYNER_NFT_TABLE
+INDIRME_UNIT=$INDIRME_UNIT
+INDIRME_IMAGE=$INDIRME_IMAGE
+INDIRME_STATE_DIR=$INDIRME_STATE_DIR
+INDIRME_CONFIG_DIR=$INDIRME_CONFIG_DIR
+INDIRME_BRIDGE=$INDIRME_BRIDGE
+INDIRME_SUBNET=$INDIRME_SUBNET
+INDIRME_WEB_PORT=$INDIRME_WEB_PORT
+INDIRME_TORRENT_PORT=$INDIRME_TORRENT_PORT
 DOWNLOADS_UID=$DOWNLOADS_UID
 DOWNLOADS_GID=$DOWNLOADS_GID
 FILES_PANEL_TRASH=$FILES_PANEL_TRASH
@@ -827,6 +835,9 @@ stage_4() {
     # DD-224, DD-294: konteyner koruması (güvenlik duvarı uygular); değişince güvenlik duvarı yeniden kurulur.
     atomic_write "$SBIN_DIR/master_container_network.py" 0755 <"$V2_ROOT/panel/master_container_network.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    # DD-295: indirme servisinin birimini yazan araç; koruma, köprüsünü ve yayınlarını bundan okur.
+    atomic_write "$SBIN_DIR/master_indirme.py" 0755 <"$V2_ROOT/panel/master_indirme.py"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
     # DD-226: bir konteynerin birimi her açılışta bağlanan klasörlerini bununla sabitler.
     atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"
     atomic_write "$SBIN_DIR/master_webdav.py" 0755 <"$V2_ROOT/panel/master_webdav.py"
@@ -975,6 +986,12 @@ EOF
         LOCAL_DOMAIN="$LOCAL_DOMAIN"
     atomic_write "$DNSMASQ_CONF_DIR/modul-paylasim.conf" 0644 <"$dns_tmp"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
+    # DD-295: indirme servisinin adı (indir.<alan>).
+    render_template "$V2_ROOT/templates/indirme-dnsmasq.conf" "$dns_tmp" 0644 \
+        TAILSCALE_IF="$TAILSCALE_IF" \
+        LOCAL_DOMAIN="$LOCAL_DOMAIN"
+    atomic_write "$DNSMASQ_CONF_DIR/modul-indirme.conf" 0644 <"$dns_tmp"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
     rm -f -- "$dns_tmp"
     # DD-156: the operator's confirmed records and forwarding (SETTINGS_FILE) are projected on every run.
     python3 "$SBIN_DIR/master_settings.py" project-dns
@@ -1024,6 +1041,12 @@ EOF
     render_template "$V2_ROOT/templates/paylasim.caddy" "$CADDY_MODULES_DIR/paylasim.caddy" 0644 \
         LOCAL_DOMAIN="$LOCAL_DOMAIN" \
         SHARE_PORT="$SHARE_PORT"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
+    # DD-295: indirme servisinin tailnet sitesi; kapısı Konsol'unkiyle aynıdır.
+    render_template "$V2_ROOT/templates/indirme.caddy" "$CADDY_MODULES_DIR/indirme.caddy" 0644 \
+        LOCAL_DOMAIN="$LOCAL_DOMAIN" \
+        PANEL_SOCKET="$PANEL_SOCKET" \
+        INDIRME_WEB_PORT="$INDIRME_WEB_PORT"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
     ensure_console_pages
     # Caddy env yer tutucularını çalışma anında çözer; boş ortamla doğrulamak
@@ -1106,6 +1129,10 @@ EOF
     ensure_panel "$OS_CHANGED"
     ensure_files_panel "$OS_CHANGED"
     ensure_share "$OS_CHANGED"
+    # DD-295: indirme servisi. İlk kurulumda imajı çeker ve özetiyle sabitler; ayarı yoksa tohumlar, birimi
+    # yazar ve başlatır. Yeniden çalıştırmada imaja dokunmaz (güncelleme Konsol'daki onayladır).
+    log INFO "İndirme servisi hazırlanıyor (ilk kurulumda imaj indirilir)"
+    python3 "$SBIN_DIR/master_indirme.py" --state "$STATE_FILE" kur || die "İndirme servisi kurulamadı"
 }
 
 # DD-133, DD-140: Konsol'un root arka ucu. DD-180: TCP yok, PANEL_SOCKET
@@ -1293,9 +1320,27 @@ verify_builtins() {
     die "Paylaşım: paylas.$LOCAL_DOMAIN ya da $TAILSCALE_IPV4:$SHARE_PORT açılmadı (ad $a, port $b, DNS '$ans')"
 }
 
+# DD-295: indirme servisi çalışıyor, arayüzü yerel portunda giriş sormadan yanıt veriyor ve tailnet adresi
+# Konsol'un kapısının ardında (sunucunun kendi adresinden gelen istek reddedilir).
+verify_indirme() {
+    local _ a="" b="" ans=""
+    for _ in $(seq 1 60); do
+        a="$(http_code -H "Host: indir.$LOCAL_DOMAIN" "http://127.0.0.1:$INDIRME_WEB_PORT/api/v2/app/version")"
+        [[ "$a" != 200 ]] || break
+        sleep 1
+    done
+    systemctl is-active --quiet "$INDIRME_UNIT.service" || die "İndirme: servis başlamadı"
+    [[ "$a" == 200 ]] || die "İndirme: arayüz yerel portunda giriş sormadan yanıt vermedi (HTTP $a)"
+    b="$(http_code -H "Host: indir.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
+    ans="$(dig +short +time=2 +tries=1 "indir.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
+    [[ "$b" == 403 && "$ans" == "$TAILSCALE_IPV4" ]] ||
+        die "İndirme: indir.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
+}
+
 stage_7() {
     log INFO "Aşama 7/7 — doğrulama"
     verify_builtins
+    verify_indirme
     systemctl enable --now master-share-network.timer
     wireguard_networks_up
     "$SBIN_DIR/master-firewall" --check
@@ -1492,6 +1537,7 @@ Konsol: http://panel.${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)
   Sağlık ve güncellemeler Sistem'de.
 Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı)
 Yerleşikler:
+  İndirme: http://indir.${LOCAL_DOMAIN} (qBittorrent; torrent portu kapalı, Konsol → İndirme'den açılır)
   Dosyalar: $SERVER_ROOT
   Paylaşım: Dosyalar → Paylaşımlar: klasör başına adres, kullanıcı ve erişim izni
   WireGuard: $(summary_wireguard)

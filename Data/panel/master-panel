@@ -45,6 +45,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import master_api
+import master_indirme
 import master_olaylar
 import master_settings
 import master_shares
@@ -355,6 +356,51 @@ class Panel:
             self.health_cache = (0.0, None)  # the next health read shows the result
         return kip
 
+    # -- DD-295: the download service. This backend reads; every change and every Podman call is a worker's.
+    def indirme_worker(self, action):
+        helper = os.path.join(self.sbin(), "master_indirme.py")
+        return self.run_worker(["/usr/bin/python3", helper, "--state", self.args.state, action], {},
+                               "İşlem sonucu alınamadı; sayfayı yenileyip servisin durumuna bakın.", seconds=300)
+
+    def indirme(self):
+        env = read_env(self.args.state)
+        try:
+            view = master_indirme.view(env)
+        except (master_indirme.IndirmeError, OSError, KeyError) as err:
+            raise master_update.UpdateError(503, str(err) if isinstance(err, master_indirme.IndirmeError)
+                                            else "İndirme servisi okunamadı; kurulumu yeniden çalıştırın.") from err
+        return dict(view, guncelleniyor=self.unit_active(master_indirme.name(env) + "-guncelle.service"))
+
+    def indirme_update_start(self):
+        env = read_env(self.args.state)
+        try:
+            unit = master_indirme.name(env) + "-guncelle.service"
+        except master_indirme.IndirmeError as err:
+            raise master_update.UpdateError(503, str(err)) from err
+        with self.install_lock:
+            if self.unit_active(unit):
+                raise master_update.UpdateError(409, "İmaj güncellemesi zaten sürüyor.")
+            argv = ["systemd-run", "--unit=" + unit, "--collect", "--quiet", "--description=Konsol: indirme imajını güncelle",
+                    "--property=RuntimeMaxSec=2400", "--setenv=PYTHONDONTWRITEBYTECODE=1",
+                    "/usr/bin/python3", os.path.join(env.get("SBIN_DIR", ""), "master_indirme.py"), "--state", self.args.state, "guncelle"]
+            try:
+                proc = subprocess.run(argv, capture_output=True, timeout=20, env=self.env(), stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired) as err:
+                raise master_update.UpdateError(502, "Güncelleme başlatılamadı (%s)." % err.__class__.__name__)
+            if proc.returncode != 0:
+                raise master_update.UpdateError(502, "Güncelleme başlatılamadı.")
+
+    def indirme_log(self):
+        env = read_env(self.args.state)
+        try:
+            proc = subprocess.run(["journalctl", "-u", master_indirme.service(env), "-o", "short-iso", "--no-pager", "-q", "-n", "600"],
+                                  capture_output=True, timeout=20, env=self.env(), stdin=subprocess.DEVNULL)
+        except (master_indirme.IndirmeError, OSError, subprocess.TimeoutExpired) as err:
+            raise master_update.UpdateError(502, "Günlük okunamadı (%s)." % err.__class__.__name__)
+        if proc.returncode != 0:
+            raise master_update.UpdateError(502, "Günlük okunamadı.")
+        return "\n".join(master_indirme.log_lines(proc.stdout[-262144:].decode("utf-8", "replace"), 400)["satirlar"]) + "\n"
+
     def reboot_start(self):
         """DD-246: reboot the server from Konsol. Refused beside an update or a repair and while a settings change
         is being applied; the reboot is a transient timer a few seconds out, so this answer still reaches the page."""
@@ -518,6 +564,8 @@ class Panel:
         """Check desired state, including inactive units absent from --failed. Each registered WireGuard
         network's unit counts unless WireGuard is stopped (DD-229) or Konsol switched that network off."""
         required, networks, unknown, problems = list(HEALTH_UNITS), [], [], []
+        if env.get("INDIRME_UNIT"):
+            required.append(env["INDIRME_UNIT"] + ".service")
         try:
             if not master_wireguard.stopped(env):
                 networks = ["wg-quick@%s.service" % iface for iface in master_wireguard.registered(env)]
@@ -1048,6 +1096,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def api_depolama(self, query):
         self.json(200, self.panel.depolama())
+
+    # DD-295: İndirme.
+    def api_indirme(self, query):
+        try:
+            self.json(200, self.panel.indirme())
+        except master_update.UpdateError as err:
+            self.error(err.status, str(err))
+
+    def api_indirme_eylem(self, user, data):
+        code, result = self.panel.indirme_worker(data["eylem"])
+        self.audit(user, "indirme", data["eylem"], code == 200)
+        self.json(code, result)
+
+    def api_indirme_imaj(self, query):
+        code, result = self.panel.indirme_worker("denetle")
+        self.json(code, result)
+
+    def api_indirme_imaj_guncelle(self, user, data):
+        try:
+            self.panel.indirme_update_start()
+        except master_update.UpdateError as err:
+            self.error(err.status, str(err))
+            return
+        self.audit(user, "indirme", "imaj-guncelle", True)
+        self.json(202, {"ok": True})
+
+    def api_indirme_gunlugu(self, query):
+        try:
+            text = self.panel.indirme_log()
+        except master_update.UpdateError as err:
+            self.error(err.status, str(err))
+            return
+        self.send(200, text.encode("utf-8"), "text/plain; charset=utf-8")
+
     def api_onarim(self, query):
         self.json(200, self.panel.repair_info())
 

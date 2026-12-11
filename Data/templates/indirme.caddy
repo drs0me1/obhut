@@ -1,0 +1,10 @@
+# İndirme servisi (DD-295). Kurulum bunu CADDY_MODULES_DIR/indirme.caddy olarak doldurur. qBittorrent'in
+# kendi girişi yoktur (yalnız kendi köprüsüne güvenir); kapı Konsol'unkiyle aynıdır: her istekte cihazı
+# root arka uç onaylar. Arka uç yalnız 127.0.0.1'de dinler.
+http://indir.__LOCAL_DOMAIN__ {
+	forward_auth unix/__PANEL_SOCKET__ {
+		uri /cihaz-denetle
+		header_up Host panel.__LOCAL_DOMAIN__
+	}
+	reverse_proxy 127.0.0.1:__INDIRME_WEB_PORT__
+}

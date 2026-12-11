@@ -241,8 +241,9 @@ EOF
     grep -q 'Endpoint = ${WAN_IPV4}:${WG_PUBLIC_PORT}' "$V2_ROOT/scripts/master-wg"
     run grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}' "$V2_ROOT/install.sh" "$V2_ROOT/scripts/master-wg" \
         "$V2_ROOT/panel/master-panel" "$V2_ROOT/config/defaults.env"
-    # DNS provider prefixes (DD-140 presets) are data, not addresses of this server.
-    printf '%s\n' "$output" | grep -vE '10\.8\.|127\.0\.0\.|0\.0\.0\.0|1\.1\.1\.|1\.0\.0\.|9\.9\.9\.|149\.112\.112\.|94\.140\.1[45]\.|8\.8\.[84]\.|45\.90\.[23]0\.|100\.100\.100\.100|100\.64\.0\.0|255\.' >"$TMP/literals" || true
+    # DNS provider prefixes (DD-140 presets) and the download service's bridge network (DD-295) are data, not
+    # addresses of this server.
+    printf '%s\n' "$output" | grep -vE '10\.8\.|10\.90\.0\.0/24|127\.0\.0\.|0\.0\.0\.0|1\.1\.1\.|1\.0\.0\.|9\.9\.9\.|149\.112\.112\.|94\.140\.1[45]\.|8\.8\.[84]\.|45\.90\.[23]0\.|100\.100\.100\.100|100\.64\.0\.0|255\.' >"$TMP/literals" || true
     [ ! -s "$TMP/literals" ]
 }
 
@@ -326,7 +327,9 @@ EOF
     run ! grep -qE 'docker-ce|containerd|docker-compose-plugin|download\.docker\.com|daemon\.json|docker\.service' \
         "$V2_ROOT/install.sh"
     [ ! -e "$V2_ROOT/systemd/docker.service.d/master-stack.conf" ]
-    run ! grep -qE 'DOCKER_LOG_MAX_(SIZE|FILE)=|_IMAGE=' "$V2_ROOT/config/defaults.env"
+    run ! grep -qE 'DOCKER_LOG_MAX_(SIZE|FILE)=' "$V2_ROOT/config/defaults.env"
+    # DD-295: the base names one image, the download service's, by its tag; the digest is pinned on the server.
+    [ "$(grep -E '^[A-Z_]+_IMAGE=' "$V2_ROOT/config/defaults.env")" = 'INDIRME_IMAGE="ghcr.io/linuxserver/qbittorrent:latest"' ]
 }
 
 @test "OS-divergence inventory: code markers and the doc table agree" {
@@ -3104,8 +3107,8 @@ PY
         "$V2_ROOT/console/yeni/index.html" | grep -ciE 'dozzle|COMPOSE_DIR|PULL_IMAGES|bcrypt_matches|validate_account')" -eq 0 ]
     grep -qx 'SERVICE_NAMES="panel"' "$V2_ROOT/config/defaults.env"
     run ! grep -q 'docker-ce' "$V2_ROOT/install.sh"
-    # DD-271: the shipped tree names no application.
-    run ! grep -qiE 'torrent|gezgin' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env" "$V2_ROOT/templates/Caddyfile" \
+    # DD-295: the base names one application, the download service; nothing else.
+    run ! grep -qiE 'gezgin|jellyfin|plex|sonarr|radarr' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env" "$V2_ROOT/templates/Caddyfile" \
         "$V2_ROOT/templates/dnsmasq.conf" "$V2_ROOT/scripts/firewall.sh" "$V2_ROOT/scripts/master-wg" "$V2_ROOT/../kur.sh"
 }
 
@@ -4589,4 +4592,24 @@ PY
     grep -qF -- '--listen unix:__PANEL_SOCKET__ ' "$V2_ROOT/systemd/master-panel.service"
     grep -qF -- '--listen 127.0.0.1:__FILES_PANEL_PORT__ ' "$V2_ROOT/systemd/master-files-panel.service"
     grep -qE -- '--port=__SHARE_PORT__$' "$V2_ROOT/systemd/master-paylasim.service"
+}
+
+@test "the download service is the base's one container, behind Konsol's gate (DD-295)" {
+    local key
+    # Every key of the service reaches state.env; the tool that writes its unit is placed before the firewall
+    # runs (the guard reads the bridge and its publications from it).
+    for key in $(grep -oE '^INDIRME_[A-Z_]+' "$V2_ROOT/config/defaults.env"); do
+        awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx "$key=\$$key"
+    done
+    awk '/^stage_4\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -A1 'master_indirme.py' | grep -q 'FIREWALL_NEEDS_RESTART=1'
+    grep -q 'import master_indirme' "$V2_ROOT/panel/master_container_network.py"
+    grep -q 'master_indirme.py" --state "$STATE_FILE" kur' "$V2_ROOT/install.sh"
+    awk '/^stage_7\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx '    verify_indirme'
+    # Its tailnet site asks the device check before every request and reaches only the loopback port.
+    grep -qx 'http://indir.__LOCAL_DOMAIN__ {' "$V2_ROOT/templates/indirme.caddy"
+    [ "$(grep -c 'uri /cihaz-denetle' "$V2_ROOT/templates/indirme.caddy")" -eq 1 ]
+    grep -qx '	reverse_proxy 127.0.0.1:__INDIRME_WEB_PORT__' "$V2_ROOT/templates/indirme.caddy"
+    grep -qx 'interface-name=indir.__LOCAL_DOMAIN__,__TAILSCALE_IF__/4' "$V2_ROOT/templates/indirme-dnsmasq.conf"
+    # The torrent port is never in the host's own chains: it reaches the container only through the guard's permit.
+    run ! grep -q 'INDIRME' "$V2_ROOT/scripts/firewall.sh"
 }

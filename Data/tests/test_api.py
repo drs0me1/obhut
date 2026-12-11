@@ -72,7 +72,7 @@ def schema_refs(value, found):
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
-        self.assertEqual(len(names), 30, "generation 3, phase 1")
+        self.assertEqual(len(names), 35, "generation 3")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -171,7 +171,11 @@ class RouteReplyTests(Fixture):
             "OBHUT_NESIL": "3", "DNS_PORT": "53", "CADDY_HTTP_PORT": "80", "SSH_PUBLIC_PORT": "22", "TAILSCALE_UDP_PORT": "41641",
             "WG_NETWORKS_FILE": self.networks, "WG_STOPPED_FILE": root / "wg-stopped", "WG_NETWORKS_MAX": "9",
             "WG_CLIENT_DNS_DEFAULT": "1.1.1.1", "WG_CLIENT_KEEPALIVE_DEFAULT": "21", "WG_MTU": "1420",
-            "WG_PORT_DEFAULT": "61001", "WG_PORT_NEXT": "61020"}
+            "WG_PORT_DEFAULT": "61001", "WG_PORT_NEXT": "61020",
+            "INDIRME_UNIT": "master-indirme", "INDIRME_IMAGE": "registry.example/media/qbittorrent:latest",
+            "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881"}
+        (root / "indirme").mkdir()
+        (root / "indirme/imaj").write_text("registry.example/media/qbittorrent@sha256:" + "a" * 64 + "\n")
         with self.state.open("a") as fh:
             fh.write("".join("%s=%s\n" % kv for kv in values.items()))
         self.networks.write_text(NET + "\n")
@@ -182,7 +186,9 @@ class RouteReplyTests(Fixture):
                                     (settings, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, "", "")),
                                     (panel.subprocess, "run", self.fake_run), (self.p, "unit_active", lambda unit: False),
                                     (self.p, "health_cmd", lambda argv, timeout=10: (None, "")), (self.p, "run_tool", self.wg_tool),
-                                    (self.p, "settings_run", self.worker)):
+                                    (self.p, "settings_run", self.worker),
+                                    (panel.master_indirme, "run", lambda argv, **_: (0, "active\n", "")),
+                                    (self.p, "indirme_worker", self.indirme_worker)):
             patch.object(target, name, side_effect=value).start()
         self.addCleanup(patch.stopall)
 
@@ -218,6 +224,11 @@ class RouteReplyTests(Fixture):
                 return 200, m.rollback(manual=True) if action == "rollback" else getattr(m, action)(data)
         except panel.master_settings.SettingsError as err:
             return 400, {"error": str(err)}
+
+    def indirme_worker(self, action):
+        """The download service's worker (a transient unit on the server): the registry is not asked here."""
+        self.commands.append(["master_indirme.py", action])
+        return 200, {"durum": "yeni", "hata": ""} if action == "denetle" else {"ok": True}
 
     def pending(self, phase):
         """A change waiting for its confirmation (or a stuck rollback), as the worker writes it."""
@@ -286,6 +297,19 @@ class RouteReplyTests(Fixture):
             self.assertEqual(self.answer("guncelleme_baslat", body={"surum": "2026.12.11-v3-1", "commit": "a" * 40}),
                              {"surum": "2026.12.11-v3-1"})
         self.assertEqual(self.answer("yeniden_baslat", body={}), {"sure": panel.REBOOT_DELAY_SECONDS})
+        # İndirme: the page's read, the worker's actions, the image check and update, the log without a password line.
+        view = self.answer("indirme")
+        self.assertEqual((view["adres"], view["durum"], view["torrent"], view["guncelleniyor"], view["guncelleme"]),
+                         ("http://indir.test", "active", {"acik": False, "port": 6881}, False, None))
+        self.assertEqual(self.answer("indirme_eylem", body={"eylem": "torrent-ac"}), {"ok": True})
+        self.assertEqual(self.commands[-1], ["master_indirme.py", "torrent-ac"])
+        self.assertEqual(self.answer("indirme_imaj"), {"durum": "yeni", "hata": ""})
+        self.assertEqual(self.answer("indirme_imaj_guncelle", body={}), {"ok": True})
+        self.assertEqual((self.commands[-1][0], self.commands[-1][1], self.commands[-1][-1]),
+                         ("systemd-run", "--unit=master-indirme-guncelle.service", "guncelle"))
+        with patch.object(panel.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, "a\nThe WebUI administrator password was not set. A temporary password is provided: X\nb\n".encode(), b"")):
+            self.assertEqual(self.answer("indirme_gunlugu").decode(), "a\nb\n")
         # Yerel adlar and the settings transaction, with the real settings worker in this process.
         names = self.answer("adlar")
         self.assertEqual([(n["ad"], n["kaynak"]) for n in names["adlar"]], [("panel.test", "base"), ("paylas.test", "paylasim")])
@@ -327,7 +351,8 @@ class RouteReplyTests(Fixture):
         self.assertEqual(self.covered, {r.name for r in master_api.ROUTES})
         # The starts ran as their own units, nothing else.
         self.assertEqual(sorted(c[1] for c in self.commands if c[0] == "systemd-run"),
-                         ["--unit=master-guncelle.service", "--unit=master-onar.service", "--unit=" + panel.REBOOT_UNIT])
+                         ["--unit=master-guncelle.service", "--unit=master-indirme-guncelle.service", "--unit=master-onar.service",
+                          "--unit=" + panel.REBOOT_UNIT])
 
     def test_storage_lists_the_folders_shares_use(self):
         # DD-267: Dosyalar → Depolama reads the share registry (one policy per folder); a writable share says so.

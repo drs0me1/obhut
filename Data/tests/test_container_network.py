@@ -1,14 +1,16 @@
 """The container guard's owned nft policy (DD-223, DD-224, DD-229, DD-294) and its input, services(env) (generation 3:
-the base's bridges, none yet): the per-address ingress permit of a raw publication (DD-217), none for an address the
+the download service's bridge): the per-address ingress permit of a raw publication (DD-217), none for an address the
 host does not have, and fail closed for a missing value; no host mutations."""
 import copy
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 SPEC = importlib.util.spec_from_file_location("container_network", Path(__file__).resolve().parents[1] / "panel/master_container_network.py")
 network = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(network)
@@ -48,7 +50,10 @@ class NetworkTests(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.env = {"KONTEYNER_BRIDGE_PREFIX": "ksl", "KONTEYNER_NFT_TABLE": "master_containers", "TAILSCALE_IF": "tailscale0",
                     "WAN_INTERFACE": "eth0", "RUNTIME_DIR": str(self.root / "run"), "TAILSCALE_IPV4": TAIL, "WAN_IPV4": WAN,
-                    "VPN_BLOCK_DEST4": network.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"]}
+                    "VPN_BLOCK_DEST4": network.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"],
+                    "INDIRME_UNIT": "master-indirme", "INDIRME_BRIDGE": "ksl-indirme", "INDIRME_WEB_PORT": "62100",
+                    "INDIRME_TORRENT_PORT": "6881", "INDIRME_STATE_DIR": str(self.root / "indirme")}
+        (self.root / "indirme").mkdir()
         (self.root / "run").mkdir()
         self.calls = []
         self.applied = None
@@ -91,22 +96,31 @@ class NetworkTests(unittest.TestCase):
         for value in ("62100", "62101", "62102", '"ip6"', '"accept": null'):
             self.assertNotIn(value, text, "the host reaches 127.0.0.1 through OUTPUT DNAT; nothing else is opened")
 
-    def test_the_base_has_no_bridges_yet_and_apply_and_check_build_from_its_services(self):
-        # Generation 3, phase 1: no application records; the guard's input is services(env), empty for now.
-        self.assertEqual(network.services(self.env), [])
+    def test_the_download_service_is_the_guard_s_input_and_its_torrent_port_the_only_way_in(self):
+        row = network.services(self.env)[0]
+        self.assertEqual((row["app"], row["interface"], [p["scope"] for p in row["publications"]]),
+                         ("master-indirme", "ksl-indirme", ["local"]))
         network.apply(self.env, run=self.runner)
         self.assertTrue(network.check(self.env, run=self.runner))
-        self.assertEqual([o for o in self.applied if "rule" in o], [o for o in network.policy(self.env, []) if "rule" in o])
-        # A bridge appearing in services(env) makes the applied table stale: the check says so; a new apply adds it.
-        row = app_row("notlar", 62100)
-        with patch.object(network, "services", return_value=[row]):
-            with self.assertRaises(network.NetworkError) as err:
-                network.check(self.env, run=self.runner)
-            self.assertEqual(err.exception.status, 503)
-            network.apply(self.env, run=self.runner)
-            self.assertIn(row["interface"], json.dumps(self.applied))
+        self.assertIn("ksl-indirme", json.dumps(self.applied))
+        self.assertEqual(self.permits(self.applied), [])
+        # The marker opens the torrent port: the applied table is stale until the next apply, which permits
+        # exactly the WAN address and port, TCP and UDP.
+        (self.root / "indirme" / "torrent-acik").touch()
+        with self.assertRaises(network.NetworkError) as err:
+            network.check(self.env, run=self.runner)
+        self.assertEqual(err.exception.status, 503)
         network.apply(self.env, run=self.runner)
-        self.assertNotIn(row["interface"], json.dumps(self.applied))
+        permits = self.permits(self.applied)
+        self.assertEqual(len(permits), 2)
+        for permit in permits:
+            text = json.dumps(permit)
+            self.assertIn(WAN, text)
+            self.assertIn("6881", text)
+            self.assertIn('"eth0"', text)
+        # A value the service cannot be built from fails the guard closed.
+        with self.assertRaises(network.NetworkError):
+            network.apply(dict(self.env, INDIRME_BRIDGE="eth0"), run=self.runner)
 
     def permits(self, policy):
         return [r for r in self.egress_rules(policy) if r[-1] == {"return": None} and any(e.get("match", {}).get("right") == "dnat" for e in r)]

@@ -202,6 +202,32 @@ export interface Tamam {
   [key: string]: unknown;
 }
 
+export interface Indirme {
+  adres: string;
+  durum: string;
+  imaj: string;
+  kanal: string;
+  torrent: {
+    acik: boolean;
+    port: number;
+  };
+  guncelleniyor: boolean;
+  guncelleme: {
+    durum: "calisiyor" | "tamam" | "hata";
+    mesaj: string;
+    bitis: number | null;
+  } | null;
+}
+
+export interface IndirmeEylemi {
+  eylem: "baslat" | "durdur" | "yeniden-baslat" | "torrent-ac" | "torrent-kapat";
+}
+
+export interface IndirmeImaji {
+  durum: "guncel" | "yeni" | "denetlenemedi";
+  hata: string;
+}
+
 export interface Adlar {
   revizyon: string;
   alan: string;
@@ -417,6 +443,11 @@ export const YOLLAR = {
   guncelleme_baslat: "/api/konsol/guncelleme",
   yeniden_baslat: "/api/konsol/yeniden-baslat",
   onarim_gunlugu: "/api/konsol/onarim/gunluk",
+  indirme: "/api/konsol/indirme",
+  indirme_eylem: "/api/konsol/indirme/eylem",
+  indirme_imaj: "/api/konsol/indirme/imaj",
+  indirme_imaj_guncelle: "/api/konsol/indirme/imaj",
+  indirme_gunlugu: "/api/konsol/indirme/gunluk",
   paylasimlar: "/api/konsol/paylasim",
   paylasim_kaydet: "/api/konsol/paylasim/kaydet",
   paylasim_kaldir: "/api/konsol/paylasim/kaldir",

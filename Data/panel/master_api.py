@@ -107,6 +107,12 @@ SCHEMAS = {
     "AyarSonucu": obj({"pending": null(ref("BekleyenDegisiklik")), "committed": BOOL}, optional=("committed",)),
     "IslemKimligi": open_obj({"id": STR, "confirm": STR}),
     "Tamam": open_obj({"ok": BOOL}),
+    # DD-295: the download service (qBittorrent), the base's one container.
+    "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
+                    "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
+                    "guncelleme": null(obj({"durum": enum("calisiyor", "tamam", "hata"), "mesaj": STR, "bitis": null(INT)}))}),
+    "IndirmeEylemi": obj({"eylem": enum("baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat")}),
+    "IndirmeImaji": obj({"durum": enum("guncel", "yeni", "denetlenemedi"), "hata": STR}),
     # adlar: the managed names (the base's and the built-ins'), read-only.
     "Adlar": obj({
         "revizyon": STR, "alan": STR,
@@ -227,6 +233,17 @@ ROUTES = (
           ref("YenidenBaslatma"), request=ref("Bos"), status=202),
     Route("GET", "/api/konsol/onarim/gunluk", "onarim_gunlugu", "Denetim ve onarım günlüğü (72s ya da 7g, düz metin)",
           STR, query={"sure": STR}, content="text/plain"),
+    # DD-295: İndirme.
+    Route("GET", "/api/konsol/indirme", "indirme", "İndirme servisi: durumu, adresi, imajı, torrent portu", ref("Indirme")),
+    Route("POST", "/api/konsol/indirme/eylem", "indirme_eylem",
+          "Servisi başlatır, durdurur, yeniden başlatır; torrent portunu internete açar ya da kapatır", ref("Tamam"),
+          request=ref("IndirmeEylemi")),
+    Route("GET", "/api/konsol/indirme/imaj", "indirme_imaj",
+          "İmajın kanalında yeni yapı var mı (DD-214; yalnız tanım okunur, katman indirilmez)", ref("IndirmeImaji")),
+    Route("POST", "/api/konsol/indirme/imaj", "indirme_imaj_guncelle",
+          "İmajı kanalındaki yapıya günceller ve servisi yeniden başlatır", ref("Tamam"), request=ref("Bos"), status=202),
+    Route("GET", "/api/konsol/indirme/gunluk", "indirme_gunlugu", "Servisin son günlük satırları (düz metin)",
+          STR, content="text/plain"),
     # DD-267 (phase 4b): Dosyalar's shares and storage.
     Route("GET", "/api/konsol/paylasim", "paylasimlar", "Klasör paylaşımları (WebDAV, yalnız Tailscale)",
           ref("Paylasimlar")),

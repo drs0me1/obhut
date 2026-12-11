@@ -317,7 +317,8 @@ class Repair:
 
     def services(self):
         networks = self.network_units()
-        wanted = list(dict.fromkeys(list(BASE_UNITS) + networks))
+        indirme = [self.env["INDIRME_UNIT"] + ".service"] if self.env.get("INDIRME_UNIT") else []
+        wanted = list(dict.fromkeys(list(BASE_UNITS) + indirme + networks))
         props = unit_props(wanted)
         down = []
         for unit in wanted:

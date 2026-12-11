@@ -24,6 +24,40 @@ Konsol's single-container definitions and adoption, Yayınla and the manual
 phase 6; live entries that still mention them end with a note naming what no
 longer applies and which entry replaced it.
 
+### DD-295: Generation 3 is a download server; qBittorrent is the base's one container (v2-283, 3.0.0)
+
+- **Why:** on 2026-12-11 the operator described what the server is for (qBittorrent, its downloads shared over
+  WebDAV to a media player at home, Tailscale and WireGuard) and found Konsol's application engine, its Podman
+  manager and the internet side far more than that needs. They chose a third generation that does only this
+  (plan and decisions N1–N10: `docs/nesil-3.md`). The rule that the shipped tree names no application
+  (DD-271, DD-273) is given up for exactly one: the download service.
+- **Removed:** the application engine, Podman's API socket and Konsol's container pages (DD-273, DD-274, DD-289,
+  DD-290, DD-294's management), every internet name, certificate and WAN share (DD-195, DD-275's address rows,
+  DD-190/192's WAN scope), the Konsol account and sign-in (DD-194, DD-205), Sistem dosyaları (DD-235), the
+  firewall rule editor, İşlem geçmişi and Gelişmiş. Konsol answers only another Tailscale device: Caddy's
+  `forward_auth` asks the root backend's `/cihaz-denetle` (DD-180's rule), with no session.
+- **The unit:** `master_indirme.py` writes `INDIRME_UNIT.container` and `.network` into `KONTEYNER_BIRIM_DIR` from
+  state.env and two files in `INDIRME_STATE_DIR`. `imaj` is the digest the image is pinned to: pulled once from
+  `INDIRME_IMAGE` at install, `Pull=never`, replaced only by Konsol's confirmed update (DD-214); the update check
+  compares the channel's platform manifest with every digest the local image carries (an image from a multi-arch
+  tag has the index's and its platform's). `torrent-acik` is the marker that publishes the torrent port.
+  The guard (DD-224, DD-229) and the bind anchor of the downloads folder (DD-226) apply as before; the guard's
+  input, `services(env)`, is this one bridge.
+- **No sign-in of its own:** qBittorrent's first start prints a temporary password to the journal, and a second
+  password would be the only one left on the server. The seeded configuration (written only when none exists)
+  trusts `INDIRME_SUBNET`, the unit's own bridge, which only the host reaches; the interface is published on
+  `127.0.0.1` and Caddy's `indir.<domain>` site sits behind the same device check as Konsol. Checked on the test
+  host: with the seed the API answers without a sign-in when the Host header carries no foreign port, as Caddy
+  sends it. Konsol's log view drops any line that mentions a password.
+- **The torrent port:** closed at install (N10). The switch writes the marker, has `master-firewall` apply the
+  guard and restarts the unit, which then publishes TCP and UDP `INDIRME_TORRENT_PORT` on the WAN IPv4 address;
+  the guard permits exactly that address and port from the WAN interface (DD-217's rule) and nothing else reaches
+  a container from the internet (DD-294's drop). A failure puts the marker and the guard back. It is not a
+  settings transaction: opening it cannot cut the operator off. The address is state.env's: a server whose WAN
+  address changes keeps the port closed until the installer runs again.
+- **Verification:** unit tests (`test_indirme.py`, `test_container_network.py`, `test_api.py`) and bats; the
+  clean install on the test host is phase 5 of the plan.
+
 ### DD-294: Podman, live and fully managed; every published port behind the guard (v2-282, 2.2.0)
 
 - **Why:** the operator found Konsol blind to Podman: it knew only what it installed, did not notice changes made

@@ -6,10 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [3.0.0] — 2026-12-11
 
-Generation 3, phase 1 (docs/nesil-3.md): the generic application engine and everything that served the public
-internet are removed. Build v2-283. Generation 3 installs only on a clean operating system: stage 0 stops,
+Generation 3 (docs/nesil-3.md, DD-295): a download server. The generic application engine and everything that
+served the public internet are removed, and qBittorrent is built in. Build v2-283. Generation 3 installs only on a clean operating system: stage 0 stops,
 before any write, on a server that holds generation 2.
 
+- İndirme: qBittorrent is the base's one container, installed with the server as a fixed unit
+  (`master-indirme`). Its image is pulled once and pinned by digest; Konsol checks the channel and updates it only
+  when asked. Its interface is `http://indir.<domain>` on the tailnet, behind the same device check as Konsol and
+  with no sign-in of its own. The torrent port (TCP and UDP 6881) is closed at install; a switch opens it on the
+  server's internet address and closes it again. `sudo obhut indirme durum|baslat|durdur|yeniden-baslat|torrent-ac|torrent-kapat`.
 - The application engine is gone: the Compose and Kubernetes readers, the inspector, the generator, the
   application records and their workers, the loopback pool, drafts, jobs and image cleanup, and Podman's API
   socket with Konsol's live container events. The container guard and the bind anchors stay.
