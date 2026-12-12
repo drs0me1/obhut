@@ -50,6 +50,7 @@ Taken by the operator on 2026-12-11.
 | **N8** | No Konsol account: the tailnet is the only gate |
 | **N9** | Sistem dosyaları, the firewall rule editor and İşlem geçmişi go; Yerel adlar stays |
 | **N10** | The torrent port is closed at install and opened by a switch in İndirme |
+| **N11** | (2026-12-12, DD-299) Obhut is the one place the server's work is run: Transmitter, the operator's tunnel, comes in as a system service with its sources in this repository; its agent port (TCP 443) is open to the internet. The operator's Git server is to follow; nothing is built for it yet |
 
 ## 4. Target
 
@@ -158,6 +159,26 @@ Static checks, `bats tests`, the Python unit tests (only the known macOS failure
 step with the route table, the committed build in step with its sources, and the browser suites of every
 screen touched (`.claude/skills/sinama`).
 
-## 8. Open questions
+## 8. Transmitter (N11, DD-299)
+
+Phases in order; each leaves the branch installable.
+
+- [x] **T1 — built in, unchanged.** Sources in `tools/transmitter/`, programs in `transmitter/` with their
+      digests, `master-tunel.service` on `WAN_IPV4:443` and loopback management, the firewall's port, repair,
+      health and `sudo obhut` (3.2.0)
+- [ ] **T2 — live.** On the test host: an agent installed from the work machine's console connects to the bare
+      address with the pinned certificate, and a tunnel carries SSH. If the work network refuses it, a public
+      name is the operator's decision
+- [ ] **T3 — trimmed for Obhut.** Removed from the program: its web panel, password and session, the hub's move
+      to another server, ACME, the public-address lookup, the Docker install variant, the development switches
+      (`TRANSMITTER_INSECURE_SKIP_VERIFY`, `TRANSMITTER_BOOTSTRAP_AGENTS`); management on a Unix socket for
+      Konsol's backend
+- [ ] **T4 — Konsol.** A Tüneller tab in Bağlantı (machines, tunnels, the install command, a probe), typed routes
+      in `master_api.py`, Genel's connections card counts the machines online. A tunnel may listen on the
+      Tailscale address in a fixed port range the tailnet allowlist admits; loopback targets on this server are
+      refused
+- [ ] **T5 — the Git server.** Its own decision when the operator asks
+
+## 9. Open questions
 
 None. (The account, the four screens and the torrent port were answered on 2026-12-11: N8 to N10.)

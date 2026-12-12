@@ -289,8 +289,9 @@ Nothing is repaired silently and nothing is retried forever: every wait has a de
 - The base Caddyfile holds the site `http://panel.<domain>` (§6.1) and `import CADDY_MODULES_DIR/*.caddy`.
   That folder holds two files, both rendered by the installer: `paylasim.caddy` (WebDAV, §3.9) and
   `indirme.caddy` (`http://indir.<domain>`: Caddy's device check, then `127.0.0.1:INDIRME_WEB_PORT`).
-- Every upstream is `127.0.0.1` or Konsol's Unix socket; there is no other host, no tunnel, no internet
-  site, no certificate and no automatic DNS write.
+- Every upstream is `127.0.0.1` or Konsol's Unix socket; there is no other host, no internet site, no
+  certificate and no automatic DNS write. The one tunnel is Transmitter's hub (§3.12, **DD-299**), which is
+  not behind Caddy.
 - Proxy messages are logged at ERROR and above only, so a client closing a stream is not a warning
   (**DD-193**).
 
@@ -320,8 +321,8 @@ otherwise bypass a deny; **DD-156**, **DD-172**):
 2. IPv4: DNS (TCP/UDP 53) from a container bridge (`KONTEYNER_BRIDGE_PREFIX+`) to that bridge's own
    address, for Aardvark (**DD-229**);
 3. IPv6: the NDP, PMTU and echo ICMPv6 types;
-4. new WAN connections only to Tailscale's UDP port, host SSH (`SSH_PUBLIC_PORT`) and, IPv4 only, each open
-   WireGuard network's UDP port;
+4. new WAN connections only to Tailscale's UDP port, host SSH (`SSH_PUBLIC_PORT`) and, IPv4 only, the
+   tunnel hub's `TUNEL_PORT` (TCP, **DD-299**) and each open WireGuard network's UDP port;
 5. one WAN drop, then an unconditional drop.
 
 The torrent port is not in these chains: it reaches the container through Podman's DNAT and the container
@@ -505,6 +506,22 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   `master-indirme.service` at each `daemon-reload`. Images and layers live in
   `/var/lib/containers/storage`.
 
+### 3.12 The tunnel hub (Transmitter)
+
+- Transmitter (**DD-299**) is the operator's tunnel: one Go program that is the hub here and an agent on
+  each other machine. Agents dial out to the hub and every tunnel runs inside that one connection. Its
+  sources are `tools/transmitter/`; `transmitter/` holds the programs built from them (linux amd64/arm64 for
+  the server, darwin arm64 and windows amd64 for agents), `SHA256SUMS` and the sources' digest.
+- Stage 6 checks `SHA256SUMS`, places the programs in `TUNEL_LIB_DIR` and runs `master-tunel.service`:
+  `DynamicUser`, `CAP_NET_BIND_SERVICE` only, state in `/var/lib/master-tunel`, restarted when a program or
+  the unit changed. Stage 7 needs an answer on both listeners.
+- The hub listens on `WAN_IPV4:TUNEL_PORT` for agents (its own certificate, which an agent pins; no public
+  name) and on `127.0.0.1:TUNEL_PANEL_PORT` for management. It runs no local agent, reads no container
+  socket and does not look up its public address. Until Konsol has the tunnels, management is the hub's own
+  panel through `ssh -L <port>:127.0.0.1:TUNEL_PANEL_PORT`, with the password the hub writes once to its
+  journal on its first start.
+- The unit carries `WAN_IPV4`; a changed address needs a re-run.
+
 ---
 
 ## 4. The download service
@@ -592,6 +609,7 @@ Nothing listens on `0.0.0.0` except what the table says; a port number appears o
 |---|---|---|
 | WAN (new connections) | Host SSH `SSH_PUBLIC_PORT` (TCP) | `MASTER-INPUT` |
 | | Tailscale `TAILSCALE_UDP_PORT` | `MASTER-INPUT` |
+| | The tunnel hub `TUNEL_PORT` (IPv4, TCP; Transmitter's agents, **DD-299**) | `MASTER-INPUT` |
 | | Each open WireGuard network's UDP port (IPv4), while WireGuard is not stopped | `MASTER-INPUT` |
 | | The torrent port `INDIRME_TORRENT_PORT` (IPv4, TCP and UDP), while switched on in İndirme | the container guard's ingress permit |
 | Tailnet (`tailscale0`) | Caddy HTTP 80 (IPv4): `panel.`, `indir.`, `paylas.` | allowlist |
@@ -600,6 +618,7 @@ Nothing listens on `0.0.0.0` except what the table says; a port number appears o
 | Loopback | File backend `127.0.0.1:FILES_PANEL_PORT` | — |
 | | WebDAV `127.0.0.1:SHARE_PORT` | — |
 | | qBittorrent's interface `127.0.0.1:INDIRME_WEB_PORT` | — |
+| | The tunnel hub's management `127.0.0.1:TUNEL_PANEL_PORT` | — |
 | Unix sockets | Konsol's root backend `PANEL_SOCKET` (0660 root:`CADDY_GROUP`), Caddy's admin `CADDY_ADMIN_SOCKET` | — |
 
 IPv6 on the WAN admits only SSH, Tailscale's UDP port and ICMPv6 control; Caddy and WebDAV bind IPv4 only.
@@ -870,13 +889,14 @@ Invariants:
 - **No unsafe container.** No privileged mode, devices, host namespaces, host networking, engine sockets,
   system-path mounts or images built on the server; no automatic image update; no container egress to the
   tailnet, private ranges or the host.
-- **No internet side.** No public names, certificates, internet sites or WAN port for Konsol, WebDAV or
-  qBittorrent's interface; the torrent port is the one WAN publication, and only while switched on.
+- **No internet side** besides the tunnel hub's agent port (**DD-299**). No public names, certificates,
+  internet sites or WAN port for Konsol, WebDAV or qBittorrent's interface; the torrent port is the one WAN
+  publication, and only while switched on.
 - **No account.** No Konsol user, password, session, setup code or sign-in page; the tailnet decides.
 - **No TCP for Konsol's root backend**, no Caddy admin on TCP, no default credential, no debug switch and
   no route outside the table (§6.5).
 - **No operator firewall rules.** The policy is fixed (§3.6).
-- **No public DNS writes, tunnels, NAT discovery, upstreams other than `127.0.0.1` and Konsol's socket,
+- **No public DNS writes, tunnels other than Transmitter's hub, NAT discovery, upstreams other than `127.0.0.1` and Konsol's socket,
   HTTP/3 or WAN port 80.**
 - **No Tailscale account change.** ACLs, grants, DNS settings and exit-node approval are the operator's
   (§10).

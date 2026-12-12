@@ -20,11 +20,13 @@ Tailscale exit node with host dnsmasq + Caddy on the tailnet, a persistent firew
 console. The built-ins are fixed: Konsol, Tailscale, Caddy, dnsmasq, the firewall, the download service
 (qBittorrent, the base's one container: a fixed Quadlet unit that `panel/master_indirme.py` writes, its
 image pinned by digest, **DD-295**), Files (server folders, trash, RAR extraction with `unar`, **DD-296**),
-folder WebDAV (Paylaşımlar) and WireGuard (installed turned off, **DD-272**). There is no application
+folder WebDAV (Paylaşımlar), WireGuard (installed turned off, **DD-272**) and Transmitter, the operator's
+tunnel hub, as the system service `master-tunel` (**DD-299**; the operator's Git server is to follow). There is no application
 engine (no Compose or Kubernetes reader, inspector or generator), no internet names or certificates, and no
 Konsol account: Konsol, the download interface (`indir.<domain>`) and WebDAV are served on the tailnet only,
 and Caddy's device check lets only another Tailscale device in. From the internet the server admits SSH,
-Tailscale, the open WireGuard ports and, while the operator switches it on, the torrent port. There is no
+Tailscale, the tunnel hub's agent port (TCP 443, **DD-299**), the open WireGuard ports and, while the
+operator switches it on, the torrent port. There is no
 Docker (**DD-152**). Generation 3 installs only on a clean operating system: stage 0 stops on any older
 Obhut, generation 2 included (**DD-272**). There is no reconcile / self-healing engine by design.
 
@@ -146,6 +148,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 | `Data/files-panel/master-files-panel` | Built-in Files backend (`master-files-panel`, loopback `FILES_PANEL_PORT`, downloads uid, no password; trash in `.cop`) behind Dosyalar' Sunucu klasörleri and Çöp kutusu; the RAR job (**DD-296**: "Buraya çıkar", `lsar` lists and refuses encrypted, unreadable or oversized archives, `unar` extracts in the background into a hidden `.cikar-` folder under the file size limit, one job at a time, `GET`/`POST /api/extract`). Its unit is rendered straight into `UNIT_DIR` (**DD-272**) |
 | Built-in WebDAV (`paylasim`) | **DD-158/192:** `master_shares.py` owns `SHARE_STATE_FILE` (`/etc/master-stack/webdav.json`, 0600 root, scrypt hashes, schema 5); `master_webdav.py` runs as the downloads uid on `127.0.0.1:SHARE_PORT` with a systemd credential (`master-paylasim.service`); `master-share-network.timer` finishes an interrupted change. Each folder's `/s/<id>/` and account have one Tailscale policy, served at `paylas.<domain>` and `TAILSCALE_IPV4:SHARE_PORT`. See contract.md and `Data/docs/folder-shares.md` for limits and recipient ACL requirements |
 | `Data/console/` | The editor bundle `duzenleyici.js` (built from `Data/tools/duzenleyici`, **DD-249**), the Ô mark `obhut.svg`/`obhut.png` (**DD-256**) and `yeni/`, Konsol's committed build (with `manifest.json` and `obhut-192.png`/`obhut-512.png`, **DD-268**). The installer places these at the root of `CONSOLE_WEB_DIR` and deletes every other file there (**DD-267**); Caddy serves them at `panel.<domain>` on the tailnet |
+| `Data/tools/transmitter/`, `Data/transmitter/`, `Data/systemd/master-tunel.service` | Transmitter (**DD-299**): the Go sources (copied without history; nothing naming a real host goes in), and the programs `sh tools/transmitter/derle.sh` builds from them for linux amd64/arm64 and the agents' darwin arm64 and windows amd64, with `SHA256SUMS` and `kaynak.sha256` (must match `derle.sh --ozet`). Stage 6's `ensure_tunel` places them in `TUNEL_LIB_DIR` and runs the hub on `WAN_IPV4:TUNEL_PORT` (agents) and `127.0.0.1:TUNEL_PANEL_PORT` (management). Plan: nesil-3.md §8 |
 | `Data/tools/konsol-ui/` | Konsol's interface (**DD-258**): Vue 3 + TypeScript + Vite sources (not shipped), built with `npm ci && npm run derle` into `console/yeni/` (the folder keeps its phase name); `console/yeni/kaynak.sha256` must match the sources (`kaynak-ozeti.sh`). Five sections (nesil-3.md 4.2, **DD-298**): Genel (the first page: what needs attention, the service, the shares, the connections, the server); İndirme; Dosyalar (Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama); Bağlantı (Tailscale, WireGuard, Yerel adlar); Sistem (Sağlık, Güncellemeler, Sunucu) |
 | `Data/scripts/` | `firewall.sh` (installed as `master-firewall`), `refresh-tailnet-config`, `wait-tailnet-addr`, `tailscale-udp-gro`, `master-wg`, `master-onar`, `master-guncelle`, `obhut` |
 | `Data/systemd/` | Unit, timer and drop-in templates: the backends (`master-panel`, `master-files-panel`, `master-paylasim`), `master-firewall`, the timers (`master-settings-guard`, `master-share-network`, `refresh-tailnet-config`, `master-duvar-denetim`), `tailscale-udp-gro` and the `wg-quick@` drop-in. The download service's units are not here: `master_indirme.py` writes them |
@@ -187,7 +190,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
   names a password (**DD-251**). Its only WAN publication is the torrent port, closed after install and
   opened or closed in İndirme at once (no timed confirmation); the container guard lets in exactly that
   DNAT and drops WAN connections DNAT'd to any other container (**DD-294**).
-- Tailnet only: there are no internet names, certificates, public sites or WAN sharing. Konsol, the
+- Tailnet only, except the tunnel hub's agent port (**DD-299**): there are no internet names, certificates, public sites or WAN sharing. Konsol, the
   download interface and WebDAV are served on the Tailscale address; Konsol has no account, and Caddy's
   device check admits only another Tailscale device. The firewall is fixed (no operator rules). The
   settings plan covers DNS, the local domain and WireGuard's actions: WireGuard's openings wait for the

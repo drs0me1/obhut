@@ -40,6 +40,7 @@ source "$STATE_FILE"
 : "${CHAIN_STAGING_PREFIX:?}"
 : "${SSH_PUBLIC_PORT:?}"
 : "${TAILSCALE_UDP_PORT:?}"
+: "${TUNEL_PORT:?}"
 : "${CHAIN_FORWARD:?}"
 : "${CHAIN_NAT:?}"
 : "${VPN_BLOCK_DEST4:?}"
@@ -290,6 +291,8 @@ apply_input4() {
     "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p udp \
         --dport "$TAILSCALE_UDP_PORT" -j ACCEPT
     "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p tcp --dport "$SSH_PUBLIC_PORT" -j ACCEPT
+    # DD-299: tünel ajanları hub'a bu porttan bağlanır (hub yalnız WAN IPv4'te dinler).
+    "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p tcp --dport "$TUNEL_PORT" -j ACCEPT
     for ((i = 0; i < ${#VPN_IFACES[@]}; i++)); do
         "$bin" -w 5 -A "$staging" -i "$WAN_INTERFACE" -p udp --dport "${VPN_PORTS[i]}" -j ACCEPT
     done
@@ -470,6 +473,7 @@ check_chain_shape() {
 wan_allow_pairs() {
     printf '%s\n' "udp $TAILSCALE_UDP_PORT" "tcp $SSH_PUBLIC_PORT"
     [[ "$1" == v4 ]] || return 0
+    printf 'tcp %s\n' "$TUNEL_PORT"
     # Ağ yoksa dizi boştur; bash 3.2'de "boş dizi + set -u" hata verir (DD-143).
     [[ "${#VPN_PORTS[@]}" -eq 0 ]] || printf 'udp %s\n' "${VPN_PORTS[@]}"
     return 0

@@ -1,0 +1,203 @@
+#!/bin/sh
+# Transmitter ajan kurulumu — hub tarafından üretildi (sürüm {{.Version}}).
+# Linux: sistem servisi (root ya da sudo; sudo şifre sorabilir), sudo yoksa kullanıcı servisi,
+#        init yoksa arka plan. macOS: launchd kullanıcı ajanı.
+# Temiz kurulum: önceki ajan (servis, binary, env, durum, log) kaldırılır, yenisi kurulur.
+# Yeni binary doğrulanmadan eski ajana dokunulmaz.
+# Gövde bir fonksiyondur: "curl … | sh" ile akarken sh önce tamamını okur, sonra çalıştırır.
+set -eu
+NAME='{{.Name}}'
+HUB='{{.HubURL}}'
+DL='{{.HTTPSURL}}/dl/'
+# Komut, bu ajanın taşıdığı bir SSH oturumundan çalıştırılabilir: eski ajan durunca oturum kopar.
+# HUP yok sayılır ve kopmuş terminale yazılamaması betiği durdurmaz; kurulum yine tamamlanır.
+say() { printf '%s\n' "$*" 2>/dev/null || true; }
+die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
+fetch() { curl {{.CurlFlags}} "$@"; }
+
+write_env() {
+  umask 077
+  cat > "$1" <<ENVEOF
+TRANSMITTER_HUB_URL={{.HubURL}}
+TRANSMITTER_AGENT_NAME={{.Name}}
+TRANSMITTER_TOKEN={{.Token}}
+TRANSMITTER_HUB_FINGERPRINT={{.Fingerprint}}
+ENVEOF
+}
+unit_body() { # env bin hardening wantedby
+  cat <<UNITEOF
+[Unit]
+Description=Transmitter agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=$1
+ExecStart=$2 agent
+Restart=always
+RestartSec=3
+$3
+
+[Install]
+WantedBy=$4
+UNITEOF
+}
+has_systemd() { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
+start_background() { # runner bin env log
+  $1 sh -c "pkill -f '^$2 agent' 2>/dev/null; set -a; . '$3'; set +a; nohup '$2' agent >'$4' 2>&1 </dev/null &"
+  say "init yok: arka planda başlatıldı (log: $4)"
+}
+# Sistem servisi için yetki: root ise doğrudan; değilse sudo (şifre gerekiyorsa terminalden sorar).
+# Çıktı: SUDO ('' ya da 'sudo') ve SYSTEM (1 ya da '').
+pick_privilege() {
+  SUDO=''; SYSTEM=''
+  if [ "$(id -u)" = 0 ]; then SYSTEM=1; return; fi
+  command -v sudo >/dev/null 2>&1 || { say "sudo yok: kullanıcı servisi kurulacak"; return; }
+  if sudo -n true 2>/dev/null; then SUDO=sudo; SYSTEM=1; return; fi
+  if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+    say "Sistem servisi için sudo şifresi gerekiyor (boş bırakıp Enter: kullanıcı servisi kurulur)."
+    if sudo -v </dev/tty 2>/dev/tty; then SUDO=sudo; SYSTEM=1; return; fi
+    say "sudo doğrulanamadı: kullanıcı servisi kurulacak"
+  else
+    say "terminal yok, sudo şifresi sorulamıyor: kullanıcı servisi kurulacak"
+  fi
+}
+# $1 kullanıcısının kullanıcı kurulumunu tümüyle kaldırır: servis, süreç, binary, env, durum, log.
+# sudo ile çalışırken $1 komutu çalıştıran asıl kullanıcıdır (SUDO_USER).
+purge_user_install() {
+  u=$1
+  uh=$(getent passwd "$u" 2>/dev/null | cut -d: -f6); [ -n "$uh" ] || uh=$HOME
+  uid=$(id -u "$u")
+  if [ "$(id -un)" = "$u" ]; then
+    systemctl --user disable --now transmitter-agent >/dev/null 2>&1 || true
+  elif command -v sudo >/dev/null 2>&1 && [ -d "/run/user/$uid" ]; then
+    sudo -u "$u" XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user disable --now transmitter-agent >/dev/null 2>&1 || true
+  fi
+  # [.] : desen, bu komutu taşıyan sudo/sh sürecinin kendisiyle eşleşmesin.
+  pkill -f "^$uh/[.]local/bin/transmitter agent" 2>/dev/null || true
+  rm -f "$uh/.config/systemd/user/transmitter-agent.service" "$uh/.local/bin/transmitter" "$uh/.config/transmitter/agent.env" "$uh/.config/transmitter/agent.log"
+  rm -rf "$uh/.local/state/transmitter"
+  say "önceki kullanıcı kurulumu kaldırıldı (varsa): $u"
+}
+done_msg() { say "Kuruldu: $NAME (sürüm {{.Version}}). Panelde çevrimiçi görünmesi birkaç saniye sürer."; }
+
+main() {
+  trap '' HUP PIPE
+  command -v curl >/dev/null 2>&1 || die "curl gerekli"
+  os=$(uname -s); arch=$(uname -m)
+  case "$arch" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) die "desteklenmeyen mimari: $arch" ;;
+  esac
+  case "$os" in
+    Linux) file="transmitter-linux-$arch" ;;
+    Darwin) [ "$arch" = arm64 ] || die "macOS için yalnızca Apple Silicon sunuluyor"; file="transmitter-darwin-arm64" ;;
+    *) die "desteklenmeyen sistem: $os" ;;
+  esac
+  want=''
+  case "$file" in
+{{- range $n, $s := .Sums}}
+    {{$n}}) want='{{$s}}' ;;
+{{- end}}
+  esac
+  [ -n "$want" ] || die "hub bu dosyayı sunmuyor: $file (hub'da TRANSMITTER_DIST_DIR eksik)"
+
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  say "indiriliyor: $DL$file"
+  fetch "$DL$file" -o "$tmp" || die "indirme başarısız"
+  if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp" | cut -d' ' -f1); fi
+  [ "$got" = "$want" ] || die "sha256 uyuşmuyor (indirilen: $got)"
+  chmod 755 "$tmp"
+
+  if [ "$os" = Darwin ]; then
+    APP="$HOME/Library/Application Support/Transmitter"
+    mkdir -p "$APP/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+    install -m 755 "$tmp" "$APP/bin/transmitter"
+    write_env "$APP/agent.env"
+    PLIST="$HOME/Library/LaunchAgents/com.transmitter.agent.plist"
+    cat > "$PLIST" <<PLISTEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.transmitter.agent</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/sh</string><string>-c</string>
+    <string>set -a; . "\$HOME/Library/Application Support/Transmitter/agent.env"; exec "\$HOME/Library/Application Support/Transmitter/bin/transmitter" agent</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>TRANSMITTER_STATE_DIR</key><string>$HOME/Library/Application Support/Transmitter/state</string>
+  </dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/transmitter-agent.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/transmitter-agent.log</string>
+</dict></plist>
+PLISTEOF
+    launchctl bootout "gui/$(id -u)/com.transmitter.agent" 2>/dev/null || true
+    rm -rf "$APP/state" "$HOME/Library/Logs/transmitter-agent.log"
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"
+    say "launchd ajanı com.transmitter.agent başlatıldı"
+    done_msg; return 0
+  fi
+
+  # Linux
+  pick_privilege
+  if [ -n "$SYSTEM" ]; then
+    owner=${SUDO_USER:-$(id -un)}
+    $SUDO install -m 755 "$tmp" /usr/local/bin/transmitter
+    $SUDO install -d -m 700 /etc/transmitter
+    envtmp=$(mktemp); write_env "$envtmp"
+    $SUDO install -m 600 "$envtmp" /etc/transmitter/agent.env; rm -f "$envtmp"
+    if has_systemd; then
+      # Docker/Podman soketini görebilmesi için (konteyner keşfi); grup yoksa satır eklenmez.
+      extra=''
+      getent group docker >/dev/null 2>&1 && extra='SupplementaryGroups=docker'
+      unit_body /etc/transmitter/agent.env /usr/local/bin/transmitter "DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+StateDirectory=transmitter-agent
+Environment=TRANSMITTER_STATE_DIR=/var/lib/transmitter-agent
+$extra" multi-user.target | $SUDO tee /etc/systemd/system/transmitter-agent.service >/dev/null
+      $SUDO systemctl daemon-reload
+      $SUDO systemctl enable transmitter-agent >/dev/null 2>&1 || true
+      say "önceki ajan durduruluyor (bu ajan üzerinden bağlıysanız oturum şimdi kopar; kurulum sürer, panelden izleyin)"
+      # Tek sudo çağrısı: oturum koptuktan sonra sudo yeniden şifre soramaz, ajan durmuş kalırdı.
+      # pkill: init'siz eski kurulumun süreci; [t] deseni bu sh sürecinin kendisiyle eşleşmesin diye.
+      $SUDO sh -c "trap '' HUP PIPE
+        systemctl stop transmitter-agent >/dev/null 2>&1
+        pkill -f '^/usr/local/bin/[t]ransmitter agent' 2>/dev/null
+        rm -rf /var/lib/private/transmitter-agent /var/lib/transmitter-agent /var/log/transmitter-agent.log
+        systemctl start transmitter-agent"
+      [ "$owner" = root ] || purge_user_install "$owner"
+      say "sistem servisi transmitter-agent başlatıldı (açılışta kendiliğinden başlar)"
+    else
+      $SUDO rm -rf /var/lib/transmitter-agent
+      start_background "$SUDO" /usr/local/bin/transmitter /etc/transmitter/agent.env /var/log/transmitter-agent.log
+      [ "$owner" = root ] || purge_user_install "$owner"
+    fi
+  else
+    if [ -e /etc/systemd/system/transmitter-agent.service ] || [ -e /etc/transmitter/agent.env ]; then
+      die "bu makinede sistem kurulumu var; temiz kurulum için komutu sudo ile çalıştırın (… | sudo sh)"
+    fi
+    purge_user_install "$(id -un)"
+    BIN="$HOME/.local/bin/transmitter"; ENVF="$HOME/.config/transmitter/agent.env"
+    mkdir -p "$HOME/.local/bin" "$HOME/.config/transmitter" "$HOME/.config/systemd/user"
+    install -m 755 "$tmp" "$BIN"
+    write_env "$ENVF"
+    if has_systemd && systemctl --user show-environment >/dev/null 2>&1; then
+      unit_body "%h/.config/transmitter/agent.env" "%h/.local/bin/transmitter" "Environment=TRANSMITTER_STATE_DIR=%h/.local/state/transmitter" default.target > "$HOME/.config/systemd/user/transmitter-agent.service"
+      systemctl --user daemon-reload
+      systemctl --user enable transmitter-agent >/dev/null 2>&1 || true
+      systemctl --user restart transmitter-agent
+      say "kullanıcı servisi transmitter-agent başlatıldı (root/sudo yoktu)"
+      say "UYARI: oturum kapanınca durur; kalıcı için: sudo loginctl enable-linger $(id -un)"
+    else
+      start_background "" "$BIN" "$ENVF" "$HOME/.config/transmitter/agent.log"
+    fi
+  fi
+  done_msg
+}
+main "$@"

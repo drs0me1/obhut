@@ -20,7 +20,7 @@ main() {
     local root="/root/debian-server-installer"
     local update="${KUR_GUNCELLE:-}"
     # Kurulumun çalışma dosyaları; dokümanlar ve testler sunucuya gitmez.
-    local items="install.sh common.sh config templates scripts systemd panel files-panel console"
+    local items="install.sh common.sh config templates scripts systemd panel files-panel console transmitter"
 
     printf '\n=== Obhut — kurulum ===\n'
     [[ "$(id -u)" -eq 0 ]] || {

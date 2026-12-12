@@ -31,6 +31,34 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-299: Transmitter, the tunnel hub, is built in as a system service on one WAN TCP port (v2-285, 3.2.0)
+
+- **Why:** the operator reaches a work machine whose network lets out only TCP 443. Transmitter, the operator's
+  own tunnel (a hub and agents in one Go program, agents dial out to the hub, tunnels are multiplexed over that
+  one connection), did this from a second server that existed only for it, as the operator's Git server does.
+  The operator decided (2026-12-12) that Obhut becomes the one place where the server's work is seen and run:
+  Transmitter now, the Git server later. This reverses DD-295's "no internet side" and contract.md's "no
+  tunnel" for this one service: the hub must be reachable from the internet, or the work machine cannot reach it.
+- **What:** Transmitter's sources are in `tools/transmitter/` (copied without their history, their documents or
+  anything naming a real host); `sh tools/transmitter/derle.sh` builds the program for linux amd64/arm64 (the
+  server) and darwin arm64 and windows amd64 (handed to agents) into `transmitter/` with `SHA256SUMS` and
+  `kaynak.sha256`, the sources' digest; the version baked in is the digest's first 12 characters. Stage 6
+  (`ensure_tunel`) checks the digests, places the programs in `TUNEL_LIB_DIR` and runs `master-tunel.service`
+  (`DynamicUser`, only `CAP_NET_BIND_SERVICE`, state in `/var/lib/master-tunel`). The hub listens on
+  `WAN_IPV4:TUNEL_PORT` (443) for agents and on `127.0.0.1:TUNEL_PANEL_PORT` for management; its own
+  certificate (`self` mode) is pinned by agents, so there is no public name, no Let's Encrypt and no Caddy site.
+  No local agent (a tunnel could otherwise reach loopback services that have no login: Files, qBittorrent's
+  interface), no Docker socket, no public-address lookup (`WAN_IPV4` is the address). The firewall admits
+  `TUNEL_PORT` over IPv4 TCP from the WAN, from the one list that also sets `--check`'s count. Repair, health
+  and `sudo obhut` know the unit.
+- **First slice:** the hub runs unchanged, its own panel reached with `ssh -L` to the management port, so the
+  one unproven fact is tested first: whether the work network admits a bare IP with a self-signed certificate.
+  Only the name-and-CA path was ever used from there. Next: the hub's panel, password, migration and ACME go,
+  its management API moves to a Unix socket for Konsol's backend, and Konsol gets the tunnels as a tab with
+  typed routes (`docs/nesil-3.md` §8).
+- **Known limits:** the unit is rendered with `WAN_IPV4`; an address change needs a re-run, as the torrent
+  port does. The port is open while the hub is installed; there is no switch.
+
 ### DD-298: Konsol's five sections: Genel first, VPN renamed Bağlantı (v2-283, 3.0.0)
 
 - **Why:** in the same demo the operator chose five sections over four (2026-12-12). With four, a phone reached

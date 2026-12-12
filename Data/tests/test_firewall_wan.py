@@ -85,22 +85,23 @@ class FirewallWANTests(unittest.TestCase):
             "ESTABLISHED,RELATED", "RELATED,ESTABLISHED")
             for line in self.calls.read_text().splitlines())
 
-    def test_wan_opens_only_ssh_tailscale_and_wireguard(self):
-        # Generation 3: no WebDAV, HTTPS or other TCP port on the WAN.
+    def test_wan_opens_only_ssh_tailscale_the_tunnel_and_wireguard(self):
+        # Generation 3: no WebDAV, HTTPS or other TCP port on the WAN; DD-299: the tunnel hub's port, IPv4 only.
         listing = self.input_listing()
         accepts = sorted(line for line in listing.splitlines() if line.startswith("-A MASTER-INPUT -i eth0 -p "))
         self.assertEqual(accepts, ["-A MASTER-INPUT -i eth0 -p tcp --dport 22 -j ACCEPT",
+                                   "-A MASTER-INPUT -i eth0 -p tcp --dport 443 -j ACCEPT",
                                    "-A MASTER-INPUT -i eth0 -p udp --dport 41641 -j ACCEPT",
                                    "-A MASTER-INPUT -i eth0 -p udp --dport 61001 -j ACCEPT"])
         self.assertTrue(listing.endswith("-A MASTER-INPUT -j DROP"))
         self.assertLess(listing.index("-i wg0 -j DROP"), listing.index("--ctstate"))
         self.ok("check_input_chain iptables v4", LISTING=listing)
-        self.assertEqual(self.ok("wan_allow_pairs v4").split("\n"), ["udp 41641", "tcp 22", "udp 61001", ""])
+        self.assertEqual(self.ok("wan_allow_pairs v4").split("\n"), ["udp 41641", "tcp 22", "tcp 443", "udp 61001", ""])
         self.assertEqual(self.ok("wan_allow_pairs v6").split("\n"), ["udp 41641", "tcp 22", ""])
 
     def test_check_rejects_a_stale_wan_tcp_accept(self):
         valid = self.input_listing()
-        for port in ("443", "61010"):
+        for port in ("8443", "61010"):
             stale = "-A MASTER-INPUT -i eth0 -p tcp --dport %s -j ACCEPT" % port
             for listing in (valid.replace("-A MASTER-INPUT -i eth0 -j DROP", stale + "\n-A MASTER-INPUT -i eth0 -j DROP"),
                             valid + "\n" + stale):

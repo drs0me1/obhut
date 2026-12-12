@@ -77,7 +77,7 @@ HEALTH_CACHE_SECONDS = 30
 # Always-on core; the settings guard timer deliberately sleeps while idle (DD-181).
 HEALTH_UNITS = ("tailscaled.service", "caddy.service", "dnsmasq.service",
                 "master-firewall.service", "master-panel.service",
-                "master-files-panel.service", "master-paylasim.service",
+                "master-files-panel.service", "master-paylasim.service", "master-tunel.service",
                 "refresh-tailnet-config.timer", "master-duvar-denetim.timer", "master-share-network.timer")
 # Tailscale düğüm anahtarının süresi bu kadar gün kala uyarılır.
 KEY_EXPIRY_WARN_DAYS = 14
@@ -90,7 +90,9 @@ PORT_ROWS = (
     ("CADDY_HTTP_PORT", "Caddy — panel ve öbür adresler", "tcp", "tailscale"),
     ("DNS_PORT", "dnsmasq — yerel adlar", "udp+tcp", "tailscale"),
     ("SHARE_PORT", "Paylaşım WebDAV — yalnız Konsol'dan paylaşılanlar (Infuse)", "tcp", "tailscale"),
+    ("TUNEL_PORT", "Tünel merkezi — ajanların bağlantısı", "tcp", "internet"),
     ("FILES_PANEL_PORT", "Konsol · dosya arka ucu", "tcp", "loopback"),
+    ("TUNEL_PANEL_PORT", "Tünel merkezi · yönetim", "tcp", "loopback"),
 )
 
 

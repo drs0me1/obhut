@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.2.0] — 2026-12-12
+
+Build v2-285, the first step of bringing the operator's tunnel into Obhut (DD-299).
+
+- Transmitter, the tunnel hub, is part of the base: its sources are in `tools/transmitter/`, its programs in
+  `transmitter/`, and the installer runs it as `master-tunel.service`. Agents connect to the server's internet
+  address on TCP 443, which the firewall now admits; the hub's management answers on `127.0.0.1:62200` only
+  (reach it with `ssh -L`). Repair, health and `sudo obhut` include the unit. Konsol has no tunnel tab yet.
+
 ## [3.1.0] — 2026-12-12
 
 Build v2-284, from the first install of generation 3 on the test host.

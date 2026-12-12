@@ -30,7 +30,7 @@ import master_wireguard
 
 STATE_FILE = os.environ.get("STATE_FILE", "/etc/master-stack/state.env")
 BASE_UNITS = ("caddy.service", "dnsmasq.service", "master-panel.service", "master-files-panel.service",
-              "master-paylasim.service", "tailscale-udp-gro.service")
+              "master-paylasim.service", "master-tunel.service", "tailscale-udp-gro.service")
 # DD-241: the installer's timers; each must be enabled and waiting.
 TIMERS = ("refresh-tailnet-config.timer", "master-duvar-denetim.timer", "master-settings-guard.timer",
           "master-share-network.timer", "apt-daily.timer", "apt-daily-upgrade.timer")

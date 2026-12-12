@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.12-v2-284"
+V2_VERSION="2026.12.12-v2-285"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.1.0"
+OBHUT_SURUM="3.2.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -100,6 +100,10 @@ INDIRME_BRIDGE=$INDIRME_BRIDGE
 INDIRME_SUBNET=$INDIRME_SUBNET
 INDIRME_WEB_PORT=$INDIRME_WEB_PORT
 INDIRME_TORRENT_PORT=$INDIRME_TORRENT_PORT
+TUNEL_UNIT=$TUNEL_UNIT
+TUNEL_PORT=$TUNEL_PORT
+TUNEL_PANEL_PORT=$TUNEL_PANEL_PORT
+TUNEL_LIB_DIR=$TUNEL_LIB_DIR
 DOWNLOADS_UID=$DOWNLOADS_UID
 DOWNLOADS_GID=$DOWNLOADS_GID
 FILES_PANEL_TRASH=$FILES_PANEL_TRASH
@@ -1131,6 +1135,7 @@ EOF
     ensure_panel "$OS_CHANGED"
     ensure_files_panel "$OS_CHANGED"
     ensure_share "$OS_CHANGED"
+    ensure_tunel "$OS_CHANGED"
     # DD-295: indirme servisi. İlk kurulumda imajı çeker ve özetiyle sabitler; ayarı yoksa tohumlar, birimi
     # yazar ve başlatır. Yeniden çalıştırmada imaja dokunmaz (güncelleme Konsol'daki onayladır).
     log INFO "İndirme servisi hazırlanıyor (ilk kurulumda imaj indirilir)"
@@ -1268,6 +1273,39 @@ ensure_share() {
     fi
 }
 
+# DD-299: tünel merkezi (Transmitter hub). Program ve ajanlara verilen programlar TUNEL_LIB_DIR'e yazılır,
+# birim doğrudan UNIT_DIR'e işlenir; program, ajan programları ya da birim değişince servis yeniden başlar.
+# Hub WAN IPv4'ün TUNEL_PORT'unda dinler (güvenlik duvarı açar), yönetimi yalnız loopback'tedir.
+ensure_tunel() {
+    local changed="${1:-0}" arch f
+    case "$OS_ARCH" in
+        amd64 | arm64) arch="$OS_ARCH" ;;
+        *) die "tünel merkezi bu mimari için derlenmedi: $OS_ARCH" ;;
+    esac
+    (cd "$V2_ROOT/transmitter" && sha256sum --quiet -c SHA256SUMS) || die "Transmitter programlarının özeti tutmuyor"
+    install -d -m 0755 "$TUNEL_LIB_DIR"
+    for f in "$V2_ROOT/transmitter/"transmitter-* "$V2_ROOT/transmitter/SHA256SUMS"; do
+        atomic_write "$TUNEL_LIB_DIR/${f##*/}" 0755 <"$f"
+        [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
+    done
+    render_template "$V2_ROOT/systemd/master-tunel.service" "$UNIT_DIR/$TUNEL_UNIT.service" 0644 \
+        TUNEL_UNIT="$TUNEL_UNIT" \
+        TUNEL_PORT="$TUNEL_PORT" \
+        TUNEL_PANEL_PORT="$TUNEL_PANEL_PORT" \
+        TUNEL_LIB_DIR="$TUNEL_LIB_DIR" \
+        TUNEL_ARCH="$arch" \
+        WAN_IPV4="$WAN_IPV4"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
+    systemctl daemon-reload
+    systemctl enable --quiet "$TUNEL_UNIT.service"
+    if [[ "$changed" -eq 1 ]] || ! systemctl is-active --quiet "$TUNEL_UNIT.service"; then
+        systemctl reset-failed "$TUNEL_UNIT.service" 2>/dev/null || true
+        systemctl restart "$TUNEL_UNIT.service"
+    else
+        log INFO "Tünel merkezi aynı; yeniden başlatılmadı"
+    fi
+}
+
 # Birim "active" olur olmaz işlem henüz root olabilir: systemd User='a exec'ten hemen önce geçer.
 # uid, beklenen uid'ye dönene dek birkaç kez okunur (en çok ~5 sn); son okunan yazılır.
 unit_uid() { # BİRİM
@@ -1339,10 +1377,23 @@ verify_indirme() {
         die "İndirme: indir.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
 }
 
+# DD-299: tünel merkezi hem ajan ucunda (WAN_IPV4:TUNEL_PORT) hem yönetimde (loopback) TLS ile yanıt verir.
+verify_tunel() {
+    local _ a="" b=""
+    for _ in $(seq 1 20); do
+        a="$(http_code -k "https://$WAN_IPV4:$TUNEL_PORT/api/v1/health")"
+        b="$(http_code -k "https://127.0.0.1:$TUNEL_PANEL_PORT/api/v1/me")"
+        [[ "$a" != 000 && "$b" != 000 ]] && systemctl is-active --quiet "$TUNEL_UNIT.service" && return 0
+        sleep 1
+    done
+    die "Tünel merkezi yanıt vermedi (ajan ucu HTTP $a, yönetim HTTP $b)"
+}
+
 stage_7() {
     log INFO "Aşama 7/7 — doğrulama"
     verify_builtins
     verify_indirme
+    verify_tunel
     systemctl enable --now master-share-network.timer
     wireguard_networks_up
     "$SBIN_DIR/master-firewall" --check

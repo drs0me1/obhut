@@ -2720,7 +2720,7 @@ EOF
     [ -x "$V2_ROOT/scripts/master-wg" ]
     [ -f "$V2_ROOT/systemd/wg-quick-master-stack.conf" ]
     [ ! -e "$V2_ROOT/scripts/master-modul" ] && [ ! -e "$V2_ROOT/magaza" ]
-    grep -qE '^    local items="install.sh common.sh config templates scripts systemd panel files-panel console"$' "$V2_ROOT/../kur.sh"
+    grep -qE '^    local items="install.sh common.sh config templates scripts systemd panel files-panel console transmitter"$' "$V2_ROOT/../kur.sh"
     # Stage 4 places the tool, the drop-in, the folder and the kernel module file; it creates no network.
     s4="$(awk '/^stage_4\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qx '    ensure_wireguard' <<<"$s4"
@@ -4426,6 +4426,28 @@ EOF
     grep -qF 'atomic_write "$CONSOLE_WEB_DIR/$rel" 0644 <"$f"' "$install"
     grep -qF 'find "$V2_ROOT/console/yeni" -type f ! -name '"'"'.*'"'"' \( -name '"'"'*.html'"'"'' "$install"
     grep -qF '[[ -n "${keep[$rel]:-}" ]] || rm -f -- "$f"' "$install"
+}
+
+@test "Transmitter's programs match their sources and are installed with the tunnel hub (DD-299)" {
+    local bin="$V2_ROOT/transmitter" install="$V2_ROOT/install.sh" unit="$V2_ROOT/systemd/master-tunel.service"
+    # The committed programs belong to the committed sources (rebuild: sh tools/transmitter/derle.sh).
+    [ "$(sh "$V2_ROOT/tools/transmitter/derle.sh" --ozet)" = "$(cat "$bin/kaynak.sha256")" ]
+    (cd "$bin" && if command -v sha256sum >/dev/null; then sha256sum --quiet -c SHA256SUMS; else shasum -a 256 -s -c SHA256SUMS; fi)
+    for f in linux-amd64 linux-arm64 darwin-arm64 windows-amd64.exe; do [ -f "$bin/transmitter-$f" ]; done
+    # No program carries a path of the machine that built it.
+    run grep -l -a -e /Users/ -e /home/ "$bin"/transmitter-*
+    [ "$status" -ne 0 ]
+    # Stage 6 checks the digests before it places anything; the hub listens on the WAN address only, manages
+    # on loopback, runs no local agent, reads no Docker socket and asks no one for its public address.
+    grep -qF 'sha256sum --quiet -c SHA256SUMS' "$install"
+    grep -qx '    ensure_tunel "$OS_CHANGED"' "$install"
+    grep -qx 'Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__' "$unit"
+    grep -qx 'Environment=TRANSMITTER_PANEL_LISTEN=127.0.0.1:__TUNEL_PANEL_PORT__' "$unit"
+    grep -qx 'Environment=TRANSMITTER_LOCAL_AGENT=' "$unit"
+    grep -qx 'Environment=TRANSMITTER_DOCKER_SOCK=off' "$unit"
+    grep -qx 'Environment=TRANSMITTER_PUBLIC_IP_URL=' "$unit"
+    grep -qx 'DynamicUser=yes' "$unit"
+    grep -qx 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE' "$unit"
 }
 
 @test "Konsol's build matches its sources, stays inside the CSP and is installed whole at the root (DD-259, DD-267)" {

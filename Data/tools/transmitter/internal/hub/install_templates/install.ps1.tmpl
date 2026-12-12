@@ -1,0 +1,69 @@
+# Transmitter ajan kurulumu (Windows) — hub tarafından üretildi (sürüm {{.Version}}).
+# Yönetici PowerShell'de çalışır: binary'yi indirir, doğrular, transmitter-agent servisini kurar/başlatır.
+# Hata durumunda throw kullanılır (exit yapıştırılan pencereyi kapatırdı).
+$ErrorActionPreference = 'Stop'
+$Name = '{{.Name}}'
+$Dl = '{{.HTTPSURL}}/dl/'
+$Want = '{{index .Sums "transmitter-windows-amd64.exe"}}'
+$Pin = '{{.PinHex}}'
+function Die($m) { throw "HATA: $m" }
+
+$id = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Die "yönetici PowerShell gerekli: Başlat menüsünde PowerShell'e sağ tıklayıp 'Yönetici olarak çalıştır' seçin ve komutu yeniden yapıştırın" }
+$arch = $env:PROCESSOR_ARCHITEW6432; if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+if ($arch -ne 'AMD64') { Die "yalnızca 64 bit x86 Windows destekleniyor (bu makine: $arch)" }
+if (-not $Want) { Die "hub bu dosyayı sunmuyor: transmitter-windows-amd64.exe (hub'da TRANSMITTER_DIST_DIR eksik)" }
+
+# Kendinden imzalı hub: sertifikanın SHA-256'sı $Pin ile karşılaştırılır (C#: PowerShell 5.1'de
+# scriptblock geri çağrısı başka iş parçacığında çalışamaz). Önyükleme komutu aynı sınıfı tanımlamış olabilir.
+if (-not ('TxPin' -as [type])) { Add-Type -ReferencedAssemblies System.Net.Http -TypeDefinition '{{.PinSource}}' }
+$client = [TxPin]::Client($Pin)
+
+$Dir = Join-Path $env:ProgramFiles 'Transmitter'
+$Data = Join-Path $env:ProgramData 'Transmitter'
+$Svc = 'transmitter-agent'
+$Exe = Join-Path $Dir 'transmitter.exe'
+$EnvFile = Join-Path $Data 'agent.env'
+$Log = Join-Path $Data 'agent.log'
+New-Item -ItemType Directory -Force -Path $Dir, $Data | Out-Null
+
+$tmp = Join-Path $Data 'transmitter.exe.new'
+Write-Host "indiriliyor: ${Dl}transmitter-windows-amd64.exe"
+$bytes = $client.GetByteArrayAsync("${Dl}transmitter-windows-amd64.exe").GetAwaiter().GetResult()
+[IO.File]::WriteAllBytes($tmp, $bytes)
+$got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash
+if ($got -ne $Want) { Remove-Item -Force $tmp; Die "sha256 uyuşmuyor (indirilen: $got)" }
+
+$existing = Get-Service -Name $Svc -ErrorAction SilentlyContinue
+if ($existing -and $existing.Status -ne 'Stopped') {
+  Stop-Service -Name $Svc -Force
+  $existing.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
+}
+Move-Item -Force $tmp $Exe
+# Temiz kurulum: önceki ajanın durumu (yedek hub adresleri) ve logu silinir.
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data 'state'), $Log
+
+# agent.env: BOM'suz UTF-8, yalnızca SYSTEM (S-1-5-18) ve Administrators (S-1-5-32-544) okur.
+$EnvText = @(
+  'TRANSMITTER_HUB_URL={{.HubURL}}',
+  'TRANSMITTER_AGENT_NAME={{.Name}}',
+  'TRANSMITTER_TOKEN={{.Token}}',
+  'TRANSMITTER_HUB_FINGERPRINT={{.Fingerprint}}',
+  "TRANSMITTER_STATE_DIR=$(Join-Path $Data 'state')"
+) -join "`n"
+[IO.File]::WriteAllText($EnvFile, $EnvText + "`n", (New-Object Text.UTF8Encoding $false))
+& icacls $EnvFile /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+
+if (-not $existing) {
+  New-Service -Name $Svc -DisplayName 'Transmitter agent' -Description 'Transmitter tünel ajanı' -StartupType Automatic `
+    -BinaryPathName "`"$Exe`" agent --env `"$EnvFile`"" | Out-Null
+  # Çökerse 5 sn sonra yeniden başlat; sayaç günde bir sıfırlanır.
+  & sc.exe failure $Svc reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+}
+Start-Service -Name $Svc
+$s = Get-Service -Name $Svc
+try { $s.WaitForStatus('Running', [TimeSpan]::FromSeconds(10)) } catch { }
+if ($s.Status -ne 'Running') { Die "servis başlamadı (durum: $($s.Status)); log: $Log" }
+Write-Host "Windows servisi $Svc başlatıldı"
+Write-Host "Kuruldu: $Name (sürüm {{.Version}}). Panelde çevrimiçi görünmesi birkaç saniye sürer. Log: $Log"

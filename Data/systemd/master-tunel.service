@@ -1,0 +1,52 @@
+[Unit]
+Description=Tünel merkezi — Transmitter hub (master-stack, DD-299)
+After=network-online.target master-firewall.service
+Wants=network-online.target master-firewall.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=__TUNEL_UNIT__
+# Ajanlar yalnız WAN IPv4'ün TUNEL_PORT'una bağlanır; yönetim yalnız loopback'te.
+Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__
+Environment=TRANSMITTER_PANEL_LISTEN=127.0.0.1:__TUNEL_PANEL_PORT__
+Environment=TRANSMITTER_PUBLIC_PORT=__TUNEL_PORT__
+Environment=TRANSMITTER_PUBLIC_URL=wss://__WAN_IPV4__:__TUNEL_PORT__
+Environment=TRANSMITTER_PUBLIC_IP_URL=
+Environment=TRANSMITTER_LOCAL_AGENT=
+Environment=TRANSMITTER_DOCKER_SOCK=off
+Environment=TRANSMITTER_DATA_DIR=/var/lib/__TUNEL_UNIT__
+Environment=TRANSMITTER_DIST_DIR=__TUNEL_LIB_DIR__
+ExecStart=__TUNEL_LIB_DIR__/transmitter-linux-__TUNEL_ARCH__ hub
+Restart=on-failure
+RestartSec=5s
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryDenyWriteExecute=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+TasksMax=256
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -25,7 +25,7 @@ import sys
 
 STATE = "/etc/master-stack/state.env"
 SBIN = os.path.dirname(os.path.realpath(__file__))
-UNITS = ("tailscaled", "caddy", "dnsmasq", "master-panel", "master-files-panel", "master-paylasim")
+UNITS = ("tailscaled", "caddy", "dnsmasq", "master-panel", "master-files-panel", "master-paylasim", "master-tunel")
 
 
 class ObhutError(Exception):
