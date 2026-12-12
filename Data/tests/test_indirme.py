@@ -198,5 +198,56 @@ class Log(unittest.TestCase):
         self.assertEqual(view, {"satirlar": ["b", "c"], "kesik": True})
 
 
+class Usage(Base):
+    def setUp(self):
+        super().setUp()
+        root = Path(self.tmp.name)
+        self.cg = root / "cgroup" / "system.slice" / "master-indirme.service"
+        self.cg.mkdir(parents=True)
+        self.net = root / "net" / "ksl-indirme" / "statistics"
+        self.net.mkdir(parents=True)
+        for name, value in (("CGROUP_ROOT", root / "cgroup"), ("NET_ROOT", root / "net")):
+            patcher = mock.patch.object(indirme, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.write(2_000_000, 18_341_888, 3_000_000, 400_000)
+
+    def write(self, cpu_usec, anon, received, sent):
+        (self.cg / "cpu.stat").write_text("usage_usec %d\nuser_usec 1\nsystem_usec 1\n" % cpu_usec)
+        (self.cg / "memory.stat").write_text("anon %d\nfile 53747712\ninactive_file 12763136\n" % anon)
+        # The bridge's side: what it receives is what the container sends.
+        (self.net / "rx_bytes").write_text("%d\n" % sent)
+        (self.net / "tx_bytes").write_text("%d\n" % received)
+
+    def sample(self, group="/system.slice/master-indirme.service", rc=0):
+        with mock.patch.object(indirme.subprocess, "run") as run, mock.patch.object(indirme.time, "monotonic_ns", return_value=10**10):
+            run.return_value = mock.Mock(returncode=rc, stdout=group + "\n", stderr="")
+            value = indirme.usage_sample(self.env)
+        self.assertEqual(run.call_args.args[0][-1], "master-indirme.service")
+        return value
+
+    def test_two_reads_give_cpu_share_and_rates(self):
+        first = self.sample()
+        self.assertEqual(first, {"cpu": 2_000_000_000, "at": 10**10, "mem": 18_341_888, "rx": 3_000_000, "tx": 400_000})
+        view = indirme.usage(None, first, 4)
+        self.assertEqual((view["islemci"], view["indirme_hizi"], view["yukleme_hizi"], view["alinan"]), (None, None, None, 3_000_000))
+        # 10 s later: one core busy for 2 s of 4 cores (5%), 5 MB in, 0.5 MB out.
+        second = dict(first, cpu=4_000_000_000, at=2 * 10**10, rx=53_000_000, tx=5_400_000)
+        view = indirme.usage(first, second, 4)
+        self.assertEqual((view["islemci"], view["indirme_hizi"], view["yukleme_hizi"]), (5.0, 5_000_000, 500_000))
+
+    def test_a_restart_or_unreadable_counters_give_no_rate(self):
+        first = self.sample()
+        restarted = dict(first, cpu=1, rx=10, at=first["at"] + 10**10)
+        self.assertIsNone(indirme.usage(first, restarted, 2)["islemci"])
+        for group in ("", "relative/path", "/system.slice/../x"):
+            self.assertIsNone(self.sample(group), group)
+        (self.cg / "memory.stat").write_text("file 1\n")
+        self.assertIsNone(self.sample())
+        self.write(1, 1, 1, 1)
+        (self.net / "rx_bytes").unlink()
+        self.assertIsNone(self.sample())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 <!-- Bağlantı → Tailscale: the node's state as Sistem → Sağlık reads it (running, online, the key's expiry), its tailnet
-     addresses and the names Konsol and İndirme answer at, and the two things only the Tailscale admin console does:
-     approving the exit node and the split DNS for the local domain. Read-only; nothing here changes the node. -->
+     addresses, whether the admin console has approved it as an exit node, the names Konsol and İndirme answer at, and
+     the two things only the Tailscale admin console does: approving the exit node and the split DNS for the local domain. Read-only; nothing here changes the node. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -20,6 +20,8 @@ const TONE: Record<Level, { text: string; tone: Tone }> = {
 
 const check = computed(() => live.saglik?.checks.find((c) => c.id === "tailscale") ?? null);
 const state = computed(() => (check.value ? TONE[checkLevel(check.value.status)] : null));
+const exitNode = computed(() => live.saglik?.checks.find((c) => c.id === "exitnode") ?? null);
+const exitApproved = computed(() => exitNode.value?.status === "ok");
 const domain = computed(() => live.kaynaklar?.domain || "");
 const net = computed(() => live.kaynaklar?.net);
 const names = computed(() =>
@@ -45,6 +47,11 @@ const names = computed(() =>
         <dd class="mono wrap" data-testid="ts-ipv4">{{ net?.tailscale || UNKNOWN }}</dd>
         <dt>IPv6</dt>
         <dd class="mono wrap">{{ net?.tailscale6 || UNKNOWN }}</dd>
+        <dt>Exit node</dt>
+        <dd data-testid="ts-exit">
+          <StatusPill v-if="exitNode" :tone="exitApproved ? 'ok' : 'warning'">{{ exitApproved ? "Onaylı" : "Onay bekliyor" }}</StatusPill>
+          <span class="cell-note">{{ exitNode ? (exitApproved ? "Cihazlar internete bu sunucu üzerinden çıkabilir." : "Yönetim konsolunda onaylanana kadar hiçbir cihaz bu sunucudan çıkamaz.") : UNKNOWN }}</span>
+        </dd>
         <template v-for="n in names" :key="n.id">
           <dt>{{ n.label }}</dt>
           <dd class="mono wrap" :data-ad="n.id">{{ n.value }}</dd>

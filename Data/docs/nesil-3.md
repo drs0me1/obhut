@@ -132,18 +132,18 @@ Each phase ends with the checks of section 7.
 
 - [x] Regenerate `sema.ts`; remove the pages of section 5
 - [x] İndirme; VPN, later Bağlantı (Tailscale card + the WireGuard page); Dosyalar and Sistem trimmed
-      (not yet in 4.2's İndirme: CPU / memory / network; not yet on the Tailscale card: the exit node's state)
+      (İndirme's CPU / memory / network and the exit node's approval on the Tailscale card came in 3.1.0)
 - [x] Browser suites rewritten for four sections; layout audit
 - [x] Five sections (DD-298): Genel first, VPN renamed Bağlantı, the phone's "Daha fazla" sheet removed
 
 ### Phase 4 — RAR
 
-- [x] Tool chosen on the test host (RAR5, multipart, a password-protected archive refused cleanly): `unar` (DD-296; RAR4 not verified)
+- [x] Tool chosen on the test host (RAR5, multipart, a password-protected archive refused cleanly): `unar` (DD-296; RAR4 verified live on the first install)
 - [x] Sandboxed extraction job in the Files backend, bounded in size and count; "Buraya çıkar"
 
 ### Phase 5 — live
 
-- [ ] Clean install on the test host through `kur.sh` (only when the operator asks)
+- [x] Clean install on the test host through `kur.sh` (2026-12-12, 3.0.0: all repair checks green after a reboot; a RAR4 archive extracted through the Files API)
 - [ ] A torrent downloaded, opened from a WebDAV client over Tailscale; exit node; a WireGuard device
 
 ### Phase 6 — documents and versions

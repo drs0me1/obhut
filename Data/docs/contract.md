@@ -692,9 +692,9 @@ Five sections (nesil-3.md 4.2, DD-298); `/` and any other address open Genel:
 | Section | Contents |
 |---|---|
 | Genel | The health checks that need attention, each with a link to its tab; the download service, the open shares, Tailscale and WireGuard, the resources and the server's facts. It reads only and runs nothing |
-| İndirme | The download service: its state and actions, its address, the torrent switch, the image and its update, its log (§4) |
+| İndirme | The download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
-| Bağlantı | Tailscale, WireGuard (§3.10), Yerel adlar (§3.4) |
+| Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4) |
 | Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7) |
 
 A timed change shows as a banner with its countdown and Onayla/Geri al. The interface loads no script of

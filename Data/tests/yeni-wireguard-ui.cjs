@@ -45,6 +45,7 @@ function networks() {
 const wg = { state: null };
 // Sistem → Sağlık's Tailscale check, the one the Tailscale tab shows.
 const TS_CHECK = { id: "tailscale", name: "Tailscale", status: "ok", detail: "çalışıyor · çevrimiçi · anahtar 120 gün sonra doluyor" };
+const EXIT_CHECK = { id: "exitnode", name: "Exit node", status: "ok", detail: "Onaylı" };
 // The local names (GET /api/konsol/adlar): Konsol's (IPv4 and IPv6), the download service's, the shares', a base name
 // other than Konsol's, and one record of the operator's.
 const names = () => ({ revizyon: "rev-1", alan: "ev", hatalar: [],
@@ -69,7 +70,7 @@ const data = {
   kaynaklar: { host: "sunucu", version: "2026.08.06-v2-248", surum: "1.1.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 432000,
     cores: 4, read_at: NOW, sampled_at: NOW, cpu: 2.0, mem: { total: 8375186227, used: 696254464 },
     net: { wan: "203.0.113.10", wan6: "", iface: "eth0", tailscale: "100.64.0.2", tailscale6: "fd7a:115c:a1e0::2" }, root: "/srv", disk: { total: 269186688614, free: 255550000000 } },
-  saglik: { status: "ok", read_at: NOW - 60, checks: [TS_CHECK] },
+  saglik: { status: "ok", read_at: NOW - 60, checks: [TS_CHECK, EXIT_CHECK] },
   guncelleme: { kurulu: "2026.08.06-v2-248", kurulu_surum: "1.1.0", son: "2026.08.06-v2-248", son_surum: "1.1.0", commit: "0".repeat(40), yeni: false,
     denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" }, baslatilabilir: true },
   bekleyen: { bekleyen: null },
@@ -839,8 +840,9 @@ const panel = (page) => page.locator(".modal-sheet");
     const ts = page.getByTestId("tailscale-tab");
     assert.equal(await ts.getByTestId("ts-pill").innerText(), "Bağlı");
     assert.equal(await ts.getByTestId("ts-detail").innerText(), TS_CHECK.detail);
-    assert.deepEqual(await ts.getByTestId("ts-state").locator("dt").allInnerTexts(), ["IPv4", "IPv6", "Konsol", "qBittorrent"]);
-    assert.deepEqual(await ts.getByTestId("ts-state").locator("dd").allInnerTexts(), ["100.64.0.2", "fd7a:115c:a1e0::2", "panel.ev", "indir.ev"]);
+    assert.deepEqual(await ts.getByTestId("ts-state").locator("dt").allInnerTexts(), ["IPv4", "IPv6", "Exit node", "Konsol", "qBittorrent"]);
+    assert.deepEqual(await ts.getByTestId("ts-state").locator("dd").allInnerTexts(),
+      ["100.64.0.2", "fd7a:115c:a1e0::2", "Onaylı\nCihazlar internete bu sunucu üzerinden çıkabilir.", "panel.ev", "indir.ev"]);
     assert.equal(await ts.getByRole("link", { name: "Sistem → Sağlık" }).count(), 0, "all well: no way to the repair");
     assert.equal(await ts.getByRole("link", { name: "Yerel adlar" }).getAttribute("href"), "#/baglanti?sekme=adlar");
     // The admin console's two pages open outside Konsol.
@@ -855,6 +857,11 @@ const panel = (page) => page.locator(".modal-sheet");
     await noStyles(page, "tailscale");
     await shot(page, "1440-light-tailscale.png", true);
     // The check changes over the stream: a warning, then a problem, each with the way to Sistem → Sağlık.
+    // An exit node the admin console has not approved yet: said in the row, the node itself stays "Bağlı".
+    push("saglik", { status: "warn", read_at: NOW, checks: [TS_CHECK, { ...EXIT_CHECK, status: "warn", detail: "Onay bekliyor" }] });
+    await ts.getByTestId("ts-exit").filter({ hasText: "Onay bekliyor" }).waitFor();
+    assert.match(await ts.getByTestId("ts-exit").locator(".pill").getAttribute("class"), /pill-warning/);
+    assert.equal(await ts.getByTestId("ts-pill").innerText(), "Bağlı");
     push("saglik", { status: "warn", read_at: NOW, checks: [{ ...TS_CHECK, status: "warn", detail: "çalışıyor · anahtar 5 gün sonra doluyor" }] });
     await ts.getByTestId("ts-pill").filter({ hasText: "Dikkat" }).waitFor();
     assert.equal(await ts.getByTestId("ts-detail").innerText(), "çalışıyor · anahtar 5 gün sonra doluyor");

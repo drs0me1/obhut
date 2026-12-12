@@ -20,7 +20,8 @@ const NOW = 1791845000;
 const HEX = "3f9a".repeat(16);
 const IMAGE = "registry.example/qbittorrent";
 const indirme = (o = {}) => ({ adres: "http://indir.ev", durum: "active", imaj: `${IMAGE}@sha256:${HEX}`, kanal: `${IMAGE}:latest`,
-  torrent: { acik: false, port: 6881 }, guncelleniyor: false, guncelleme: null, ...o });
+  torrent: { acik: false, port: 6881 }, guncelleniyor: false, guncelleme: null,
+  kullanim: { islemci: 3.25, bellek: 191 * 1024 ** 2, alinan: 5.5 * 1024 ** 3, gonderilen: 812 * 1024 ** 2, indirme_hizi: 4 * 1024 ** 2, yukleme_hizi: 300 * 1024 }, ...o });
 const LOG = Array.from({ length: 60 }, (_, i) => `2026-12-11T10:${String(i).padStart(2, "0")}:00+03:00 qbittorrent[812]: satır ${i + 1}`).join("\n") + "\n";
 // A refusal as long as a real one can be: systemd's reason with the unit, the job and the journal hint.
 const LONG_ERROR = "qBittorrent başlatılamadı: konsol-indirme.service için başlatma işi başarısız oldu, çünkü denetim süreci bir hata koduyla çıktı; " +
@@ -58,8 +59,9 @@ h.handlers["/api/trash"] = () => ({ body: { items: [] } });
 // ---- İndirme's server: the view, the actions (each may be held back or refused), the image check and update, the log
 const srv = { view: indirme(), read: null, act: null, hold: null, check: { durum: "guncel", hata: "" }, checkReply: null, updateReply: null, log: LOG, logReply: null };
 const EFFECT = {
-  baslat: (v) => { v.durum = "active"; },
-  durdur: (v) => { v.durum = "inactive"; },
+  // As the backend: no use while stopped; after a start the rates wait for a second read.
+  baslat: (v) => { v.durum = "active"; v.kullanim = { ...indirme().kullanim, islemci: null, indirme_hizi: null, yukleme_hizi: null }; },
+  durdur: (v) => { v.durum = "inactive"; v.kullanim = null; },
   "yeniden-baslat": (v) => { v.durum = "active"; },
   "torrent-ac": (v) => { v.torrent.acik = true; },
   "torrent-kapat": (v) => { v.torrent.acik = false; },
@@ -189,6 +191,10 @@ const focused = (page) => page.evaluate(() => {
     assert.match(await open.getAttribute("class"), /btn-primary/, "opening qBittorrent is the page's first action");
     assert.deepEqual(await service.locator("[data-eylem]").evaluateAll((els) => els.map((e) => e.dataset.eylem)), ["yeniden-baslat", "durdur"], "no Başlat while it runs");
     assert.equal(await page.getByTestId("indirme-address").innerText(), "http://indir.ev");
+    // The container's use: CPU as a share of the whole server, memory, the speed and the totals.
+    assert.deepEqual(await page.getByTestId("indirme-kullanim").locator("dd").allInnerTexts(), [
+      "%3,3 (sunucunun tamamına göre)", "191 MB", "İndirme 4 MB/sn · yükleme 300 KB/sn",
+      "İndirilen 5,5 GB · yüklenen 812 MB (servis açıldığından beri)"]);
     assert.equal(await page.getByTestId("torrent-switch").getAttribute("aria-checked"), "false");
     assert.equal(await page.getByTestId("torrent-state").innerText(), "Port 6881 kapalı; indirmeler sürer, ama gelen bağlantı olmaz.");
     assert.equal(await page.getByTestId("image-channel").innerText(), `${IMAGE}:latest`);
@@ -225,6 +231,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await page.getByTestId("indirme-line").innerText(), "qBittorrent durduruldu; indirmeler bekliyor.");
     assert.deepEqual(await service.locator("[data-eylem]").evaluateAll((els) => els.map((e) => e.dataset.eylem)), ["baslat"]);
     assert.equal(await focused(page), "baslat", "Durdur went away: the focus is on Başlat");
+    assert.equal(await page.getByTestId("indirme-kullanim").count(), 0, "no use figures while it is stopped");
 
     // A refused start: the error stays under the service's buttons, wraps, and the next try clears it.
     expectedFailures = ["/api/konsol/indirme/eylem"];
@@ -243,6 +250,10 @@ const focused = (page) => page.evaluate(() => {
     await pill.filter({ hasText: "Çalışıyor" }).waitFor();
     await serviceError.waitFor({ state: "detached" });
     assert.equal(await focused(page), "yeniden-baslat", "Başlat went away: the focus is on Yeniden başlat");
+    // Just started: memory and totals at once, the CPU share and the speed after the next read.
+    assert.equal(await page.getByTestId("kullanim-islemci").innerText(), "Ölçülüyor…");
+    assert.equal(await page.getByTestId("kullanim-hiz").innerText(), "Ölçülüyor…");
+    assert.equal(await page.getByTestId("kullanim-bellek").innerText(), "191 MB");
     expectedFailures = [];
 
     // The states in words: failed, activating (read every 2 s while it changes), an unknown state.

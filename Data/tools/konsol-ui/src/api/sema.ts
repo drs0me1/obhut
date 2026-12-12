@@ -212,6 +212,14 @@ export interface Indirme {
     port: number;
   };
   guncelleniyor: boolean;
+  kullanim: {
+    islemci: number | null;
+    bellek: number;
+    alinan: number;
+    gonderilen: number;
+    indirme_hizi: number | null;
+    yukleme_hizi: number | null;
+  } | null;
   guncelleme: {
     durum: "calisiyor" | "tamam" | "hata";
     mesaj: string;

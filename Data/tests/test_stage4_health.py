@@ -29,7 +29,7 @@ class HealthTests(unittest.TestCase):
         self.failed = (0, "")
         self.show = None
         self.calls = []
-        self.outputs = {"tailscale": (0, json.dumps({"BackendState": "Running", "Self": {"Online": True}})),
+        self.outputs = {"tailscale": (0, json.dumps({"BackendState": "Running", "Self": {"Online": True, "AllowedIPs": ["0.0.0.0/0", "::/0"]}})),
                         "master-firewall": (0, ""), "timedatectl": (0, "yes\n")}
 
     def cmd(self, argv, timeout=10):
@@ -163,7 +163,7 @@ class HealthTests(unittest.TestCase):
         data, checks = self.compute()
         self.assertEqual(data["status"], "ok")
         self.assertEqual({key for key in checks if not key.startswith("disk:")},
-                         {"units", "tailscale", "firewall", "reboot", "clock", "settings"})
+                         {"units", "tailscale", "exitnode", "firewall", "reboot", "clock", "settings"})
         # The server root's disk is shown once, after the system disk, unless it is the same file system.
         self.assertIn({key for key in checks if key.startswith("disk:")}, ({"disk:/"}, {"disk:/", "disk:" + str(self.root)}))
         resources.panel.master_api.check(resources.panel.master_api.ref("Saglik"), data)

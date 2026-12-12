@@ -335,12 +335,13 @@ class ResourceTests(unittest.TestCase):
 
     def test_health_is_green_when_every_check_passes(self):
         expiry = (panel.datetime.datetime.now(panel.datetime.timezone.utc) + panel.datetime.timedelta(days=90)).isoformat()
-        data = self.health_with({"tailscale": (0, json.dumps({"BackendState": "Running", "Self": {"Online": True, "KeyExpiry": expiry}})),
+        data = self.health_with({"tailscale": (0, json.dumps({"BackendState": "Running", "Self": {"Online": True, "KeyExpiry": expiry,
+                                                                                   "AllowedIPs": ["100.64.0.2/32", "0.0.0.0/0", "::/0"]}})),
                                  "timedatectl": (0, "yes\n")})
         by = {c["id"]: c for c in data["checks"]}
         self.assertEqual(data["status"], "ok", data)
         self.assertRegex(by["tailscale"]["detail"], r"anahtar (89|90) gün sonra doluyor")
-        for key in ("units", "tailscale", "firewall", "reboot", "clock", "settings"):
+        for key in ("units", "tailscale", "exitnode", "firewall", "reboot", "clock", "settings"):
             self.assertEqual(by[key]["status"], "ok", by[key])
         self.assertTrue(any(k.startswith("disk:") for k in by))
 
@@ -358,6 +359,14 @@ class ResourceTests(unittest.TestCase):
         # Unreadable Tailscale is a problem, never silently green.
         data = self.health_with({"tailscale": (None, ""), "timedatectl": (0, "yes\n")})
         self.assertEqual({c["id"]: c for c in data["checks"]}["tailscale"]["status"], "bad")
+
+    def test_an_unapproved_exit_node_warns(self):
+        # Advertised by the installer but not approved in the admin console: no default route among the node's addresses.
+        for self_ in ({"Online": True}, {"Online": True, "AllowedIPs": ["100.64.0.2/32"]}, {"Online": True, "AllowedIPs": "0.0.0.0/0"}):
+            data = self.health_with({"tailscale": (0, json.dumps({"BackendState": "Running", "Self": self_})), "timedatectl": (0, "yes\n")})
+            by = {c["id"]: c for c in data["checks"]}
+            self.assertEqual((by["exitnode"]["status"], data["status"]), ("warn", "warn"), self_)
+            self.assertIn("Onay bekliyor", by["exitnode"]["detail"])
 
     def test_health_is_cached_and_its_endpoint_keeps_the_gates(self):
         with patch.object(self.p, "health_compute", return_value={"status": "ok", "checks": [], "read_at": 1}) as compute:

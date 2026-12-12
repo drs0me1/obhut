@@ -6,7 +6,9 @@
      the page follows through `guncelleniyor`) and the journal on demand. A waiting button stays focusable
      (aria-disabled), and when the one used goes away (Başlat once the service runs) the focus moves to its
      neighbour. The view is read every 10 s while the tab
-     is visible, every 2 s while the service or the image update is changing. No usage figures: the API gives none. -->
+     is visible, every 2 s while the service or the image update is changing. While it runs, the card shows the
+     container's use: CPU as a share of the whole server and the network's speed come from two reads in a row, so
+     they read "Ölçülüyor…" just after the page opens or the service restarts. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Icon } from "../components/icons";
@@ -17,7 +19,7 @@ import Switch from "../components/ui/Switch.vue";
 import { actIndirme, checkImage, readIndirme, readIndirmeLog, startImageUpdate } from "../api/indirme";
 import type { Indirme, IndirmeEylemi, IndirmeImaji } from "../api/sema";
 import { serverNow } from "../live";
-import { UNKNOWN, dateTime } from "../format";
+import { UNKNOWN, bytes, dateTime } from "../format";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
 
 const view = ref<Indirme | null>(null);
@@ -44,6 +46,14 @@ const state = computed(() => (view.value ? STATES[view.value.durum] ?? UNKNOWN_S
 const up = computed(() => ["active", "activating", "reloading"].includes(view.value?.durum ?? ""));
 const down = computed(() => ["inactive", "failed"].includes(view.value?.durum ?? ""));
 const changing = computed(() => ["activating", "deactivating", "reloading"].includes(view.value?.durum ?? ""));
+
+// ---- the container's use while it runs
+const use = computed(() => view.value?.kullanim ?? null);
+const MEASURING = "Ölçülüyor…";
+function share(value: number): string {
+  return "%" + (value < 10 ? value.toFixed(1).replace(".", ",") : Math.round(value));
+}
+const rate = (value: number) => bytes(value) + "/sn";
 
 // ---- the actions: one at a time; each answers when the service has settled
 type Area = "servis" | "torrent";
@@ -275,6 +285,16 @@ onBeforeUnmount(() => {
             <Icon name="stop" :size="16" />{{ busy === "durdur" ? BUSY.durdur : "Durdur" }}
           </button>
         </div>
+        <dl v-if="use" class="facts" data-testid="indirme-kullanim">
+          <dt>İşlemci</dt>
+          <dd data-testid="kullanim-islemci">{{ use.islemci === null ? MEASURING : share(use.islemci) + " (sunucunun tamamına göre)" }}</dd>
+          <dt>Bellek</dt>
+          <dd data-testid="kullanim-bellek">{{ bytes(use.bellek) }}</dd>
+          <dt>Ağ hızı</dt>
+          <dd data-testid="kullanim-hiz">{{ use.indirme_hizi === null || use.yukleme_hizi === null ? MEASURING : `İndirme ${rate(use.indirme_hizi)} · yükleme ${rate(use.yukleme_hizi)}` }}</dd>
+          <dt>Toplam</dt>
+          <dd data-testid="kullanim-toplam">İndirilen {{ bytes(use.alinan) }} · yüklenen {{ bytes(use.gonderilen) }} (servis açıldığından beri)</dd>
+        </dl>
         <p v-if="view.adres" class="meter-note">Adres: <span class="mono wrap" data-testid="indirme-address">{{ view.adres }}</span> · yalnız tailnet'ten.</p>
         <p v-if="busy === 'baslat' || busy === 'durdur' || busy === 'yeniden-baslat'" class="meter-note">Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.</p>
         <p v-if="errors.servis" class="form-error" role="alert" data-testid="indirme-error">{{ errors.servis }}</p>

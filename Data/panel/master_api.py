@@ -110,6 +110,9 @@ SCHEMAS = {
     # DD-295: the download service (qBittorrent), the base's one container.
     "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
                     "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
+                    # kullanim: the service's use (its cgroup and bridge); None while it is not running. The rates need two reads.
+                    "kullanim": null(obj({"islemci": null(NUM), "bellek": INT, "alinan": INT, "gonderilen": INT,
+                                          "indirme_hizi": null(INT), "yukleme_hizi": null(INT)})),
                     "guncelleme": null(obj({"durum": enum("calisiyor", "tamam", "hata"), "mesaj": STR, "bitis": null(INT)}))}),
     "IndirmeEylemi": obj({"eylem": enum("baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat")}),
     "IndirmeImaji": obj({"durum": enum("guncel", "yeni", "denetlenemedi"), "hata": STR}),
@@ -234,7 +237,7 @@ ROUTES = (
     Route("GET", "/api/konsol/onarim/gunluk", "onarim_gunlugu", "Denetim ve onarım günlüğü (72s ya da 7g, düz metin)",
           STR, query={"sure": STR}, content="text/plain"),
     # DD-295: İndirme.
-    Route("GET", "/api/konsol/indirme", "indirme", "İndirme servisi: durumu, adresi, imajı, torrent portu", ref("Indirme")),
+    Route("GET", "/api/konsol/indirme", "indirme", "İndirme servisi: durumu, adresi, imajı, torrent portu, kullanımı", ref("Indirme")),
     Route("POST", "/api/konsol/indirme/eylem", "indirme_eylem",
           "Servisi başlatır, durdurur, yeniden başlatır; torrent portunu internete açar ya da kapatır", ref("Tamam"),
           request=ref("IndirmeEylemi")),

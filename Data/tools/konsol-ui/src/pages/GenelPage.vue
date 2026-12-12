@@ -56,7 +56,7 @@ const TONE: Record<string, { tone: Tone; text: string }> = {
 };
 
 function placeOf(id: string, detail: string): { to: string; label: string } {
-  if (id === "tailscale") return { to: baglantiRoute("tailscale"), label: "Tailscale" };
+  if (id === "tailscale" || id === "exitnode") return { to: baglantiRoute("tailscale"), label: "Tailscale" };
   if (id.startsWith("disk:")) return { to: filesRoute("depolama"), label: "Depolama" };
   if (id === "reboot") return { to: systemRoute("sunucu"), label: "Sunucu" };
   if (id === "units" && detail.includes("indirme")) return { to: "/indirme", label: "İndirme" };

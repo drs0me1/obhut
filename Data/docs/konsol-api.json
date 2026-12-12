@@ -897,7 +897,7 @@
     "/api/konsol/indirme": {
       "get": {
         "operationId": "indirme",
-        "summary": "İndirme servisi: durumu, adresi, imajı, torrent portu",
+        "summary": "İndirme servisi: durumu, adresi, imajı, torrent portu, kullanımı",
         "parameters": [
           {
             "name": "X-Konsol",
@@ -2884,6 +2884,66 @@
           "guncelleniyor": {
             "type": "boolean"
           },
+          "kullanim": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "islemci": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bellek": {
+                    "type": "integer"
+                  },
+                  "alinan": {
+                    "type": "integer"
+                  },
+                  "gonderilen": {
+                    "type": "integer"
+                  },
+                  "indirme_hizi": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "yukleme_hizi": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "islemci",
+                  "bellek",
+                  "alinan",
+                  "gonderilen",
+                  "indirme_hizi",
+                  "yukleme_hizi"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "guncelleme": {
             "anyOf": [
               {
@@ -2931,6 +2991,7 @@
           "kanal",
           "torrent",
           "guncelleniyor",
+          "kullanim",
           "guncelleme"
         ],
         "additionalProperties": false

@@ -385,6 +385,42 @@ def view(env):
             "guncelleme": report and {k: report[k] for k in ("durum", "mesaj", "bitis")}}
 
 
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+NET_ROOT = Path("/sys/class/net")
+
+
+def usage_sample(env):
+    """The service's counters straight from the kernel, or None when they cannot be read. Not `podman stats`: it
+    enters the container's network namespace, which Konsol's backend may not (RestrictNamespaces). CPU and memory
+    are the unit's cgroup (memory: `anon`, the processes' own memory without the page cache of the downloads);
+    the network is the service's own bridge, so its received bytes are the container's upload."""
+    try:
+        _, out, _ = run(["systemctl", "show", "--no-pager", "-p", "ControlGroup", "--value", service(env)], timeout=10, check=False)
+        group = out.strip()
+        require(group.startswith("/") and ".." not in group, "cgroup yok")
+        cg = CGROUP_ROOT / group.lstrip("/")
+        cpu = dict(l.split() for l in (cg / "cpu.stat").read_text().splitlines())
+        mem = dict(l.split() for l in (cg / "memory.stat").read_text().splitlines())
+        stats = NET_ROOT / bridge(env) / "statistics"
+        return {"cpu": int(cpu["usage_usec"]) * 1000, "at": time.monotonic_ns(), "mem": int(mem["anon"]),
+                "rx": int((stats / "tx_bytes").read_text()), "tx": int((stats / "rx_bytes").read_text())}
+    except (IndirmeError, OSError, ValueError, KeyError):
+        return None
+
+
+def usage(previous, current, cores):
+    """Konsol's figures from two samples: CPU as a share of the whole server, network bytes per second (rx: what the
+    container received). The rates stay None on the first sample and after a restart (the counters went back)."""
+    out = {"islemci": None, "bellek": current["mem"], "alinan": current["rx"], "gonderilen": current["tx"],
+           "indirme_hizi": None, "yukleme_hizi": None}
+    if previous and current["at"] > previous["at"] and all(current[k] >= previous[k] for k in ("cpu", "rx", "tx")):
+        span = current["at"] - previous["at"]
+        out["islemci"] = round((current["cpu"] - previous["cpu"]) * 100 / span / max(cores, 1), 1)
+        out["indirme_hizi"] = round((current["rx"] - previous["rx"]) * 1e9 / span)
+        out["yukleme_hizi"] = round((current["tx"] - previous["tx"]) * 1e9 / span)
+    return out
+
+
 def worker(env, action):
     """A Konsol action; the reply object."""
     if action == "denetle":

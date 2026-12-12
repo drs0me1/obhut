@@ -49,9 +49,10 @@ Konsol (tarayıcıdan)
   penceresinde, Ô simgesiyle açılır. Beş bölüm vardır:
     Genel     Dikkat isteyenler (her biri kendi sekmesine götürür), indirme, açık paylaşımlar, bağlantılar,
               kaynaklar ve sunucunun bilgileri; ilk açılan sayfa
-    İndirme   qBittorrent: durumu, Aç, Başlat/Durdur/Yeniden başlat, torrent portu, imaj, günlük
+    İndirme   qBittorrent: durumu, kullanımı (işlemci, bellek, ağ), Aç, Başlat/Durdur/Yeniden başlat,
+              torrent portu, imaj, günlük
     Dosyalar  Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama
-    Bağlantı  Tailscale (cihaz, adresler), WireGuard (ağlar, cihazlar, QR), Yerel adlar
+    Bağlantı  Tailscale (cihaz, adresler, exit node onayı), WireGuard (ağlar, cihazlar, QR), Yerel adlar
     Sistem    Sağlık (Onarım kaydı ile), Güncellemeler, Sunucu (yeniden başlat)
   Kaynaklar ve sunucunun bilgileri Genel'de ve geniş ekranda yan menünün altındadır. Dikkat isteyen konuları
   üst çubuktaki sayı da açar.

@@ -213,6 +213,7 @@ class Panel:
         self.cpu_sample = None
         self.cpu_prev = None
         self.health_cache = (0.0, None)
+        self.indirme_sample = None
         self.health_lock = threading.Lock()
         # DD-271: WireGuard, a built-in; its tool master-wg runs with this backend's environment.
         self.wireguard = master_wireguard.WireGuard(
@@ -369,7 +370,11 @@ class Panel:
         except (master_indirme.IndirmeError, OSError, KeyError) as err:
             raise master_update.UpdateError(503, str(err) if isinstance(err, master_indirme.IndirmeError)
                                             else "İndirme servisi okunamadı; kurulumu yeniden çalıştırın.") from err
-        return dict(view, guncelleniyor=self.unit_active(master_indirme.name(env) + "-guncelle.service"))
+        # Rates come from this read and the one before it (the page reads every 10 s).
+        sample = master_indirme.usage_sample(env) if view["durum"] == "active" else None
+        previous, self.indirme_sample = self.indirme_sample, sample
+        return dict(view, guncelleniyor=self.unit_active(master_indirme.name(env) + "-guncelle.service"),
+                    kullanim=sample and master_indirme.usage(previous, sample, os.cpu_count() or 1))
 
     def indirme_update_start(self):
         env = read_env(self.args.state)
@@ -700,6 +705,13 @@ class Panel:
             else:
                 parts.append("anahtar süresi dolmuyor")
             add("tailscale", "Tailscale", status, " · ".join(parts))
+            # The installer advertises the exit node; only the admin console approves it, and control then lists
+            # the default route among the node's own addresses.
+            allowed = me.get("AllowedIPs")
+            if isinstance(allowed, list) and "0.0.0.0/0" in allowed:
+                add("exitnode", "Exit node", "ok", "Onaylı; Tailscale cihazları internete bu sunucu üzerinden çıkabilir")
+            else:
+                add("exitnode", "Exit node", "warn", "Onay bekliyor; Tailscale yönetim konsolunda bu sunucuyu exit node olarak onaylayın")
 
         rc, out = self.health_cmd(["master-firewall", "--check"], timeout=30)
         add("firewall", "Güvenlik duvarı", "ok" if rc == 0 else "bad",

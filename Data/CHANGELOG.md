@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.1.0] — 2026-12-12
+
+Build v2-284, from the first install of generation 3 on the test host.
+
+- Bağlantı → Tailscale shows whether the admin console has approved the server as an exit node. Until then a new
+  health check, "Exit node", warns, and Genel lists it with the way to the Tailscale tab. The installer advertises
+  the exit node; only the admin console approves it, so a fresh install reads "Onay bekliyor".
+- İndirme shows the container's use while it runs: CPU as a share of the whole server, memory, the download and
+  upload speed and the totals since the service started. They are read from the unit's cgroup and the service's
+  bridge, because `podman stats` cannot run in Konsol's sandboxed backend. The speeds need two reads, so they read
+  "Ölçülüyor…" for the first ten seconds.
+
 ## [3.0.0] — 2026-12-11
 
 Generation 3 (docs/nesil-3.md, DD-295): a download server. The generic application engine and everything that
