@@ -1,12 +1,16 @@
-<!-- Servisler → Git (DD-301, DD-302): the Git server (Gitea). Its state in words, "Gitea'yı aç" (its tailnet address, a new tab),
-     Başlat / Durdur / Yeniden başlat (each answers when the service has settled; the error stays under the buttons),
-     its version and how many repositories it keeps. Gitea keeps its own accounts; the agents reach it through
-     tunnels whose target is the server itself (Bağlantı → Tüneller). The view is read every 10 s while the tab is
-     visible, every 2 s while the service is changing. -->
+<!-- Servisler → Git (DD-301, DD-302, DD-303): the Git server (Gitea), in two columns. On the left its state in words,
+     "Gitea'yı aç" (its tailnet address, a new tab) or Başlat, Yeniden başlat / Durdur in the "⋯" menu (each answers
+     when the service has settled; the error stays in the card) and two figure tiles, how many repositories it keeps
+     and its version. On the right its address and who reaches it, and the pinned image. Gitea keeps its own
+     accounts; the agents reach it through tunnels whose target is the server itself (Bağlantı → Tüneller). The view
+     is read every 10 s while the tab is visible, every 2 s while the service is changing. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Icon } from "../components/icons";
+import CopyButton from "../components/ui/CopyButton.vue";
+import MetricTile from "../components/ui/MetricTile.vue";
+import MoreMenu from "../components/ui/MoreMenu.vue";
 import StatusPill from "../components/ui/StatusPill.vue";
 import { actGit, readGit } from "../api/git";
 import type { Git, GitEylemi } from "../api/sema";
@@ -50,6 +54,9 @@ const BUSY: Record<GitEylemi["eylem"], string> = {
   "yeniden-baslat": "Yeniden başlatılıyor…",
 };
 const actions = ref<HTMLElement | null>(null);
+// The image: the pinned digest after "@", shortened like İndirme's.
+const digest = computed(() => view.value?.imaj.split("@")[1] ?? "");
+const channel = computed(() => view.value?.imaj.split("@")[0] ?? "");
 
 async function act(eylem: GitEylemi["eylem"]): Promise<void> {
   if (busy.value) return;
@@ -100,39 +107,71 @@ onBeforeUnmount(() => {
       <span>{{ loadError }}</span>
       <button type="button" class="btn btn-secondary btn-sm fit" data-testid="git-retry" @click="load"><Icon name="refresh" :size="16" />Yeniden dene</button>
     </div>
-    <section v-if="view && state" class="card" aria-labelledby="git-baslik" data-testid="git-service">
-      <div class="card-head">
-        <h2 id="git-baslik" class="card-title">Gitea</h2>
-        <div class="card-actions"><StatusPill :tone="state.tone" :dot="state.tone === 'ok'" data-testid="git-state">{{ state.text }}</StatusPill></div>
+    <div v-if="view && state" class="split">
+      <div class="split-main">
+        <section class="card" aria-labelledby="git-baslik" data-testid="git-service">
+          <div class="card-head">
+            <h2 id="git-baslik" class="card-title card-title-pill">
+              Gitea <StatusPill :tone="state.tone" :dot="state.tone === 'ok'" data-testid="git-state">{{ state.text }}</StatusPill>
+            </h2>
+            <div ref="actions" class="card-actions">
+              <a v-if="up && view.adres" class="btn btn-primary" :href="view.adres" target="_blank" rel="noopener" data-testid="git-open">
+                <Icon name="open" :size="18" />Gitea'yı aç
+              </a>
+              <button v-if="!up" type="button" class="btn btn-primary" :aria-disabled="Boolean(busy) || undefined" :aria-busy="busy === 'baslat' || undefined" data-eylem="baslat" @click="act('baslat')">
+                <Icon name="play" :size="16" />{{ busy === "baslat" ? BUSY.baslat : "Başlat" }}
+              </button>
+              <MoreMenu v-if="!down" label="Gitea'nın diğer eylemleri" :busy="busy === 'yeniden-baslat' || busy === 'durdur'">
+                <button type="button" class="menu-item" role="menuitem" tabindex="-1" :aria-disabled="Boolean(busy) || undefined" data-eylem="yeniden-baslat" @click="act('yeniden-baslat')">
+                  <Icon name="refresh" :size="16" />Yeniden başlat
+                </button>
+                <button type="button" class="menu-item menu-item-danger" role="menuitem" tabindex="-1" :aria-disabled="Boolean(busy) || undefined" data-eylem="durdur" @click="act('durdur')">
+                  <Icon name="stop" :size="16" />Durdur
+                </button>
+              </MoreMenu>
+            </div>
+          </div>
+          <p class="indirme-line" data-testid="git-line">{{ state.line }}</p>
+          <div class="metrics">
+            <MetricTile label="Depo" :value="view.depolar === null ? UNKNOWN : String(view.depolar)" note="Gitea'nın tuttuğu" value-id="git-depolar" />
+            <MetricTile label="Sürüm" :value="view.surum || UNKNOWN" note="imajı sabit" value-id="git-surum" />
+          </div>
+          <p v-if="busy" class="meter-note" data-testid="git-busy">{{ BUSY[busy] }} Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.</p>
+          <p v-if="error" class="form-error" role="alert" data-testid="git-error">{{ error }}</p>
+        </section>
       </div>
-      <p class="indirme-line" data-testid="git-line">{{ state.line }}</p>
-      <div ref="actions" class="action-line">
-        <a v-if="view.adres" class="btn btn-primary" :href="view.adres" target="_blank" rel="noopener" data-testid="git-open">
-          <Icon name="open" :size="18" />Gitea'yı aç
-        </a>
-        <button v-if="!up" type="button" class="btn btn-secondary" :aria-disabled="Boolean(busy) || undefined" :aria-busy="busy === 'baslat' || undefined" data-eylem="baslat" @click="act('baslat')">
-          <Icon name="play" :size="16" />{{ busy === "baslat" ? BUSY.baslat : "Başlat" }}
-        </button>
-        <button v-if="!down" type="button" class="btn btn-secondary" :aria-disabled="Boolean(busy) || undefined" :aria-busy="busy === 'yeniden-baslat' || undefined" data-eylem="yeniden-baslat" @click="act('yeniden-baslat')">
-          <Icon name="refresh" :size="16" />{{ busy === "yeniden-baslat" ? BUSY["yeniden-baslat"] : "Yeniden başlat" }}
-        </button>
-        <button v-if="!down" type="button" class="btn btn-danger-quiet" :aria-disabled="Boolean(busy) || undefined" :aria-busy="busy === 'durdur' || undefined" data-eylem="durdur" @click="act('durdur')">
-          <Icon name="stop" :size="16" />{{ busy === "durdur" ? BUSY.durdur : "Durdur" }}
-        </button>
+
+      <div class="split-side">
+        <section class="card" aria-labelledby="git-erisim-baslik" data-testid="git-access">
+          <h2 id="git-erisim-baslik" class="card-title">Erişim</h2>
+          <dl class="facts">
+            <dt>Adres</dt>
+            <dd class="mono wrap" data-testid="git-address">{{ view.adres || UNKNOWN }}</dd>
+            <dt>Kim ulaşır</dt>
+            <dd>yalnız tailnet</dd>
+            <dt>Giriş</dt>
+            <dd>Gitea'nın kendi hesapları</dd>
+          </dl>
+          <p class="meter-note">
+            Başka makinelerden ajanla ulaşmak için hedefi sunucunun kendisi olan bir tünel kurun:
+            <RouterLink to="/baglanti?sekme=tuneller">Bağlantı → Tüneller</RouterLink>.
+          </p>
+        </section>
+
+        <section class="card" aria-labelledby="git-imaj-baslik" data-testid="git-image">
+          <h2 id="git-imaj-baslik" class="card-title">İmaj</h2>
+          <dl class="facts">
+            <dt>Kanal</dt>
+            <dd class="mono wrap">{{ channel || UNKNOWN }}</dd>
+            <dt>Kurulu</dt>
+            <dd class="indirme-digest">
+              <span class="mono wrap" :title="digest || undefined">{{ digest ? digest.slice(0, 19) : UNKNOWN }}</span>
+              <CopyButton v-if="digest" :text="view.imaj" label="İmaj" />
+            </dd>
+          </dl>
+          <p class="meter-note">Gitea'nın imajı yalnız kurulumla değişir; sürüm yükseltmesi veritabanını geri dönülmez biçimde günceller.</p>
+        </section>
       </div>
-      <dl class="facts">
-        <dt>Depolar</dt>
-        <dd data-testid="git-depolar">{{ view.depolar === null ? UNKNOWN : view.depolar }}</dd>
-        <dt>Sürüm</dt>
-        <dd class="mono" data-testid="git-surum">{{ view.surum || UNKNOWN }}</dd>
-      </dl>
-      <p v-if="view.adres" class="meter-note">Adres: <span class="mono wrap" data-testid="git-address">{{ view.adres }}</span> · yalnız tailnet'ten; giriş Gitea'nın kendi hesaplarıyladır.</p>
-      <p class="meter-note">
-        Başka makinelerden ajanla ulaşmak için hedefi sunucunun kendisi olan bir tünel kurun:
-        <RouterLink to="/baglanti?sekme=tuneller">Bağlantı → Tüneller</RouterLink>.
-      </p>
-      <p v-if="busy" class="meter-note">Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.</p>
-      <p v-if="error" class="form-error" role="alert" data-testid="git-error">{{ error }}</p>
-    </section>
+    </div>
   </div>
 </template>

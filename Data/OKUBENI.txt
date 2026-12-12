@@ -47,11 +47,12 @@ Konsol (tarayıcıdan)
   http://panel.<alan adı> — tek yönetim sayfası; Tailscale'e bağlı başka bir cihazdan parolasız açılır
   (WireGuard'dan ve internetten kapalı). Telefonda ya da bilgisayarda ana ekrana eklenebilir; kendi
   penceresinde, Ô simgesiyle açılır. Beş bölüm vardır:
-    Genel     Dikkat isteyenler (her biri kendi sekmesine götürür), indirme, açık paylaşımlar, bağlantılar,
-              kaynaklar ve sunucunun bilgileri; ilk açılan sayfa
-    Servisler İndirme (qBittorrent: durumu, kullanımı (işlemci, bellek, ağ), Aç, Başlat/Durdur/Yeniden
-              başlat, torrent portu, imaj, günlük) ve Git (Gitea: durumu, Aç, Başlat/Durdur/Yeniden başlat,
-              sürüm, depo sayısı)
+    Genel     Dikkat isteyenler (yalnız bir şey varsa; her biri kendi sekmesine götürür), işlemci, bellek,
+              disk ve açık kalma kutuları, indirme, Git ve paylaşım kartları, bağlantılar ve sunucunun
+              bilgileri; ilk açılan sayfa
+    Servisler İndirme (qBittorrent: durumu, kullanımı (işlemci, bellek, ağ), Aç (durmuşsa Başlat),
+              ⋯ menüsünde Yeniden başlat/Durdur, torrent portu, imaj, günlük) ve Git (Gitea: durumu, Aç
+              (durmuşsa Başlat), ⋯ menüsünde Yeniden başlat/Durdur, sürüm, depo sayısı, imaj)
     Dosyalar  Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama
     Bağlantı  Tailscale (cihaz, adresler, exit node onayı), WireGuard (ağlar, cihazlar, QR), Yerel adlar
     Sistem    Sağlık (Onarım kaydı ile), Güncellemeler, Sunucu (yeniden başlat)

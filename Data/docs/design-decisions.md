@@ -31,6 +31,29 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-303: Konsol's card layout: figure tiles, service cards, two columns and a "⋯" menu (v2-289, 3.6.0)
+
+- **Why:** on the live server most cards ended in a lone "go to section" button, Genel had two primary buttons,
+  the resources were shown as small text lines, and İndirme and Git stacked every card in one column with four
+  equal buttons. The operator approved the layout in a clickable demo (2026-12-13).
+- **What:**
+  - Genel: Dikkat only when a check is not ok (the top bar's chip says "Her şey yolunda" otherwise); four
+    figure tiles (CPU, memory and disk as shares with their bars, uptime with the version); a card for
+    İndirme, Git and Paylaşımlar whose whole head is the link to its tab, with two figures (İndirme and Git with their "aç"; one primary
+    button on the page, qBittorrent's); the connections as rows that lead to their tabs; the server's facts,
+    whose head leads to Sistem → Sunucu. It still runs nothing.
+  - Servisler → İndirme and Git: two columns (one below 1180 px). The service card carries its state beside the
+    title, "aç" as the primary action (Başlat while stopped), figure tiles for the use, the busy line and the
+    error; restart and stop are in a "⋯" menu (`MoreMenu.vue`: `aria-haspopup`, ↑/↓, Home/End, Esc and Tab
+    close it, a click outside closes it, the focus returns to its button). The log stays under the service;
+    the torrent port, the image and Git's access sit on the right.
+- **Kept:** every read, action, confirmation and focus rule; the sidebar's resources and server cards (DD-286),
+  so a wide screen shows the resources on every page.
+- **Not taken from the demo yet:** Dosyalar's one-action rows with a "⋯" menu, the Tüneller and Sistem layouts,
+  and the data that needs new routes (Gitea's repository list and data size, the trash count).
+- **Tests:** the tiles and the service cards' heads, the menu's keyboard and focus at 1440 and on a phone, the
+  busy line, the layout audit with the menu open (an open menu is a layer of its own).
+
 ### DD-302: Konsol's five sections again: İndirme and Git are tabs of Servisler (v2-288, 3.5.0)
 
 - **Why:** with Git as a sixth section (DD-301) the phone's bottom bar held six labels, and two of the six were
@@ -164,6 +187,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   the bottom bar at 320, `#/vpn` landing on Genel, the Bağlantı tabs.
 - **Amended by DD-301 (3.4.0) and DD-302 (3.5.0):** Git came as a sixth section; İndirme and Git are now the
   two tabs of Servisler, and the sections are five again.
+- **Amended by DD-303 (3.6.0):** Genel's cards are figure tiles, service cards whose head is the link and
+  connection rows; Dikkat shows only when something needs attention.
 
 ### DD-297: Konsol's Sakin look; the device's own type faces, no font (v2-283, 3.0.0)
 

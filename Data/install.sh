@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-288"
+V2_VERSION="2026.12.13-v2-289"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.5.0"
+OBHUT_SURUM="3.6.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"

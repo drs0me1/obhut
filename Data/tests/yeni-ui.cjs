@@ -169,11 +169,21 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await unitsItem.locator(".pill").innerText(), "Sorun var");
     assert.equal(await unitsItem.getByRole("link", { name: "İndirme" }).getAttribute("href"), "#/servisler", "a stopped download unit leads to Servisler → İndirme");
     await page.getByTestId("genel-indirme").locator(".pill").filter({ hasText: "Çalışıyor" }).waitFor();
-    assert.equal(await page.getByTestId("genel-torrent").innerText(), "Torrent portu 6881: kapalı");
+    assert.equal(await page.getByTestId("genel-torrent").innerText(), "Kapalı\ntorrent portu 6881");
     assert.equal(await page.getByTestId("genel-indirme").getByRole("link", { name: "qBittorrent'i aç" }).getAttribute("href"), "http://indir.ev");
-    assert.equal(await page.getByTestId("genel-paylasimlar").locator(".pill").innerText(), "0 açık");
-    await page.getByTestId("genel-baglanti").locator(".pill").filter({ hasText: "Ağ yok" }).waitFor();
-    assert.equal(await page.getByTestId("genel-baglanti").locator(".pill").first().innerText(), "Tailscale bağlı");
+    // DD-303: each service card's head is the link to its tab; there is no separate "go to" button.
+    assert.equal(await page.getByTestId("genel-indirme").locator(".svc-head").getAttribute("href"), "#/servisler");
+    assert.equal(await page.getByTestId("genel-git").locator(".svc-head").getAttribute("href"), "#/servisler?sekme=git");
+    assert.equal(await page.getByTestId("genel-paylasimlar").locator(".svc-head").getAttribute("href"), "#/dosyalar?sekme=paylasimlar");
+    assert.deepEqual(await page.getByTestId("genel-indirme").getByRole("link").allInnerTexts(), ["İndirme\nÇalışıyor", "qBittorrent'i aç"]);
+    assert.equal(await page.getByTestId("genel-acik-paylasim").innerText(), "0");
+    // The four figure tiles: CPU, memory and disk as shares with their bars, and how long the server has been up.
+    assert.deepEqual(await page.getByTestId("genel-kaynaklar").locator(".metric-label").allInnerTexts(), ["İşlemci", "Bellek", "Disk", "Açık kalma"]);
+    assert.equal(await page.getByTestId("genel-islemci").innerText(), "%2");
+    assert.equal(await page.getByTestId("genel-kaynaklar").locator(".usage").count(), 3);
+    await page.getByTestId("genel-wireguard").locator(".pill").filter({ hasText: "Ağ yok" }).waitFor();
+    assert.equal(await page.getByTestId("genel-tailscale").locator(".pill").innerText(), "Tailscale bağlı");
+    assert.equal(await page.getByTestId("genel-tailscale").getAttribute("href"), "#/baglanti");
     assert.equal(await page.getByTestId("genel-surum").innerText(), "3.0.0 · güncel");
     assert.equal(await page.locator(".genel-page").getByRole("button").count(), 0, "Genel has links, no actions");
     assert(await noHorizontalScroll(page));
@@ -197,12 +207,36 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await open.innerText(), "qBittorrent'i aç");
     assert.deepEqual([await open.getAttribute("href"), await open.getAttribute("target"), await open.getAttribute("rel")], ["http://indir.ev", "_blank", "noopener"]);
     assert.match(await open.getAttribute("class"), /btn-primary/, "opening qBittorrent is the page's first action");
-    assert.deepEqual(await service.locator("[data-eylem]").evaluateAll((els) => els.map((e) => e.dataset.eylem)), ["yeniden-baslat", "durdur"], "no Başlat while it runs");
+    assert.equal(await service.locator("[data-eylem]").count(), 0, "no Başlat while it runs; restart and stop wait in the menu");
+    // DD-303: Yeniden başlat and Durdur are in the "⋯" menu: it says what it holds, opens on a click, ↓ moves, Esc
+    // closes it and gives the focus back.
+    const more = service.getByTestId("more");
+    assert.deepEqual([await more.getAttribute("aria-haspopup"), await more.getAttribute("aria-expanded"), await more.getAttribute("aria-label")],
+      ["menu", "false", "qBittorrent'in diğer eylemleri"]);
+    await more.click();
+    const menu = service.getByRole("menu");
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+    assert.deepEqual(await menu.getByRole("menuitem").evaluateAll((els) => els.map((e) => e.dataset.eylem)), ["yeniden-baslat", "durdur"]);
+    assert.equal(await focused(page), "yeniden-baslat", "the menu's first item has the focus");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(page), "durdur");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(page), "yeniden-baslat", "↓ from the last wraps to the first");
+    await shot(page, "1440-light-indirme-menu.png");
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    assert.equal(await focused(page), "more", "Esc gives the focus back to the button");
+    await more.click();
+    await page.getByTestId("indirme-line").click();
+    await menu.waitFor({ state: "detached" });
+    const fromMenu = async (eylem) => {
+      if (await more.getAttribute("aria-expanded") !== "true") await more.click();
+      await menu.locator(`[data-eylem="${eylem}"]`).click();
+    };
     assert.equal(await page.getByTestId("indirme-address").innerText(), "http://indir.ev");
-    // The container's use: CPU as a share of the whole server, memory, the speed and the totals.
-    assert.deepEqual(await page.getByTestId("indirme-kullanim").locator("dd").allInnerTexts(), [
-      "%3,3 (sunucunun tamamına göre)", "191 MB", "İndirme 4 MB/sn · yükleme 300 KB/sn",
-      "İndirilen 5,5 GB · yüklenen 812 MB (servis açıldığından beri)"]);
+    // The container's use as figure tiles: the speed both ways, CPU as a share of the whole server, memory; the totals.
+    assert.deepEqual(await page.getByTestId("indirme-kullanim").locator(".metric-value").allInnerTexts(), ["4 MB/sn", "300 KB/sn", "%3,3", "191 MB"]);
+    assert.equal(await page.getByTestId("kullanim-toplam").innerText(), "Servis açıldığından beri: indirilen 5,5 GB · yüklenen 812 MB");
     assert.equal(await page.getByTestId("torrent-switch").getAttribute("aria-checked"), "false");
     assert.equal(await page.getByTestId("torrent-state").innerText(), "Port 6881 kapalı; indirmeler sürer, ama gelen bağlantı olmaz.");
     assert.equal(await page.getByTestId("image-channel").innerText(), `${IMAGE}:latest`);
@@ -215,25 +249,27 @@ const focused = (page) => page.evaluate(() => {
     assert(await noHorizontalScroll(page));
     await shot(page, "1440-light-indirme.png", true);
 
-    // Yeniden başlat, held: its busy state; every other action waits; the focus stays on the button used.
+    // Yeniden başlat from the menu, held: the menu closes and its button is busy; the card says what is happening;
+    // every other action waits; the focus is on the menu's button.
     let release = holdNext();
-    const restart = service.locator('[data-eylem="yeniden-baslat"]');
-    await restart.click();
-    await restart.filter({ hasText: "Yeniden başlatılıyor…" }).waitFor();
-    assert.equal(await restart.getAttribute("aria-busy"), "true");
-    for (const other of [service.locator('[data-eylem="durdur"]'), page.getByTestId("image-update")]) assert.equal(await other.getAttribute("aria-disabled"), "true");
+    await fromMenu("yeniden-baslat");
+    await menu.waitFor({ state: "detached" });
+    assert.equal(await more.getAttribute("aria-busy"), "true");
+    assert.equal(await page.getByTestId("indirme-busy").innerText(), "Yeniden başlatılıyor… Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.");
+    assert.equal(await page.getByTestId("image-update").getAttribute("aria-disabled"), "true");
     assert(await page.getByTestId("torrent-switch").isDisabled(), "the torrent switch waits too");
-    await service.locator('[data-eylem="durdur"]').click({ force: true });  // aria-disabled keeps it clickable: it must do nothing
-    await service.getByText("Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.").waitFor();
+    await more.click();
+    assert.equal(await menu.locator('[data-eylem="durdur"]').getAttribute("aria-disabled"), "true");
+    await menu.locator('[data-eylem="durdur"]').click({ force: true });  // aria-disabled keeps it clickable: it must do nothing
     await shot(page, "1440-light-indirme-busy.png");
     release();
     await page.getByTestId("indirme-note").filter({ hasText: "qBittorrent yeniden başlatıldı." }).waitFor();
     assert.equal(await page.locator('.indirme-page [role="status"]').first().innerText(), "qBittorrent yeniden başlatıldı.", "the result is announced");
     assert.deepEqual(eylemler(), ["yeniden-baslat"], "nothing else was sent while it waited");
-    assert.equal(await focused(page), "durdur", "the focus stays where it was left (the ignored Durdur), never on the page");
+    assert.equal(await focused(page), "more", "the focus stays on the menu's button, never on the page");
 
-    // Durdur: the buttons change; the focus moves to the one left (Başlat), never to the page.
-    await service.locator('[data-eylem="durdur"]').click();
+    // Durdur: the menu goes and Başlat comes; the focus moves to Başlat, never to the page.
+    await fromMenu("durdur");
     await pill.filter({ hasText: "Durdu" }).waitFor();
     assert.match(await pill.getAttribute("class"), /pill-neutral/);
     assert.equal(await page.getByTestId("indirme-line").innerText(), "qBittorrent durduruldu; indirmeler bekliyor.");
@@ -257,10 +293,11 @@ const focused = (page) => page.evaluate(() => {
     await service.locator('[data-eylem="baslat"]').click();
     await pill.filter({ hasText: "Çalışıyor" }).waitFor();
     await serviceError.waitFor({ state: "detached" });
-    assert.equal(await focused(page), "yeniden-baslat", "Başlat went away: the focus is on Yeniden başlat");
+    assert.equal(await focused(page), "more", "Başlat went away: the focus is on the menu's button");
     // Just started: memory and totals at once, the CPU share and the speed after the next read.
     assert.equal(await page.getByTestId("kullanim-islemci").innerText(), "Ölçülüyor…");
-    assert.equal(await page.getByTestId("kullanim-hiz").innerText(), "Ölçülüyor…");
+    assert.equal(await page.getByTestId("kullanim-indirme").innerText(), "Ölçülüyor…");
+    assert.equal(await page.getByTestId("kullanim-yukleme").innerText(), "Ölçülüyor…");
     assert.equal(await page.getByTestId("kullanim-bellek").innerText(), "191 MB");
     expectedFailures = [];
 
@@ -376,7 +413,9 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await focused(page), "image-update", "the focus returns to Güncelle, which waits");
     assert.equal(await update.getAttribute("aria-disabled"), "true");
     assert.equal(await checkRun.getAttribute("aria-disabled"), "true");
+    await service.getByTestId("more").click();
     assert.equal(await service.locator('[data-eylem="durdur"]').getAttribute("aria-disabled"), "true");
+    await page.keyboard.press("Escape");
     assert(await sw.isDisabled());
     assert.equal(await page.getByTestId("indirme-note").innerText(), "İmaj güncellemesi başladı.");
     await shot(page, "1440-light-image-updating.png");
@@ -659,7 +698,7 @@ const focused = (page) => page.evaluate(() => {
       await page.getByTestId("genel-indirme").locator(".pill").filter({ hasText: "Çalışıyor" }).waitFor();
       assert(await noHorizontalScroll(page), "390 Genel with the long values");
       assert.deepEqual(await clippedBarLabels(page), [], "the five labels fit at 390 px");
-      await page.getByTestId("genel-git").getByText("11 depo").waitFor();
+      await page.getByTestId("genel-depolar").filter({ hasText: "11" }).waitFor();
       await shot(page, `390-${colorScheme}-genel.png`, true);
       // Git (DD-301): its state, "Gitea'yı aç", the facts; stopping hides Durdur and offers Başlat.
       await bar.getByRole("link", { name: "Servisler" }).tap();
@@ -673,6 +712,10 @@ const focused = (page) => page.evaluate(() => {
       for (const height of await page.locator(".git-page").locator("a.btn, button").evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().height))) assert(height >= 44, "touch target " + height);
       assert(await noHorizontalScroll(page), "390 Git");
       await shot(page, `390-${colorScheme}-git.png`, true);
+      await page.locator(".git-page").getByTestId("more").tap();
+      for (const height of await page.locator('.git-page [role="menuitem"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) assert(height >= 44, "menu item " + height);
+      assert(await noHorizontalScroll(page), "390 Git with its menu open");
+      await shot(page, `390-${colorScheme}-git-menu.png`);
       await page.locator('.git-page [data-eylem="durdur"]').tap();
       await page.getByTestId("git-state").filter({ hasText: "Durdu" }).waitFor();
       assert.equal(await page.getByTestId("git-note").innerText(), "Gitea durduruldu.");
@@ -688,6 +731,7 @@ const focused = (page) => page.evaluate(() => {
       for (const [name, height] of targets) assert(height >= 44 || name === "torrent-switch", `touch target ${name}: ${height}`);
       expectedFailures = ["/api/konsol/indirme/eylem"];
       srv.act = { status: 500, body: { error: LONG_ERROR } };
+      await page.locator(".indirme-page").getByTestId("more").tap();
       await page.locator('[data-eylem="yeniden-baslat"]').tap();
       await page.getByTestId("indirme-error").waitFor();
       expectedFailures = [];

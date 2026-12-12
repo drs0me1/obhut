@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.6.0] — 2026-12-13
+
+Build v2-289: Konsol's card layout (DD-303).
+
+- Genel opens with four figure tiles (CPU, memory, disk, uptime). İndirme, Git and Paylaşımlar each have a card
+  whose head leads to its tab, with two figures (İndirme and Git with their "aç"); the separate "go to"
+  buttons are gone. Tailscale, WireGuard and the tunnels are rows that lead to their tabs, beside the server's
+  facts, whose head leads to Sistem → Sunucu. Dikkat shows only
+  when something needs attention.
+- Servisler → İndirme and Git are in two columns: the service, its figures and its log on the left, the
+  torrent port, the image and the access on the right. The primary action is "aç" (Başlat while stopped);
+  Yeniden başlat and Durdur are in a "⋯" menu.
+
 ## [3.5.0] — 2026-12-13
 
 Build v2-288: Konsol's five sections (DD-302).

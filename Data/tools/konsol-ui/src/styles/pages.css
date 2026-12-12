@@ -169,12 +169,279 @@
   }
 }
 
-/* ---- Genel (DD-298): what needs attention, then four cards, two to a row on a laptop. */
-.genel-grid {
+/* ---- figure tiles (DD-303): the label, the value large, a note, a bar for a share. On a page's ground a tile is a
+   surface; inside a card it is a muted, outlined one. */
+.metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 14px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.card .metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+}
+
+.card .metric {
+  border: 1px solid var(--line-soft);
+  background: var(--surface-muted);
+}
+
+.metric-label,
+.metric-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.metric-note {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.metric-value {
+  font-family: var(--font-head);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.metric .usage {
+  margin-top: 8px;
+}
+
+/* ---- two columns (DD-303): the service and its log on the left, its settings on the right; one column below
+   1180 px. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
+}
+
+.split-main,
+.split-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* a card title with its state beside it */
+.card-title-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+/* ---- the "⋯" menu (DD-303), anchored under its button; a card's actions keep to the right even when its head
+   wraps, so the menu opens inside the window. */
+.split .card-head > .card-actions {
+  margin-left: auto;
+}
+
+.more {
+  position: relative;
+  flex: none;
+}
+
+.more-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--hover);
+}
+
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.menu-item-danger {
+  color: var(--danger-ink);
+}
+
+/* ---- Genel (DD-298, DD-303): what needs attention (only when something does), four figure tiles, the three
+   services' cards, the connections beside the server. */
+.genel-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+
+.genel-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .genel-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.svc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  margin: -6px -8px 0;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.svc-head:hover {
+  background: var(--hover);
+}
+
+.svc-head .card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.svc-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.svc-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.svc-nums {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.svc-nums div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.svc-nums strong {
+  font-family: var(--font-head);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.svc-nums span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.svc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.svc .card-actions-row {
+  margin-top: auto;
+}
+
+/* rows that lead somewhere: a name with its state, a value, a chevron */
+.link-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.link-row:first-child {
+  border-top-color: transparent;
+}
+
+.link-row:hover {
+  background: var(--hover);
+}
+
+.link-row-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.link-row-name .cell-note {
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .genel-list {
@@ -197,26 +464,12 @@
   justify-self: start;
 }
 
-.genel-item-text,
-.genel-shares li {
+.genel-item-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.genel-shares {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 14px;
-}
-
-.genel-meters {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .card-actions-row {

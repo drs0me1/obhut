@@ -138,7 +138,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 | `panel/master_container_binds.py` | The unit's `ExecStartPre`/`ExecStopPost`: pin the downloads folder onto its anchor | Which folder is bound (the unit names it) |
 | `panel/master_permissions.py` | The installer's descriptor-pinned folder creation and selective owner/mode repair (run from the tree) | Symlinks, special or multiply linked files |
 | `files-panel/master-files-panel` | The file API for `SERVER_ROOT` as the Files account, the trash, the editor's saves and RAR extraction with `lsar`/`unar` | Shares, credentials, WireGuard |
-| `console/yeni/`, `tools/konsol-ui/` | Konsol's interface: Genel, İndirme, Dosyalar, Bağlantı, Sistem, the pending banner; `kaynak.sha256` ties the build to the sources | Inline code, external loads |
+| `console/yeni/`, `tools/konsol-ui/` | Konsol's interface: Genel, Servisler (İndirme, Git), Dosyalar, Bağlantı, Sistem, the pending banner; `kaynak.sha256` ties the build to the sources | Inline code, external loads |
 | `console/duzenleyici.js`, `tools/duzenleyici/` | The text editor, loaded when the first file opens | Requests of its own |
 | `systemd/` | Ordering, coupling, restart and schedules | The scripts they start |
 

@@ -14,7 +14,8 @@
 }
 
 .system-tab > .card,
-.indirme-page > .card {
+.indirme-page .card,
+.git-page .card {
   padding: 18px 20px;
   border-radius: var(--r-lg);
 }
@@ -146,7 +147,8 @@
 
 @media (max-width: 760px) {
   .system-tab > .card,
-  .indirme-page > .card {
+  .indirme-page .card,
+  .git-page .card {
     padding: 16px;
   }
 }

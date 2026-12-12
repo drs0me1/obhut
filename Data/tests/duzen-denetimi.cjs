@@ -8,7 +8,8 @@
                       across lines; a longer token (an address, a digest) wrapping is the intended fallback
                       and only counted (`uzun`);
    - cakisma:         two pieces of text (measured where their glyphs are drawn, so text spilling out of a
-                      narrow cell into the next one counts) or controls in the same layer drawn over each other;
+                      narrow cell into the next one counts) or controls in the same layer drawn over each other (a
+                      dialog, a sheet and an open menu are layers of their own);
    - pencere:         an open dialog or sheet that does not fit the window and cannot scroll;
    - kucuk-kaydirma:  a scroll box (overflow auto or scroll on that axis) whose content is 1 to 3 px larger than
                       it: not a place meant to scroll but a stray scroll bar where the system shows them (a box
@@ -93,7 +94,7 @@ function measure() {
   };
   const layer = (el) => {
     for (let e = el; e; e = e.parentElement) {
-      if (e.matches?.("[role=dialog], [role=alertdialog], .layer, dialog")) return e;
+      if (e.matches?.("[role=dialog], [role=alertdialog], [role=menu], .layer, dialog")) return e;
       const p = style(e).position;
       if (p === "fixed" || p === "sticky") return e;
     }

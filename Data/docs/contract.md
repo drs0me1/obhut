@@ -734,8 +734,8 @@ Five sections (nesil-3.md 4.2, DD-298, DD-302); `/` and any other address open G
 
 | Section | Contents |
 |---|---|
-| Genel | The health checks that need attention, each with a link to its tab; the download service, the Git server, the open shares, Tailscale and WireGuard, the resources and the server's facts. It reads only and runs nothing |
-| Servisler | Two tabs (DD-302). İndirme: the download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4). Git: the Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count (§3.13) |
+| Genel | The health checks that need attention (shown only when one does), each with a link to its tab; four figure tiles (CPU, memory, disk, uptime); a card for the download service, the Git server and the shares, whose head leads to its tab; Tailscale, WireGuard and the tunnels as rows leading to their tabs; the server's facts (DD-303). It reads only and runs nothing |
+| Servisler | Two tabs (DD-302), each in two columns with restart and stop in a "⋯" menu (DD-303). İndirme: the download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4). Git: the Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count, who reaches it and its pinned image (§3.13) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
 | Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Tüneller (§3.12) |
 | Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7) |

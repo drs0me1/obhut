@@ -1,8 +1,9 @@
-<!-- Genel (DD-298; Konsol's first page): the server at a glance, from reads other pages already make. What needs
-     attention (the health checks that are not ok, each with a link to the tab that settles it; nothing is run from
-     here), the download service (its state, the torrent port, "qBittorrent'i aç"), the folder shares that are open,
-     the connections (Tailscale from the health checks, WireGuard's networks and devices) and the server (resources,
-     facts, version; on a phone this replaces the sidebar's cards). İndirme, Paylaşımlar and WireGuard are read on
+<!-- Genel (DD-298, DD-303; Konsol's first page): the server at a glance, from reads other pages already make. What
+     needs attention, only when something does (the health checks that are not ok, each with a link to the tab that
+     settles it; nothing is run from here); four figure tiles (CPU, memory, disk, uptime); a card for each service,
+     İndirme, Git and Paylaşımlar, whose head leads to its tab, with two figures and "aç"; the connections (Tailscale,
+     WireGuard, Tüneller) as rows that lead to their tabs, beside the server's facts and version (on a phone these
+     replace the sidebar's cards). İndirme, Paylaşımlar and WireGuard are read on
      opening and every 15 s while the tab is visible; health and resources come from the live store. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -10,7 +11,7 @@ import { RouterLink } from "vue-router";
 import { Icon } from "../components/icons";
 import Card from "../components/ui/Card.vue";
 import StatusPill from "../components/ui/StatusPill.vue";
-import UsageBar from "../components/ui/UsageBar.vue";
+import MetricTile from "../components/ui/MetricTile.vue";
 import type { Tone } from "../components/ui/types";
 import { readIndirme } from "../api/indirme";
 import { readGit } from "../api/git";
@@ -19,7 +20,7 @@ import { readWgState } from "../api/wireguard";
 import { readTunel } from "../api/tunel";
 import type { Git, Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
 import { checkLevel, live, serverNow } from "../live";
-import { UNKNOWN, clock, percent } from "../format";
+import { UNKNOWN, bytes, percent } from "../format";
 import { baglantiRoute, filesRoute, servislerRoute, systemRoute } from "../sections";
 import { cores, cpu, disk, memory, serverFacts, tailscale, update, version } from "../server";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
@@ -116,19 +117,21 @@ const tunnels = computed<{ text: string; tone: Tone; line: string } | null>(() =
     line: `${online} / ${t.ajanlar.length} makine çevrimiçi · ${on} / ${t.kurallar.length} tünel açık`,
   };
 });
+// ---- the download speed while it runs
+const speed = computed(() => {
+  const v = indirme.value?.kullanim?.indirme_hizi;
+  return typeof v === "number" ? bytes(v) + "/sn" : UNKNOWN;
+});
 const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neutral" : tailscale.value.level));
 </script>
 
 <template>
   <div class="page-body genel-page">
-    <Card title="Dikkat" data-testid="genel-dikkat">
+    <Card v-if="attention.length" title="Dikkat" data-testid="genel-dikkat">
       <template #actions>
-        <StatusPill v-if="live.saglik" :tone="attention.length ? attention[0]!.tone : 'ok'" :dot="!attention.length">
-          {{ attention.length ? `${attention.length} konu` : "Her şey yolunda" }}
-        </StatusPill>
+        <StatusPill :tone="attention[0]!.tone">{{ attention.length }} konu</StatusPill>
       </template>
-      <p v-if="!live.saglik" class="muted">Denetimler okunuyor…</p>
-      <ul v-else-if="attention.length" class="genel-list" aria-label="Dikkat isteyen denetimler">
+      <ul class="genel-list" aria-label="Dikkat isteyen denetimler">
         <li v-for="x in attention" :key="x.c.id" class="genel-item" :data-denetim="x.c.id" :data-durum="x.c.status">
           <StatusPill :tone="x.tone">{{ x.text }}</StatusPill>
           <span class="genel-item-text">
@@ -138,104 +141,105 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
           <RouterLink :to="x.place.to" class="btn btn-secondary btn-sm">{{ x.place.label }}</RouterLink>
         </li>
       </ul>
-      <p v-else class="muted" data-testid="genel-yolunda">Bütün denetimler sorunsuz · son denetim {{ clock(live.saglik.read_at) }}</p>
     </Card>
 
     <p v-for="f in failed" :key="f" class="form-error" role="alert">{{ f }}</p>
 
-    <div class="genel-grid">
-      <Card title="İndirme" data-testid="genel-indirme">
-        <template #actions>
+    <div class="metrics" data-testid="genel-kaynaklar">
+      <MetricTile label="İşlemci" :value="cpu === null ? UNKNOWN : percent(cpu)" :note="cores" :bar="cpu" value-id="genel-islemci" />
+      <MetricTile label="Bellek" :value="memory ? percent(memory.value) : UNKNOWN" :note="memory ? memory.text : undefined" :bar="memory ? memory.value : null" value-id="genel-bellek" />
+      <MetricTile label="Disk" :value="disk ? percent(disk.value) : UNKNOWN" :note="disk ? disk.text : undefined" :bar="disk ? disk.value : null" value-id="genel-disk" />
+      <MetricTile label="Açık kalma" :value="serverFacts.uptime" :note="'Obhut ' + version" value-id="genel-acik" />
+    </div>
+
+    <div class="genel-services">
+      <section class="card svc" aria-labelledby="genel-indirme-baslik" data-testid="genel-indirme">
+        <RouterLink :to="servislerRoute('indirme')" class="svc-head">
+          <span class="svc-icon" aria-hidden="true"><Icon name="download" :size="18" /></span>
+          <h2 id="genel-indirme-baslik" class="card-title">İndirme</h2>
           <StatusPill v-if="service" :tone="service.tone" :dot="service.tone === 'ok'">{{ service.text }}</StatusPill>
-        </template>
-        <p>{{ service ? service.line : "Okunuyor…" }}</p>
-        <p v-if="indirme" class="muted" data-testid="genel-torrent">
-          Torrent portu {{ indirme.torrent.port }}: {{ indirme.torrent.acik ? "internete açık" : "kapalı" }}
-        </p>
+          <Icon name="chevron" :size="16" class="svc-chevron" />
+        </RouterLink>
+        <div class="svc-nums">
+          <div><strong data-testid="genel-hiz">{{ speed }}</strong><span>indirme hızı</span></div>
+          <div v-if="indirme" data-testid="genel-torrent">
+            <strong>{{ indirme.torrent.acik ? "Açık" : "Kapalı" }}</strong><span>torrent portu {{ indirme.torrent.port }}</span>
+          </div>
+        </div>
         <div class="card-actions-row">
           <a v-if="indirme?.adres" class="btn btn-primary btn-sm" :href="indirme.adres" target="_blank" rel="noopener">
             <Icon name="open" :size="18" />qBittorrent'i aç
           </a>
-          <RouterLink :to="servislerRoute('indirme')" class="btn btn-secondary btn-sm">İndirme</RouterLink>
         </div>
-      </Card>
+      </section>
 
-      <Card title="Git" data-testid="genel-git">
-        <template #actions>
+      <section class="card svc" aria-labelledby="genel-git-baslik" data-testid="genel-git">
+        <RouterLink :to="servislerRoute('git')" class="svc-head">
+          <span class="svc-icon" aria-hidden="true"><Icon name="branch" :size="18" /></span>
+          <h2 id="genel-git-baslik" class="card-title">Git</h2>
           <StatusPill v-if="gitService" :tone="gitService.tone" :dot="gitService.tone === 'ok'">{{ gitService.text }}</StatusPill>
-        </template>
-        <p>{{ gitService ? gitService.line : "Okunuyor…" }}</p>
-        <p v-if="git && git.depolar !== null" class="muted" data-testid="genel-depolar">{{ git.depolar }} depo</p>
+          <Icon name="chevron" :size="16" class="svc-chevron" />
+        </RouterLink>
+        <div class="svc-nums">
+          <div><strong data-testid="genel-depolar">{{ git && git.depolar !== null ? git.depolar : UNKNOWN }}</strong><span>depo</span></div>
+          <div><strong class="mono">{{ git?.surum || UNKNOWN }}</strong><span>sürüm</span></div>
+        </div>
         <div class="card-actions-row">
-          <a v-if="git?.adres" class="btn btn-primary btn-sm" :href="git.adres" target="_blank" rel="noopener">
+          <a v-if="git?.adres" class="btn btn-secondary btn-sm" :href="git.adres" target="_blank" rel="noopener">
             <Icon name="open" :size="18" />Gitea'yı aç
           </a>
-          <RouterLink :to="servislerRoute('git')" class="btn btn-secondary btn-sm">Git</RouterLink>
         </div>
-      </Card>
+      </section>
 
-      <Card title="Paylaşımlar" data-testid="genel-paylasimlar">
-        <template #actions>
-          <StatusPill v-if="shares" :tone="openShares.length ? 'ok' : 'neutral'">{{ openShares.length }} açık</StatusPill>
-        </template>
-        <ul v-if="openShares.length" class="genel-shares">
-          <li v-for="s in openShares" :key="s.id">
-            <strong>{{ s.name }}</strong>
-            <span class="muted">{{ s.permission === "rw" ? "okuma ve yazma" : "salt okunur" }} · {{ shareState(s).text }}</span>
+      <section class="card svc" aria-labelledby="genel-paylasim-baslik" data-testid="genel-paylasimlar">
+        <RouterLink :to="filesRoute('paylasimlar')" class="svc-head">
+          <span class="svc-icon" aria-hidden="true"><Icon name="share" :size="18" /></span>
+          <h2 id="genel-paylasim-baslik" class="card-title">Paylaşımlar</h2>
+          <Icon name="chevron" :size="16" class="svc-chevron" />
+        </RouterLink>
+        <div class="svc-nums">
+          <div><strong data-testid="genel-acik-paylasim">{{ shares ? openShares.length : UNKNOWN }}</strong><span>açık</span></div>
+          <div><strong>{{ shares ? otherShares : UNKNOWN }}</strong><span>kapalı ya da süresi dolmuş</span></div>
+        </div>
+        <ul v-if="openShares.length" class="svc-list" aria-label="Açık paylaşımlar">
+          <li v-for="s in openShares" :key="s.id" class="cell-note">
+            <strong>{{ s.name }}</strong> · {{ s.permission === "rw" ? "okuma ve yazma" : "salt okunur" }} · {{ shareState(s).text }}
           </li>
         </ul>
-        <p v-else-if="shares" class="muted">Açık paylaşım yok.</p>
-        <p v-if="otherShares > 0" class="muted">{{ otherShares }} paylaşım kapalı ya da süresi dolmuş.</p>
-        <div class="card-actions-row">
-          <RouterLink :to="filesRoute('paylasimlar')" class="btn btn-secondary btn-sm">Paylaşımlar</RouterLink>
-        </div>
-      </Card>
+      </section>
+    </div>
 
-      <Card title="Bağlantı" data-testid="genel-baglanti">
-        <dl class="facts">
-          <dt>Tailscale</dt>
-          <dd><StatusPill :tone="tsTone" :dot="tsTone === 'ok'">{{ tailscale.text }}</StatusPill></dd>
-          <dt>WireGuard</dt>
-          <dd>
+    <div class="genel-lower">
+      <section class="card" aria-labelledby="genel-baglanti-baslik" data-testid="genel-baglanti">
+        <h2 id="genel-baglanti-baslik" class="card-title">Bağlantı</h2>
+        <div class="link-rows">
+          <RouterLink :to="baglantiRoute('tailscale')" class="link-row" data-testid="genel-tailscale">
+            <span class="link-row-name">Tailscale<span class="cell-note">{{ tailscale.detail || "Sunucuya tailnet'ten ulaşılır." }}</span></span>
+            <StatusPill :tone="tsTone" :dot="tsTone === 'ok'">{{ tailscale.text }}</StatusPill>
+            <Icon name="chevron" :size="16" class="svc-chevron" />
+          </RouterLink>
+          <RouterLink :to="baglantiRoute('wireguard')" class="link-row" data-testid="genel-wireguard">
+            <span class="link-row-name">WireGuard<span class="cell-note">{{ wireguard ? wireguard.line : UNKNOWN }}</span></span>
             <StatusPill v-if="wireguard" :tone="wireguard.tone">{{ wireguard.text }}</StatusPill>
-            <span v-if="wireguard" class="cell-note">{{ wireguard.line }}</span>
-            <template v-else>{{ UNKNOWN }}</template>
-          </dd>
-          <dt>Tüneller</dt>
-          <dd data-testid="genel-tuneller">
+            <Icon name="chevron" :size="16" class="svc-chevron" />
+          </RouterLink>
+          <RouterLink :to="baglantiRoute('tuneller')" class="link-row" data-testid="genel-tuneller">
+            <span class="link-row-name">Tüneller<span class="cell-note">{{ tunnels ? tunnels.line : UNKNOWN }}</span></span>
             <StatusPill v-if="tunnels" :tone="tunnels.tone">{{ tunnels.text }}</StatusPill>
-            <span v-if="tunnels" class="cell-note">{{ tunnels.line }}</span>
-            <template v-else>{{ UNKNOWN }}</template>
-          </dd>
-        </dl>
-        <div class="card-actions-row">
-          <RouterLink :to="baglantiRoute('tailscale')" class="btn btn-secondary btn-sm">Tailscale</RouterLink>
-          <RouterLink :to="baglantiRoute('wireguard')" class="btn btn-secondary btn-sm">WireGuard</RouterLink>
-          <RouterLink :to="baglantiRoute('tuneller')" class="btn btn-secondary btn-sm">Tüneller</RouterLink>
+            <Icon name="chevron" :size="16" class="svc-chevron" />
+          </RouterLink>
         </div>
-      </Card>
+      </section>
 
-      <Card title="Sunucu" data-testid="genel-sunucu">
-        <div class="genel-meters">
-          <div class="meter-row">
-            <div class="meter-line"><span>İşlemci</span><strong>{{ cpu === null ? UNKNOWN : percent(cpu) }}</strong></div>
-            <UsageBar :value="cpu" />
-            <span class="meter-note">{{ cores }}</span>
-          </div>
-          <div class="meter-row">
-            <div class="meter-line"><span>Bellek</span><strong>{{ memory ? memory.text : UNKNOWN }}</strong></div>
-            <UsageBar :value="memory ? memory.value : null" />
-          </div>
-          <div class="meter-row">
-            <div class="meter-line"><span>Disk</span><strong>{{ disk ? disk.text : UNKNOWN }}</strong></div>
-            <UsageBar :value="disk ? disk.value : null" />
-          </div>
-        </div>
+      <section class="card svc" aria-labelledby="genel-sunucu-baslik" data-testid="genel-sunucu">
+        <RouterLink :to="systemRoute('sunucu')" class="svc-head">
+          <span class="svc-icon" aria-hidden="true"><Icon name="server" :size="18" /></span>
+          <h2 id="genel-sunucu-baslik" class="card-title">Sunucu</h2>
+          <Icon name="chevron" :size="16" class="svc-chevron" />
+        </RouterLink>
         <dl class="facts">
           <dt>Sistem</dt>
           <dd>{{ serverFacts.os }}</dd>
-          <dt>Açık kalma</dt>
-          <dd>{{ serverFacts.uptime }}</dd>
           <dt>Tailscale</dt>
           <dd class="mono">{{ serverFacts.tailscale }}</dd>
           <dt>İnternet</dt>
@@ -243,10 +247,7 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
           <dt>Obhut</dt>
           <dd data-testid="genel-surum">{{ version }}<template v-if="update"> · {{ update.text }}</template></dd>
         </dl>
-        <div class="card-actions-row">
-          <RouterLink :to="systemRoute('sunucu')" class="btn btn-secondary btn-sm">Sunucu</RouterLink>
-        </div>
-      </Card>
+      </section>
     </div>
   </div>
 </template>
