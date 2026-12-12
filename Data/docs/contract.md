@@ -544,7 +544,7 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   image's start writes the unit's `GITEA__` setting into it), and Konsol never shows it. The first account on a new server is made with `gitea admin user create` in the
   container. Stage 7 needs Gitea's health answer on its port, 403 from `git.<domain>` for the server itself
   and the name answering with the Tailscale address.
-- Konsol's Git section reads its state, version and repository count and starts, stops or restarts it
+- Konsol's Servisler → Git reads its state, version and repository count and starts, stops or restarts it
   (`/api/konsol/git`); repair and health include `master-git.service`.
 
 ---
@@ -552,7 +552,7 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
 ## 4. The download service
 
 qBittorrent is the download service (**DD-295**), installed in stage 6 and managed in Konsol's
-İndirme section and with `sudo obhut indirme`. `panel/master_indirme.py` is its only writer; the backend
+Servisler → İndirme and with `sudo obhut indirme`. `panel/master_indirme.py` is its only writer; the backend
 reads its state and starts the tool as a worker for every change.
 
 ### 4.1 The unit
@@ -611,7 +611,7 @@ port stays closed until the installer runs again (§5.3).
 - **Update** (`POST /api/konsol/indirme/imaj`, only on the operator's confirmation): the transient unit
   `INDIRME_UNIT-guncelle.service` (40 minutes at most; a second one is 409) pulls the tag, pins the new
   digest, rewrites the unit, restarts the service and removes the previous image; when the digest did not
-  change nothing restarts. Its result is `INDIRME_STATE_DIR/guncelleme.json`, shown in İndirme.
+  change nothing restarts. Its result is `INDIRME_STATE_DIR/guncelleme.json`, shown in Servisler → İndirme.
 
 ### 4.6 What Konsol reads
 
@@ -636,7 +636,7 @@ Nothing listens on `0.0.0.0` except what the table says; a port number appears o
 | | Tailscale `TAILSCALE_UDP_PORT` | `MASTER-INPUT` |
 | | The tunnel hub `TUNEL_PORT` (IPv4, TCP; Transmitter's agents, **DD-299**) | `MASTER-INPUT` |
 | | Each open WireGuard network's UDP port (IPv4), while WireGuard is not stopped | `MASTER-INPUT` |
-| | The torrent port `INDIRME_TORRENT_PORT` (IPv4, TCP and UDP), while switched on in İndirme | the container guard's ingress permit |
+| | The torrent port `INDIRME_TORRENT_PORT` (IPv4, TCP and UDP), while switched on in Servisler → İndirme | the container guard's ingress permit |
 | Tailnet (`tailscale0`) | Caddy HTTP 80 (IPv4): `panel.`, `indir.`, `paylas.` | allowlist |
 | | Caddy on `TAILSCALE_IPV4:SHARE_PORT` (WebDAV for clients without names, **DD-98**) | allowlist |
 | | dnsmasq 53 (TCP/UDP), SSH, PeerAPI, WireGuard UDP | allowlist |
@@ -730,13 +730,12 @@ service. WireGuard profiles carry the endpoint they were made with (**DD-138**).
 
 ### 6.2 Sections
 
-Six sections (nesil-3.md 4.2, DD-298, DD-301); `/` and any other address open Genel:
+Five sections (nesil-3.md 4.2, DD-298, DD-302); `/` and any other address open Genel (`#/indirme` and `#/git` too):
 
 | Section | Contents |
 |---|---|
 | Genel | The health checks that need attention, each with a link to its tab; the download service, the Git server, the open shares, Tailscale and WireGuard, the resources and the server's facts. It reads only and runs nothing |
-| İndirme | The download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4) |
-| Git | The Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count (§3.13) |
+| Servisler | Two tabs (DD-302). İndirme: the download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4). Git: the Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count (§3.13) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
 | Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Tüneller (§3.12) |
 | Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7) |

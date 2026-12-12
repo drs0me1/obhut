@@ -1,4 +1,4 @@
-<!-- İndirme (generation 3, DD-295): the download service. Its state in words, "qBittorrent'i
+<!-- Servisler → İndirme (generation 3, DD-295, DD-302): the download service. Its state in words, "qBittorrent'i
      aç" (its tailnet address, a new tab), Başlat / Durdur / Yeniden başlat (each answers when the service has
      settled, up to about five minutes; the error stays under the buttons), the torrent port (opening publishes it on
      the internet and asks first; closing acts at once; both restart the service), the image (the pinned digest and
@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page-body indirme-page" data-testid="indirme">
+  <div class="indirme-page" data-testid="indirme">
     <p class="sr-only" role="status">{{ note }}</p>
     <p v-if="note" class="action-note" aria-hidden="true" data-testid="indirme-note">{{ note }}</p>
     <div v-if="loadError" class="form-error indirme-load-error" role="alert" data-testid="indirme-load-error">

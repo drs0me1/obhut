@@ -108,7 +108,7 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
   Parola/bağlantı sınırları ve klasör başına yetki denetimi zorunludur; arka uç
   soketleri ve dosya portu WAN'a açılmaz. Kayıt yalnız şema 5'tir; başka şema ya da bilinmeyen anahtar kapalı kalır.
 - DD-152: Docker kurulmaz (depo, paket, daemon.json, drop-in, zincir yok). DD-208: Podman tabanın parçasıdır (`podman netavark aardvark-dns catatonit`, önerisiz; daemon/API soketi/otomatik güncelleme açılmaz). Konteyner yalnız indirme servisinin çalışma ortamıdır.
-- İndirme servisi (DD-295): tabanın tek konteyneridir; uygulama motoru (Compose ya da Kubernetes okuyucusu, denetçi, üreteç) yoktur ve başka konteyner eklenemez. `Data/panel/master_indirme.py` sabit Quadlet birimlerini (`master-indirme.container`, `master-indirme.network`) yazar; systemd başlatır, Podman çalıştırır. İmaj ilk kurulumda bir kez çekilir, özetiyle sabitlenir (`Pull=never`) ve yalnız operatör Konsol → İndirme'de onaylayınca güncellenir (DD-214). qBittorrent'in ayar dosyası yalnız yoksa yazılır.
+- İndirme servisi (DD-295): tabanın tek konteyneridir; uygulama motoru (Compose ya da Kubernetes okuyucusu, denetçi, üreteç) yoktur ve başka konteyner eklenemez. `Data/panel/master_indirme.py` sabit Quadlet birimlerini (`master-indirme.container`, `master-indirme.network`) yazar; systemd başlatır, Podman çalıştırır. İmaj ilk kurulumda bir kez çekilir, özetiyle sabitlenir (`Pull=never`) ve yalnız operatör Konsol → Servisler → İndirme'de onaylayınca güncellenir (DD-214). qBittorrent'in ayar dosyası yalnız yoksa yazılır.
 - Gönderilen ağaçta adı geçen tek uygulama indirme servisidir (qBittorrent); başka hiçbir uygulamaya özel mekanizma, varsayılan, kod yolu, fikstür adı ya da arayüz metni yoktur.
 - İndirme servisinin kendi köprüsü vardır (`ksl-indirme`); konteyner yalnız internete çıkar (DD-224), sunucunun kendisine yalnız köprü ağ geçidindeki DNS'e ulaşır (DD-229). Ayrıcalıklı kip, aygıt ve sunucu ad alanları yoktur. Yalnız `/srv/downloads` bağlanır, her açılışta tanıtıcıyla sabitlenir (DD-226) ve qBittorrent oraya indirme hesabının UID/GID'siyle yazar. Günlüğü parola geçebilecek satırlar olmadan gösterilir.
 - Paylaşım (DD-158): Python stdlib `master_webdav.py`, `master-paylasim.service` içinde indirme UID'siyle loopback'te çalışır. Root kayıt `webdav.json` 0600, yalnız scrypt özeti, `LoadCredential`; çöp/iç alanlar erişilemez. Klasör sınırı tanıtıcı tabanlı istek denetimiyle korunur. Ayrıntı: `Data/docs/folder-shares.md`.
@@ -148,7 +148,7 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
 - Örnek:
   - indirme servisinin arayüzü: `127.0.0.1:<INDIRME_WEB_PORT>` (62100)
   - WebDAV: `127.0.0.1:<webdav-port>`
-- İndirme servisi yalnız arayüzünü loopback'te ve, operatör Konsol → İndirme'de açınca, torrent portunu (`INDIRME_TORRENT_PORT`, TCP ve UDP) `WAN_IPV4`'te yayınlar (DD-295). Başka yayını yoktur.
+- İndirme servisi yalnız arayüzünü loopback'te ve, operatör Konsol → Servisler → İndirme'de açınca, torrent portunu (`INDIRME_TORRENT_PORT`, TCP ve UDP) `WAN_IPV4`'te yayınlar (DD-295). Başka yayını yoktur.
 - Public olarak yayınlanacak:
   - WireGuard (host çekirdeği, ağ başına wg-quick@wgN): yalnız UDP
   - Torrent portu: yalnız operatör açınca, `WAN_IPV4` üzerinde, konteyner korumasından geçerek (DD-217, DD-295).

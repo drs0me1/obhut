@@ -1,4 +1,4 @@
-<!-- Git (DD-301): the Git server (Gitea). Its state in words, "Gitea'yı aç" (its tailnet address, a new tab),
+<!-- Servisler → Git (DD-301, DD-302): the Git server (Gitea). Its state in words, "Gitea'yı aç" (its tailnet address, a new tab),
      Başlat / Durdur / Yeniden başlat (each answers when the service has settled; the error stays under the buttons),
      its version and how many repositories it keeps. Gitea keeps its own accounts; the agents reach it through
      tunnels whose target is the server itself (Bağlantı → Tüneller). The view is read every 10 s while the tab is
@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page-body git-page" data-testid="git">
+  <div class="git-page" data-testid="git">
     <p class="sr-only" role="status">{{ note }}</p>
     <p v-if="note" class="action-note" aria-hidden="true" data-testid="git-note">{{ note }}</p>
     <div v-if="loadError" class="form-error indirme-load-error" role="alert" data-testid="git-load-error">

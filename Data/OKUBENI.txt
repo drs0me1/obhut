@@ -49,8 +49,9 @@ Konsol (tarayıcıdan)
   penceresinde, Ô simgesiyle açılır. Beş bölüm vardır:
     Genel     Dikkat isteyenler (her biri kendi sekmesine götürür), indirme, açık paylaşımlar, bağlantılar,
               kaynaklar ve sunucunun bilgileri; ilk açılan sayfa
-    İndirme   qBittorrent: durumu, kullanımı (işlemci, bellek, ağ), Aç, Başlat/Durdur/Yeniden başlat,
-              torrent portu, imaj, günlük
+    Servisler İndirme (qBittorrent: durumu, kullanımı (işlemci, bellek, ağ), Aç, Başlat/Durdur/Yeniden
+              başlat, torrent portu, imaj, günlük) ve Git (Gitea: durumu, Aç, Başlat/Durdur/Yeniden başlat,
+              sürüm, depo sayısı)
     Dosyalar  Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama
     Bağlantı  Tailscale (cihaz, adresler, exit node onayı), WireGuard (ağlar, cihazlar, QR), Yerel adlar
     Sistem    Sağlık (Onarım kaydı ile), Güncellemeler, Sunucu (yeniden başlat)
@@ -65,7 +66,7 @@ Konsol (tarayıcıdan)
   (yalnız Tailscale'den, kendi girişi olmadan; Konsol'daki "qBittorrent'i aç" oraya gider).
   İndirilenler /srv/downloads altındadır; Dosyalar ve paylaşımlar orayı görür.
   Torrent portu (TCP ve UDP 6881) kurulumdan sonra kapalıdır: indirmeler sürer ama gelen bağlantı olmaz.
-  İndirme'deki anahtar portu sunucunun internet adresinde hemen açar ya da kapatır (onay beklemez);
+  Servisler → İndirme'deki anahtar portu sunucunun internet adresinde hemen açar ya da kapatır (onay beklemez);
   qBittorrent yeniden başlar.
   İmaj özetiyle sabitlenir ve kendiliğinden güncellenmez: "Güncellemeleri denetle" kanalı yoklar,
   "Güncelle" onayınızla yeni imajı indirir ve servisi yeniden başlatır.
@@ -148,7 +149,7 @@ Güncelleme (aynı nesil içinde)
   belirir; onaylayınca sunucu o sürümü indirip kurulumu kendisi, sorusuz yeniden çalıştırır; bitince sayfa
   yenilenir. Başka bir nesil güncelleme olarak önerilmez.
   SSH'den: sudo obhut guncelle. Kurulum satırını yeniden çalıştırmak da günceller (yeniden kurulum).
-  qBittorrent'in imajı ayrıdır: İndirme'de onaylanır.
+  qBittorrent'in imajı ayrıdır: Servisler → İndirme'de onaylanır.
 
 Sağlık ve onarım
   Sistem → Sağlık: yalnız dikkat isteyenler (sorunlu denetimler, son onarımın sorunlu ya da onarılan adımları);
@@ -168,7 +169,7 @@ A) Temiz kurulum
   3. Tailscale Admin: exit-node onayı, restricted DNS alanı ve yeni sunucunun Tailscale IP'si.
      Sunucuyu sıfırlamak aynı Tailscale IP'sini garanti etmez.
   4. http://panel.<alan adı> → İndirme açılır. qBittorrent, Dosyalar, WebDAV ve WireGuard yerleşiktir.
-  5. Gerekiyorsa: İndirme'de torrent portunu açın; Bağlantı → WireGuard → Aç ile ilk ağı kurup cihazları ekleyin;
+  5. Gerekiyorsa: Servisler → İndirme'de torrent portunu açın; Bağlantı → WireGuard → Aç ile ilk ağı kurup cihazları ekleyin;
      Dosyalar → Paylaşımlar'da klasör hesaplarını açın.
 
 B) Tekrar çalıştırma ve sınama
@@ -176,6 +177,6 @@ B) Tekrar çalıştırma ve sınama
   qBittorrent'in ayarları ve onaylı panel ayarları korunur. Betik yedekten veri geri yüklemez. Temiz
   sunucuda eski WireGuard anahtarları veya hesaplar gelmez.
   Konsol'da onay bekleyen bir ayar varken kurulum başlamaz: önce şeritte onaylayın ya da geri alın.
-  Başarılı kurulumdan sonra Genel, İndirme, Dosyalar/WebDAV, Bağlantı, Sistem ve kaynak göstergelerini sınayın.
+  Başarılı kurulumdan sonra Genel, Servisler (İndirme, Git), Dosyalar/WebDAV, Bağlantı, Sistem ve kaynak göstergelerini sınayın.
   Ardından aynı sürümü tekrar çalıştırma ve sunucuyu yeniden başlatma kontrolü yapılmalıdır.
   kurulum/ Mac'teki girdilerdir; sunucu yedeği değildir.

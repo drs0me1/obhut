@@ -1,8 +1,9 @@
-// The six sections of Konsol (generation 3, docs/nesil-3.md, DD-298, DD-301): Genel (the overview), İndirme (the
-// download service), Git (the Git server), Dosyalar, Bağlantı (Tailscale, WireGuard and the local names) and Sistem; each section's tabs.
+// The five sections of Konsol (generation 3, docs/nesil-3.md, DD-298, DD-302): Genel (the overview), Servisler (the
+// download service and the Git server, in tabs), Dosyalar, Bağlantı (Tailscale, WireGuard, the local names and the
+// tunnels) and Sistem; each section's tabs.
 import type { IconName } from "./components/icons";
 
-export type SectionId = "genel" | "indirme" | "git" | "dosyalar" | "baglanti" | "sistem";
+export type SectionId = "genel" | "servisler" | "dosyalar" | "baglanti" | "sistem";
 
 export interface Section {
   id: SectionId;
@@ -25,20 +26,13 @@ export const SECTIONS: readonly Section[] = [
     keywords: "genel bakış özet durum dikkat sorun kaynak işlemci bellek disk",
   },
   {
-    id: "indirme",
-    title: "İndirme",
-    short: "İndirme",
-    description: "qBittorrent: durumu, adresi, torrent portu ve imajı.",
-    icon: "download",
-    keywords: "qbittorrent torrent indir başlat durdur yeniden başlat port imaj güncelle günlük",
-  },
-  {
-    id: "git",
-    title: "Git",
-    short: "Git",
-    description: "Gitea: durumu, adresi ve depoları.",
-    icon: "branch",
-    keywords: "gitea git depo repo kod versiyon kontrolü lfs paket başlat durdur yeniden başlat",
+    id: "servisler",
+    title: "Servisler",
+    short: "Servisler",
+    description: "İndirme ve Git: sunucuda çalışan iki servis.",
+    icon: "apps",
+    // İndirme is the section's own page in the palette (the first tab), so its words are the section's too.
+    keywords: "servis indirme qbittorrent torrent indir port gitea git depo başlat durdur yeniden başlat imaj güncelle günlük",
   },
   {
     id: "dosyalar",
@@ -68,6 +62,19 @@ export const SECTIONS: readonly Section[] = [
 
 export const sectionById = (id: unknown): Section =>
   SECTIONS.find((s) => s.id === id) ?? (SECTIONS[0] as Section);
+
+/** Servisler' tabs (DD-302), in the address as ?sekme=; the palette lists each one. */
+export const SERVISLER_TABS = [
+  { id: "indirme", label: "İndirme", keywords: "qbittorrent torrent indir başlat durdur yeniden başlat port imaj güncelle günlük" },
+  { id: "git", label: "Git", keywords: "gitea git depo repo kod versiyon kontrolü lfs paket başlat durdur yeniden başlat" },
+] as const;
+
+export type ServislerTab = (typeof SERVISLER_TABS)[number]["id"];
+
+/** The address of a Servisler tab. */
+export function servislerRoute(tab: ServislerTab = "indirme"): string {
+  return tab === "indirme" ? "/servisler" : "/servisler?sekme=" + tab;
+}
 
 /** Bağlantı's tabs, in the address as ?sekme=; the palette lists each one. */
 export const BAGLANTI_TABS = [
@@ -117,6 +124,7 @@ export function filesRoute(tab: FilesTab = "srv", extra: Record<string, string> 
 
 /** Each section's tabs for the command palette (its first tab is the section itself). */
 export const SECTION_TABS: Partial<Record<SectionId, readonly { id: string; label: string; keywords: string; to: string }[]>> = {
+  servisler: SERVISLER_TABS.map((t) => ({ ...t, to: servislerRoute(t.id) })),
   dosyalar: FILES_TABS.map((t) => ({ ...t, to: filesRoute(t.id) })),
   baglanti: BAGLANTI_TABS.map((t) => ({ ...t, to: baglantiRoute(t.id) })),
   sistem: SYSTEM_TABS.map((t) => ({ ...t, to: systemRoute(t.id) })),

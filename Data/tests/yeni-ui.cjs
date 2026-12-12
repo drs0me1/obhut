@@ -127,7 +127,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await page.title(), "Genel · Konsol");
     assert.equal(await page.getByTestId("page-desc").innerText(), "Sunucunun bir bakışta durumu: dikkat isteyenler, indirme, paylaşımlar, bağlantılar.");
     await page.locator(".brand-host").filter({ hasText: "sunucu · panel.ev" }).waitFor();
-    assert.deepEqual(await page.locator(".sidebar .nav-item .nav-label").allInnerTexts(), ["Genel", "İndirme", "Git", "Dosyalar", "Bağlantı", "Sistem"]);
+    assert.deepEqual(await page.locator(".sidebar .nav-item .nav-label").allInnerTexts(), ["Genel", "Servisler", "Dosyalar", "Bağlantı", "Sistem"]);
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"]').allInnerTexts(), ["Genel"]);
     await badge(page, "sistem").filter({ hasText: /^1$/ }).waitFor();
     assert.equal(await page.locator(".sidebar [data-badge]").count(), 1, "only Sistem carries a count");
@@ -167,7 +167,7 @@ const focused = (page) => page.evaluate(() => {
     await unitsItem.waitFor();
     assert.equal(await attention.locator(".genel-item").count(), 1, "only the check that is not ok");
     assert.equal(await unitsItem.locator(".pill").innerText(), "Sorun var");
-    assert.equal(await unitsItem.getByRole("link", { name: "İndirme" }).getAttribute("href"), "#/indirme", "a stopped download unit leads to İndirme");
+    assert.equal(await unitsItem.getByRole("link", { name: "İndirme" }).getAttribute("href"), "#/servisler", "a stopped download unit leads to Servisler → İndirme");
     await page.getByTestId("genel-indirme").locator(".pill").filter({ hasText: "Çalışıyor" }).waitFor();
     assert.equal(await page.getByTestId("genel-torrent").innerText(), "Torrent portu 6881: kapalı");
     assert.equal(await page.getByTestId("genel-indirme").getByRole("link", { name: "qBittorrent'i aç" }).getAttribute("href"), "http://indir.ev");
@@ -180,11 +180,12 @@ const focused = (page) => page.evaluate(() => {
     assert.deepEqual(await h.styleAttributes(page), []);
     await shot(page, "1440-light-genel.png", true);
     await unitsItem.getByRole("link", { name: "İndirme" }).click();
-    await page.waitForURL((u) => u.hash === "#/indirme");
-    await h1.filter({ hasText: "İndirme" }).waitFor();
-    assert.equal(await page.title(), "İndirme · Konsol");
-    assert.equal(await page.getByTestId("page-desc").innerText(), "qBittorrent: durumu, adresi, torrent portu ve imajı.");
-    assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"]').allInnerTexts(), ["İndirme"]);
+    await page.waitForURL((u) => u.hash === "#/servisler");
+    await h1.filter({ hasText: "Servisler" }).waitFor();
+    assert.equal(await page.title(), "Servisler · Konsol");
+    assert.equal(await page.getByTestId("page-desc").innerText(), "İndirme ve Git: sunucuda çalışan iki servis.");
+    assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"]').allInnerTexts(), ["Servisler"]);
+    assert.equal(await page.getByRole("tab", { name: "İndirme" }).getAttribute("aria-selected"), "true", "İndirme is Servisler' first tab");
 
     // ---- İndirme: the running service
     const service = page.getByTestId("indirme-service");
@@ -524,7 +525,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await input.getAttribute("placeholder"), "Sayfa ya da işlem ara");
     assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Eylemler"]);
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-0"] .palette-label').allInnerTexts(),
-      ["Genel", "İndirme", "Git", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
+      ["Genel", "Servisler", "Servisler → Git", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
         "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Bağlantı → Tüneller", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu"], "each section, then its other tabs");
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-1"] .palette-label').allInnerTexts(), ["Tema: sistem", "Tema: açık", "Tema: koyu", "İşlemleri göster"]);
     await shot(page, "1440-light-palette.png");
@@ -535,7 +536,9 @@ const focused = (page) => page.evaluate(() => {
     await input.fill("is");
     assert((await optionLabels(page)).includes("Sistem"));
     await input.fill("torrent");
-    assert.deepEqual(await optionLabels(page), ["İndirme"]);
+    assert.deepEqual(await optionLabels(page), ["Servisler"]);
+    await input.fill("gitea");
+    assert.deepEqual(await optionLabels(page), ["Servisler", "Servisler → Git"]);
     await input.fill("dosya çöp");
     assert.deepEqual(await optionLabels(page), ["Dosyalar", "Dosyalar → Çöp kutusu"]);
     await input.fill("hesap");
@@ -545,7 +548,7 @@ const focused = (page) => page.evaluate(() => {
     const selected = () => palette.locator('[aria-selected="true"] .palette-label').innerText();
     assert.equal(await selected(), "Genel");
     await page.keyboard.press("ArrowDown");
-    assert.equal(await selected(), "İndirme");
+    assert.equal(await selected(), "Servisler");
     assert.equal(await input.getAttribute("aria-activedescendant"), await palette.locator('[aria-selected="true"]').getAttribute("id"));
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
@@ -602,7 +605,7 @@ const focused = (page) => page.evaluate(() => {
     await themeButton.click();
     assert.equal(await page.evaluate(() => localStorage.getItem("konsol.tema")), "sistem");
     // Only the five sections exist: any other address (VPN's and generation 2's too) lands on Genel, unredirected otherwise.
-    for (const unknown of ["#/vpn", "#/uygulamalar", "#/erisim", "#/podman", "#/wireguard", "#/bilinmeyen"]) {
+    for (const unknown of ["#/vpn", "#/indirme", "#/git", "#/uygulamalar", "#/erisim", "#/podman", "#/wireguard", "#/bilinmeyen"]) {
       await page.evaluate(() => { location.hash = "#/sistem"; });
       await h1.filter({ hasText: "Sistem" }).waitFor();
       await page.evaluate((hash) => { location.hash = hash; }, unknown);
@@ -628,7 +631,7 @@ const focused = (page) => page.evaluate(() => {
     });
     for (const colorScheme of ["light", "dark"]) {
       page = await newPage({ colorScheme });
-      await page.goto(new URL("/#/indirme", base).href);
+      await page.goto(new URL("/#/servisler", base).href);
       await page.getByTestId("indirme-state").filter({ hasText: "Çalışıyor" }).waitFor();
       push("bekleyen", { bekleyen: { id: "p4", phase: "awaiting", seconds: 58 } });
       await page.locator(".pending").waitFor();
@@ -648,19 +651,21 @@ const focused = (page) => page.evaluate(() => {
       assert(await page.getByRole("button", { name: "Ara", exact: true }).isVisible());
       assert(await page.locator(".mobile-top").getByTestId("theme").isVisible(), "the theme on a phone's top bar too");
       const bar = page.getByRole("navigation", { name: "Alt menü" });
-      assert.deepEqual(await bar.locator(".bb-item").allInnerTexts(), ["Genel", "İndirme", "Git", "Dosyalar", "Bağlantı", "Sistem"]);
+      assert.deepEqual(await bar.locator(".bb-item").allInnerTexts(), ["Genel", "Servisler", "Dosyalar", "Bağlantı", "Sistem"]);
       assert.equal(await bar.getByRole("link", { name: "Genel" }).getAttribute("aria-current"), "page");
       for (const height of await bar.locator(".bb-item").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) assert(height >= 44, "touch target " + height);
       // On a phone Genel carries what the sidebar's cards carry on a wide screen.
       assert.equal(await page.getByTestId("genel-surum").innerText(), "3.0.0 · güncel");
       await page.getByTestId("genel-indirme").locator(".pill").filter({ hasText: "Çalışıyor" }).waitFor();
       assert(await noHorizontalScroll(page), "390 Genel with the long values");
-      assert.deepEqual(await clippedBarLabels(page), [], "the six labels fit at 390 px");
+      assert.deepEqual(await clippedBarLabels(page), [], "the five labels fit at 390 px");
       await page.getByTestId("genel-git").getByText("11 depo").waitFor();
       await shot(page, `390-${colorScheme}-genel.png`, true);
       // Git (DD-301): its state, "Gitea'yı aç", the facts; stopping hides Durdur and offers Başlat.
-      await bar.getByRole("link", { name: "Git" }).tap();
-      await page.waitForURL((u) => u.hash === "#/git");
+      await bar.getByRole("link", { name: "Servisler" }).tap();
+      await page.waitForURL((u) => u.hash === "#/servisler");
+      await page.getByRole("tab", { name: "Git" }).tap();
+      await page.waitForURL((u) => u.hash === "#/servisler?sekme=git");
       await page.getByTestId("git-state").filter({ hasText: "Çalışıyor" }).waitFor();
       const gitOpen = page.getByTestId("git-open");
       assert.deepEqual([await gitOpen.innerText(), await gitOpen.getAttribute("href"), await gitOpen.getAttribute("target")], ["Gitea'yı aç", "http://git.ev", "_blank"]);
@@ -674,8 +679,8 @@ const focused = (page) => page.evaluate(() => {
       await page.locator('.git-page [data-eylem="baslat"]').tap();
       await page.getByTestId("git-state").filter({ hasText: "Çalışıyor" }).waitFor();
       assert.deepEqual(h.posts("git/eylem").slice(-2).map((b) => b.eylem), ["durdur", "baslat"]);
-      await bar.getByRole("link", { name: "İndirme" }).tap();
-      await page.waitForURL((u) => u.hash === "#/indirme");
+      await page.getByRole("tab", { name: "İndirme" }).tap();
+      await page.waitForURL((u) => u.hash === "#/servisler");
       // İndirme's controls are touch targets; the long channel and the error wrap.
       await page.getByTestId("indirme-state").filter({ hasText: "Çalışıyor" }).waitFor();
       const targets = await page.locator(".indirme-page").locator("a.btn, button").evaluateAll((els) =>
@@ -723,7 +728,7 @@ const focused = (page) => page.evaluate(() => {
         const strip = t.parentElement.getBoundingClientRect(), tab = t.getBoundingClientRect();
         return t.parentElement.scrollWidth > t.parentElement.clientWidth && tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
       }), "the chosen tab is in the strip's view at 320 px");
-      await page.evaluate(() => { location.hash = "#/indirme"; });
+      await page.evaluate(() => { location.hash = "#/servisler"; });
       await page.getByTestId("indirme-state").filter({ hasText: "Çalışıyor" }).waitFor();
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert(await noHorizontalScroll(page), "320 px");
@@ -743,7 +748,7 @@ const focused = (page) => page.evaluate(() => {
     });
     page = await newPage();
     await ownFiles(page);
-    await page.goto(new URL("/#/indirme", base).href);
+    await page.goto(new URL("/#/servisler", base).href);
     await waitFor(() => stream.clients.size === 1 && heads.length === 2, "the page noted its script and style sheet");
     const buildNotice = page.getByTestId("build-notice");
     // The installer writes the new build number first; while the files are the old ones nothing happens.
@@ -755,7 +760,7 @@ const focused = (page) => page.evaluate(() => {
     etag = '"yapi-2"';
     await buildNotice.filter({ hasText: "Konsol güncellendi (yapı v3-301). Sayfa yenileniyor…" }).waitFor({ timeout: 8000 });
     await page.waitForEvent("load", { timeout: 6000 });
-    await page.locator("main h1").filter({ hasText: "İndirme" }).waitFor();
+    await page.locator("main h1").filter({ hasText: "Servisler" }).waitFor();
     assert.equal(await buildNotice.count(), 0, "the reloaded page runs the new files");
     await page.context().close();
     // With something entered (a new local domain typed in Bağlantı → Yerel adlar) the page waits for the operator.
@@ -819,7 +824,7 @@ const focused = (page) => page.evaluate(() => {
     // 503 (too many streams) polls as well.
     stream.mode = 503;
     page = await newPage();
-    await page.goto(new URL("/#/indirme", base).href);
+    await page.goto(new URL("/#/servisler", base).href);
     await page.locator('.app[data-baglanti="yoklama"]').waitFor();
     await page.context().close();
 
@@ -862,7 +867,7 @@ const focused = (page) => page.evaluate(() => {
     expectedFailures = ["/api/konsol/"];
     for (const k of Object.keys(calls)) delete calls[k];
     page = await newPage();
-    await page.goto(new URL("/#/indirme", base).href);
+    await page.goto(new URL("/#/servisler", base).href);
     await page.locator('.app[data-baglanti="yoklama"]').waitFor();
     await waitFor(() => ["kaynaklar", "saglik", "etkinlik", "bekleyen", "guncelleme", "indirme"].every((key) => count(key) >= 1), "every read tried");
     await page.waitForTimeout(200);

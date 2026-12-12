@@ -31,6 +31,22 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-302: Konsol's five sections again: İndirme and Git are tabs of Servisler (v2-288, 3.5.0)
+
+- **Why:** with Git as a sixth section (DD-301) the phone's bottom bar held six labels, and two of the six were
+  single-service pages with the same shape (state, "aç", start/stop/restart, image). The operator chose the
+  five-section structure in a clickable demo of Konsol's layout (2026-12-13).
+- **What:** one section, Servisler (`#/servisler`), with two tabs in the address like Bağlantı's: İndirme (the
+  first tab, `#/servisler`) and Git (`#/servisler?sekme=git`). Each tab is the page its section had; nothing
+  else on them changes. Genel's links and its Dikkat places point at the tabs; the palette lists Servisler and
+  Servisler → Git, and Servisler's words carry İndirme's. Operator texts say "Konsol → Servisler → İndirme".
+- **Old addresses:** `#/indirme` and `#/git` land on Genel like any other unknown address (DD-298's rule for
+  `#/vpn`); no redirect.
+- **Not taken from the demo yet:** its card layout (metric tiles, ⋯ menus, two columns) and the data that needs
+  new routes (Gitea's repository list, data size, the trash count).
+- **Tests:** the sidebar's, palette's and bottom bar's five labels, Genel's links to the tabs, the Git tab on a
+  phone, `#/indirme` and `#/git` landing on Genel.
+
 ### DD-301: The Git server (Gitea) is the base's second container; the tunnels reach it on the server (v2-287, 3.4.0)
 
 - **Why:** the operator's Git data (repositories, LFS objects and packages) lived on the second server beside the
@@ -65,6 +81,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   The old server keeps its stopped copy.
 - **Trade-off:** a second container and a second program with a web login on the server. It is tailnet- and
   tunnel-only, its egress is guarded, and it replaces a whole second server.
+- **Amended by DD-302 (3.5.0):** Git is a tab of Servisler, not a sixth section.
 
 ### DD-300: Transmitter trimmed for Obhut: management on a root-only socket, the tunnels in Konsol (v2-286, 3.3.0)
 
@@ -145,6 +162,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   and its tab order inside sections.
 - **Tests:** the landing page, Genel's list and links, its cards and no action at 1440 and 390, five labels in
   the bottom bar at 320, `#/vpn` landing on Genel, the Bağlantı tabs.
+- **Amended by DD-301 (3.4.0) and DD-302 (3.5.0):** Git came as a sixth section; İndirme and Git are now the
+  two tabs of Servisler, and the sections are five again.
 
 ### DD-297: Konsol's Sakin look; the device's own type faces, no font (v2-283, 3.0.0)
 

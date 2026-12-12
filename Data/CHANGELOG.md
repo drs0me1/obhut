@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.5.0] — 2026-12-13
+
+Build v2-288: Konsol's five sections (DD-302).
+
+- İndirme and Git are the two tabs of one section, Servisler (`#/servisler`, `#/servisler?sekme=git`); the
+  sidebar, the phone's bottom bar and the palette show five sections. Genel's links and its Dikkat list lead to
+  the tabs. `#/indirme` and `#/git` open Genel.
+
 ## [3.4.0] — 2026-12-12
 
 Build v2-287: the Git server (DD-301).

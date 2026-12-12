@@ -107,7 +107,7 @@ curl -fsSL https://raw.githubusercontent.com/drs0me1/obhut/main/kur.sh | sudo ba
 
 **Update:** Konsol → Sistem → Güncellemeler shows *Güncelle* when `main` carries a newer build of the
 same generation; `sudo obhut guncelle` and running the install line again work too. qBittorrent's image
-is updated from Konsol → İndirme. **Repair:** Konsol → Sistem → Sağlık, `sudo obhut onar` on the server,
+is updated from Konsol → Servisler → İndirme. **Repair:** Konsol → Sistem → Sağlık, `sudo obhut onar` on the server,
 or `onar.command` from a Mac when Konsol cannot be reached; `sudo obhut durum` shows the server's state
 over SSH. Konsol can be installed as an app from the browser.
 

@@ -21,8 +21,8 @@ Generation 3 is that one server:
 - **The tailnet is the only way in.** The media player reaches WebDAV over Tailscale. Public HTTPS names,
   Let's Encrypt, the WAN side of the shares and Konsol's public name are removed. The internet reaches SSH,
   WireGuard's UDP ports and, if the operator opens it, the torrent port. Nothing else.
-- **Konsol has five sections:** Genel, İndirme, Dosyalar, Bağlantı, Sistem (four at first: Genel and the name
-  Bağlantı came with DD-298; Git became the sixth with DD-301).
+- **Konsol has five sections:** Genel, Servisler (İndirme, Git), Dosyalar, Bağlantı, Sistem (four at first: Genel
+  and the name Bağlantı came with DD-298; Git became a sixth with DD-301, and a tab of Servisler with DD-302).
 - **Still Podman, no Docker** (DD-152's measured reasons hold: Docker's own repository, daemon settings
   and firewall chain, and 110–150 MB of memory for the engine). No Portainer: with one container, its
   state, log and three actions fit on one card.
@@ -79,7 +79,7 @@ Taken from the unit generation 2 generated on the test host (Podman 5.4.2, runni
 | Section | Contents |
 |---|---|
 | **Genel** | What needs attention (each with its tab), the download service, the open shares, Tailscale and WireGuard, the server's resources and facts (DD-298) |
-| **İndirme** | qBittorrent's state, "Aç", start / stop / restart, the torrent port switch, the log, the image update, CPU / memory / network |
+| **Servisler** | İndirme and Git in tabs (DD-302). İndirme: qBittorrent's state, "Aç", start / stop / restart, the torrent port switch, the log, the image update, CPU / memory / network |
 | **Dosyalar** | Sunucu klasörleri (with "Buraya çıkar" on an archive), Çöp kutusu, Paylaşımlar (Tailscale only), Depolama |
 | **Bağlantı** | Tailscale (the device, the exit node), WireGuard (networks, devices, QR codes), Yerel adlar |
 | **Sistem** | Sağlık (check and repair), Güncellemeler, Sunucu (with restart) |

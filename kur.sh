@@ -100,7 +100,7 @@ main() {
     fi
     printf '\n==> Kurulum başlıyor. Sistem önce güncellenir.\n'
     printf '    Özeti kontrol edip onaya E yazın. Tailscale URL gelirse tarayıcıda onaylayın.\n'
-    printf '    qBittorrent kurulumla gelir; kurulumdan sonra Konsol → İndirme'"'"'den açılır.\n\n'
+    printf '    qBittorrent kurulumla gelir; kurulumdan sonra Konsol → Servisler → İndirme'"'"'den açılır.\n\n'
     rm -rf -- "$tmp"
     trap - EXIT
     exec bash "$root/install.sh" </dev/tty

@@ -20,7 +20,7 @@ import { readTunel } from "../api/tunel";
 import type { Git, Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
 import { checkLevel, live, serverNow } from "../live";
 import { UNKNOWN, clock, percent } from "../format";
-import { baglantiRoute, filesRoute, systemRoute } from "../sections";
+import { baglantiRoute, filesRoute, servislerRoute, systemRoute } from "../sections";
 import { cores, cpu, disk, memory, serverFacts, tailscale, update, version } from "../server";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
 import { GIT_STATES, GIT_UNKNOWN } from "./git-durum";
@@ -66,8 +66,8 @@ function placeOf(id: string, detail: string): { to: string; label: string } {
   if (id === "tailscale" || id === "exitnode") return { to: baglantiRoute("tailscale"), label: "Tailscale" };
   if (id.startsWith("disk:")) return { to: filesRoute("depolama"), label: "Depolama" };
   if (id === "reboot") return { to: systemRoute("sunucu"), label: "Sunucu" };
-  if (id === "units" && detail.includes("indirme")) return { to: "/indirme", label: "İndirme" };
-  if (id === "units" && detail.includes("master-git")) return { to: "/git", label: "Git" };
+  if (id === "units" && detail.includes("indirme")) return { to: servislerRoute("indirme"), label: "İndirme" };
+  if (id === "units" && detail.includes("master-git")) return { to: servislerRoute("git"), label: "Git" };
   if (id === "units" && detail.includes("tunel")) return { to: baglantiRoute("tuneller"), label: "Tüneller" };
   return { to: systemRoute("saglik"), label: "Sağlık" };
 }
@@ -156,7 +156,7 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
           <a v-if="indirme?.adres" class="btn btn-primary btn-sm" :href="indirme.adres" target="_blank" rel="noopener">
             <Icon name="open" :size="18" />qBittorrent'i aç
           </a>
-          <RouterLink to="/indirme" class="btn btn-secondary btn-sm">İndirme</RouterLink>
+          <RouterLink :to="servislerRoute('indirme')" class="btn btn-secondary btn-sm">İndirme</RouterLink>
         </div>
       </Card>
 
@@ -170,7 +170,7 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
           <a v-if="git?.adres" class="btn btn-primary btn-sm" :href="git.adres" target="_blank" rel="noopener">
             <Icon name="open" :size="18" />Gitea'yı aç
           </a>
-          <RouterLink to="/git" class="btn btn-secondary btn-sm">Git</RouterLink>
+          <RouterLink :to="servislerRoute('git')" class="btn btn-secondary btn-sm">Git</RouterLink>
         </div>
       </Card>
 
