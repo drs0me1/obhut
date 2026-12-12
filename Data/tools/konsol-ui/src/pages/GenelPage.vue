@@ -13,19 +13,22 @@ import StatusPill from "../components/ui/StatusPill.vue";
 import UsageBar from "../components/ui/UsageBar.vue";
 import type { Tone } from "../components/ui/types";
 import { readIndirme } from "../api/indirme";
+import { readGit } from "../api/git";
 import { readShares } from "../api/paylasim";
 import { readWgState } from "../api/wireguard";
 import { readTunel } from "../api/tunel";
-import type { Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
+import type { Git, Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
 import { checkLevel, live, serverNow } from "../live";
 import { UNKNOWN, clock, percent } from "../format";
 import { baglantiRoute, filesRoute, systemRoute } from "../sections";
 import { cores, cpu, disk, memory, serverFacts, tailscale, update, version } from "../server";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
+import { GIT_STATES, GIT_UNKNOWN } from "./git-durum";
 import { shareState } from "./dosyalar/paylasim/share";
 import { onlineCount } from "./wireguard/wg";
 
 const indirme = ref<Indirme | null>(null);
+const git = ref<Git | null>(null);
 const shares = ref<Paylasimlar | null>(null);
 const wg = ref<WireGuard | null>(null);
 const tunel = ref<Tunel | null>(null);
@@ -38,6 +41,7 @@ async function load(): Promise<void> {
   const errors: string[] = [];
   await Promise.all([
     readIndirme().then((v) => (indirme.value = v), (e) => errors.push("İndirme: " + errorText(e))),
+    readGit().then((v) => (git.value = v), (e) => errors.push("Git: " + errorText(e))),
     readShares().then((v) => (shares.value = v), (e) => errors.push("Paylaşımlar: " + errorText(e))),
     readWgState().then((v) => (wg.value = v), (e) => errors.push("WireGuard: " + errorText(e))),
     readTunel().then((v) => (tunel.value = v), (e) => errors.push("Tüneller: " + errorText(e))),
@@ -63,6 +67,7 @@ function placeOf(id: string, detail: string): { to: string; label: string } {
   if (id.startsWith("disk:")) return { to: filesRoute("depolama"), label: "Depolama" };
   if (id === "reboot") return { to: systemRoute("sunucu"), label: "Sunucu" };
   if (id === "units" && detail.includes("indirme")) return { to: "/indirme", label: "İndirme" };
+  if (id === "units" && detail.includes("master-git")) return { to: "/git", label: "Git" };
   if (id === "units" && detail.includes("tunel")) return { to: baglantiRoute("tuneller"), label: "Tüneller" };
   return { to: systemRoute("saglik"), label: "Sağlık" };
 }
@@ -77,6 +82,7 @@ const attention = computed(() =>
 
 // ---- the download service
 const service = computed(() => (indirme.value ? STATES[indirme.value.durum] ?? UNKNOWN_STATE : null));
+const gitService = computed(() => (git.value ? GIT_STATES[git.value.durum] ?? GIT_UNKNOWN : null));
 
 // ---- the shares that are open
 const openShares = computed(() => (shares.value?.items ?? []).filter((s) => s.active));
@@ -151,6 +157,20 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
             <Icon name="open" :size="18" />qBittorrent'i aç
           </a>
           <RouterLink to="/indirme" class="btn btn-secondary btn-sm">İndirme</RouterLink>
+        </div>
+      </Card>
+
+      <Card title="Git" data-testid="genel-git">
+        <template #actions>
+          <StatusPill v-if="gitService" :tone="gitService.tone" :dot="gitService.tone === 'ok'">{{ gitService.text }}</StatusPill>
+        </template>
+        <p>{{ gitService ? gitService.line : "Okunuyor…" }}</p>
+        <p v-if="git && git.depolar !== null" class="muted" data-testid="genel-depolar">{{ git.depolar }} depo</p>
+        <div class="card-actions-row">
+          <a v-if="git?.adres" class="btn btn-primary btn-sm" :href="git.adres" target="_blank" rel="noopener">
+            <Icon name="open" :size="18" />Gitea'yı aç
+          </a>
+          <RouterLink to="/git" class="btn btn-secondary btn-sm">Git</RouterLink>
         </div>
       </Card>
 

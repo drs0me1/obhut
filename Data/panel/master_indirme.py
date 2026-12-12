@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The download service (generation 3, DD-295): qBittorrent as one fixed Quadlet unit.
 
-The base installs exactly one container. Its unit is written here from state.env and two files
+The base's first container (the Git server is the second, DD-301). Its unit is written here from state.env and two files
 in INDIRME_STATE_DIR (0700 root): `imaj`, the digest the image is pinned to (DD-214: pulled once,
 `Pull=never`, replaced only when the operator confirms an update), and `torrent-acik`, the marker
 that publishes the torrent port (absent: the port is not published at all). systemd starts the
@@ -116,19 +116,19 @@ def torrent_open(env):
     return torrent_marker(env).exists()
 
 
-def subnet(env):
+def subnet(env, key="INDIRME_SUBNET"):
     try:
-        net = ipaddress.IPv4Network(env.get("INDIRME_SUBNET", ""), strict=True)
+        net = ipaddress.IPv4Network(env.get(key, ""), strict=True)
     except ValueError as err:
-        raise IndirmeError("INDIRME_SUBNET geçersiz; kurulumu yeniden çalıştırın.") from err
-    require(net.is_private and 16 <= net.prefixlen <= 28, "INDIRME_SUBNET özel bir IPv4 ağı olmalı.")
+        raise IndirmeError("%s geçersiz; kurulumu yeniden çalıştırın." % key) from err
+    require(net.is_private and 16 <= net.prefixlen <= 28, "%s özel bir IPv4 ağı olmalı." % key)
     return net
 
 
-def bridge(env):
-    value = env.get("INDIRME_BRIDGE", "")
+def bridge(env, key="INDIRME_BRIDGE"):
+    value = env.get(key, "")
     require(re.fullmatch(r"[a-z][a-z0-9-]{1,14}", value) is not None and value.startswith(env.get("KONTEYNER_BRIDGE_PREFIX", "\0")),
-            "INDIRME_BRIDGE geçersiz; kurulumu yeniden çalıştırın.")
+            "%s geçersiz; kurulumu yeniden çalıştırın." % key)
     return value
 
 

@@ -3,6 +3,7 @@ package hub
 import (
 	"log"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -124,6 +125,10 @@ func (h *Hub) relayDial(src *AgentConn, s *proto.Stream, ruleID string) {
 		fail("bu kural bu ajana ait değil")
 		return
 	}
+	if rule.TargetAgent == ServerAgent {
+		h.relayServer(s, rule)
+		return
+	}
 	target := h.reg.Get(rule.TargetAgent)
 	if target == nil {
 		fail("hedef ajan çevrimdışı: " + rule.TargetAgent)
@@ -159,6 +164,28 @@ func (h *Hub) relayDial(src *AgentConn, s *proto.Stream, ruleID string) {
 		return
 	}
 	proto.Pipe(s, t)
+}
+
+// relayServer connects a tunnel to one of this server's allowed addresses (ServerAgent): the hub dials it
+// itself, so the listing agent needs nothing on this server.
+func (h *Hub) relayServer(s *proto.Stream, rule proto.Rule) {
+	if !slices.Contains(h.cfg.ServerTargets, rule.Target) {
+		s.Send(proto.Msg{T: proto.TErr, Msg: "bu adrese sunucuda ulaşılamaz: " + rule.Target})
+		s.Close()
+		return
+	}
+	conn, err := net.DialTimeout("tcp", rule.Target, 10*time.Second)
+	if err != nil {
+		s.Send(proto.Msg{T: proto.TErr, Msg: "sunucudaki servise bağlanılamadı: " + rule.Target})
+		s.Close()
+		return
+	}
+	if err := s.Send(proto.Msg{T: proto.TOK}); err != nil {
+		conn.Close()
+		s.Close()
+		return
+	}
+	proto.Pipe(s, conn)
 }
 
 // lanIP returns the first non-loopback IPv4 address, for the port-forward hint.

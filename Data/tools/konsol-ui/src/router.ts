@@ -1,9 +1,10 @@
-// Hash routes (#/genel …), so Caddy needs no rewrite. The five sections with their tabs in the query
+// Hash routes (#/genel …), so Caddy needs no rewrite. The six sections with their tabs in the query
 // (#/baglanti?sekme=wireguard, #/dosyalar?sekme=paylasimlar). Any other address opens Genel.
 import type { Component } from "vue";
 import { createRouter, createWebHashHistory } from "vue-router";
 import GenelPage from "./pages/GenelPage.vue";
 import IndirmePage from "./pages/IndirmePage.vue";
+import GitPage from "./pages/GitPage.vue";
 import FilesPage from "./pages/FilesPage.vue";
 import BaglantiPage from "./pages/BaglantiPage.vue";
 import SystemPage from "./pages/SystemPage.vue";
@@ -19,6 +20,7 @@ declare module "vue-router" {
 const PAGES: Record<SectionId, Component> = {
   genel: GenelPage,
   indirme: IndirmePage,
+  git: GitPage,
   dosyalar: FilesPage,
   baglanti: BaglantiPage,
   sistem: SystemPage,

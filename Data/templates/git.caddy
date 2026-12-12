@@ -1,0 +1,10 @@
+# Git sunucusu (DD-301). Kurulum bunu CADDY_MODULES_DIR/git.caddy olarak doldurur. Kapı Konsol'unkiyle
+# aynıdır: her istekte cihazı root arka uç onaylar; Gitea'nın kendi girişi ayrıca durur. Gitea yalnız
+# 127.0.0.1'de dinler. Büyük push'lar için gövde sınırı yoktur (Caddy'nin varsayılanı).
+http://git.__LOCAL_DOMAIN__ {
+	forward_auth unix/__PANEL_SOCKET__ {
+		uri /cihaz-denetle
+		header_up Host panel.__LOCAL_DOMAIN__
+	}
+	reverse_proxy 127.0.0.1:__GIT_WEB_PORT__
+}

@@ -45,6 +45,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import master_api
+import master_git
 import master_indirme
 import master_olaylar
 import master_settings
@@ -365,6 +366,20 @@ class Panel:
         return self.run_worker(["/usr/bin/python3", helper, "--state", self.args.state, action], {},
                                "İşlem sonucu alınamadı; sayfayı yenileyip servisin durumuna bakın.", seconds=300)
 
+    # -- DD-301: the Git server. This backend reads; starting and stopping are a worker's.
+    def git_worker(self, action):
+        helper = os.path.join(self.sbin(), "master_git.py")
+        return self.run_worker(["/usr/bin/python3", helper, "--state", self.args.state, action], {},
+                               "İşlem sonucu alınamadı; sayfayı yenileyip servisin durumuna bakın.", seconds=330)
+
+    def git(self):
+        env = read_env(self.args.state)
+        try:
+            return master_git.view(env)
+        except (master_git.GitError, OSError, KeyError) as err:
+            raise master_update.UpdateError(503, str(err) if isinstance(err, master_git.GitError)
+                                            else "Git sunucusu okunamadı; kurulumu yeniden çalıştırın.") from err
+
     def indirme(self):
         env = read_env(self.args.state)
         try:
@@ -571,8 +586,7 @@ class Panel:
         """Check desired state, including inactive units absent from --failed. Each registered WireGuard
         network's unit counts unless WireGuard is stopped (DD-229) or Konsol switched that network off."""
         required, networks, unknown, problems = list(HEALTH_UNITS), [], [], []
-        if env.get("INDIRME_UNIT"):
-            required.append(env["INDIRME_UNIT"] + ".service")
+        required += [env[k] + ".service" for k in ("INDIRME_UNIT", "GIT_UNIT") if env.get(k)]
         try:
             if not master_wireguard.stopped(env):
                 networks = ["wg-quick@%s.service" % iface for iface in master_wireguard.registered(env)]
@@ -1110,6 +1124,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def api_depolama(self, query):
         self.json(200, self.panel.depolama())
+
+    # DD-301: Git.
+    def api_git(self, query):
+        try:
+            self.json(200, self.panel.git())
+        except master_update.UpdateError as err:
+            self.error(err.status, str(err))
+
+    def api_git_eylem(self, user, data):
+        code, result = self.panel.git_worker(data["eylem"])
+        self.audit(user, "git", data["eylem"], code == 200)
+        self.json(code, result)
 
     # DD-295: İndirme.
     def api_indirme(self, query):

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/drs0me1/transmitter/internal/agent"
@@ -65,11 +66,12 @@ func env(key, def string) string {
 
 func runHub(ctx context.Context) error {
 	h, err := hub.New(hub.Config{
-		Listen:       os.Getenv("TRANSMITTER_LISTEN"),
-		ManageSocket: os.Getenv("TRANSMITTER_MANAGE_SOCKET"),
-		DataDir:      env("TRANSMITTER_DATA_DIR", "data"),
-		PublicURL:    os.Getenv("TRANSMITTER_PUBLIC_URL"),
-		DistDir:      env("TRANSMITTER_DIST_DIR", "dist"),
+		Listen:        os.Getenv("TRANSMITTER_LISTEN"),
+		ManageSocket:  os.Getenv("TRANSMITTER_MANAGE_SOCKET"),
+		DataDir:       env("TRANSMITTER_DATA_DIR", "data"),
+		PublicURL:     os.Getenv("TRANSMITTER_PUBLIC_URL"),
+		ServerTargets: strings.Fields(os.Getenv("TRANSMITTER_SERVER_TARGETS")),
+		DistDir:       env("TRANSMITTER_DIST_DIR", "dist"),
 	})
 	if err != nil {
 		return err

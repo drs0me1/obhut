@@ -39,9 +39,9 @@ the file is the source.
   persistent firewall, qBittorrent in a container, the downloads shared over WebDAV, and a web console,
   Konsol (**DD-255**: the project's name; paths and units keep their `master-stack` names).
 - **Built-ins:** Konsol, Tailscale, Caddy, dnsmasq, the firewall (project chains and the container guard),
-  the download service (qBittorrent, the base's one container, **DD-295**), Files (server folders, trash,
-  RAR extraction, **DD-296**), folder WebDAV (Paylaşımlar) and WireGuard (installed and off). Podman runs
-  the download service (**DD-208**); there is no Docker (**DD-152**).
+  the download service (qBittorrent, **DD-295**), the Git server (Gitea, **DD-301**), Files (server folders,
+  trash, RAR extraction, **DD-296**), folder WebDAV (Paylaşımlar), WireGuard (installed and off) and the tunnel
+  hub. Podman runs the download service and the Git server (**DD-208**); there is no Docker (**DD-152**).
 - **There is no application engine** (**DD-295**): no Compose or Kubernetes reader, no generator, no
   application records and no way to add another container from Konsol. The download service is a fixed
   unit that `panel/master_indirme.py` writes.
@@ -501,7 +501,7 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
 
 - `podman`, `netavark`, `aardvark-dns` and `catatonit` without recommends; `podman info` must work in
   stages 1 and 7 (**DD-208**). No API socket is enabled, no site forwards one, and the auto-update timer
-  stays off. Podman runs one container, the download service.
+  stays off. Podman runs two containers, the download service and the Git server (§3.13).
 - The download service's Quadlet files live in `KONTEYNER_BIRIM_DIR`; systemd's generator turns them into
   `master-indirme.service` at each `daemon-reload`. Images and layers live in
   `/var/lib/containers/storage`.
@@ -519,18 +519,39 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   name), answering only the agent connection, the install scripts and the agent programs. Management is the
   Unix socket `TUNEL_SOCKET` (0600 in the unit's 0700 runtime folder, no login: only root opens it). The hub
   has no web panel, password, ACME, move to another server or Docker install command; it runs no local agent,
-  so no tunnel listens on or reaches this server, and it does not look up its public address.
+  and it does not look up its public address. No tunnel listens on this server; the one address on it a
+  tunnel may reach is the Git server's (`TRANSMITTER_SERVER_TARGETS`, the built-in target `obhut`,
+  which the hub dials itself and no machine may be named; **DD-301**).
 - Konsol's Bağlantı → Tüneller is its interface (`/api/konsol/tunel`): machines (state, last contact, listening
   services, a scan, a port probe, a display name, new install commands, removal with the typed word, which
   takes the machine's tunnels with it) and tunnels (add, edit, switch, remove). A machine's install commands
   carry a one-time code valid for 15 minutes; its token never reaches the browser.
 - The unit carries `WAN_IPV4`; a changed address needs a re-run.
 
+### 3.13 The Git server (Gitea)
+
+- Gitea (**DD-301**) is the base's second container: `panel/master_git.py` writes `master-git.container` and
+  `.network` (`GIT_*`). Its image is the release tag `GIT_IMAGE`, pulled once and pinned by digest in
+  `GIT_STATE_DIR/imaj` with the tag it came from (`Pull=never`); a build that names another tag pulls it on
+  its run. There is no image update in Konsol.
+- Its bridge `GIT_BRIDGE` (`GIT_SUBNET`) is under the container guard like the download service's (egress to
+  the internet only). It publishes its web interface on `127.0.0.1:GIT_WEB_PORT` only; Caddy serves it as
+  `git.<domain>` behind Konsol's device check with no body limit, and the tunnel hub may dial it (§3.12).
+  Gitea's own accounts and sign-in apply on top. Gitea's SSH is off.
+- `GIT_DATA_DIR` is Gitea's `/data`, owned by the system account `GIT_ACCOUNT` (stage 6 creates it), whose uid
+  the image's `git` user takes. A server without `gitea/conf/app.ini` gets a locked one (install page off,
+  self-registration off, sign-in required to see anything, SQLite); Obhut never rewrites an existing one (the
+  image's start writes the unit's `GITEA__` setting into it), and Konsol never shows it. The first account on a new server is made with `gitea admin user create` in the
+  container. Stage 7 needs Gitea's health answer on its port, 403 from `git.<domain>` for the server itself
+  and the name answering with the Tailscale address.
+- Konsol's Git section reads its state, version and repository count and starts, stops or restarts it
+  (`/api/konsol/git`); repair and health include `master-git.service`.
+
 ---
 
 ## 4. The download service
 
-qBittorrent is the base's one container (**DD-295**), installed in stage 6 and managed in Konsol's
+qBittorrent is the download service (**DD-295**), installed in stage 6 and managed in Konsol's
 İndirme section and with `sudo obhut indirme`. `panel/master_indirme.py` is its only writer; the backend
 reads its state and starts the tool as a worker for every change.
 
@@ -709,14 +730,15 @@ service. WireGuard profiles carry the endpoint they were made with (**DD-138**).
 
 ### 6.2 Sections
 
-Five sections (nesil-3.md 4.2, DD-298); `/` and any other address open Genel:
+Six sections (nesil-3.md 4.2, DD-298, DD-301); `/` and any other address open Genel:
 
 | Section | Contents |
 |---|---|
-| Genel | The health checks that need attention, each with a link to its tab; the download service, the open shares, Tailscale and WireGuard, the resources and the server's facts. It reads only and runs nothing |
+| Genel | The health checks that need attention, each with a link to its tab; the download service, the Git server, the open shares, Tailscale and WireGuard, the resources and the server's facts. It reads only and runs nothing |
 | İndirme | The download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4) |
+| Git | The Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count (§3.13) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
-| Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4) |
+| Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Tüneller (§3.12) |
 | Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7) |
 
 A timed change shows as a banner with its countdown and Onayla/Geri al. The interface loads no script of
@@ -887,8 +909,8 @@ Invariants:
   leaves them masked). Repair is `master-onar` on request; the watchdogs of §7.3 are the whole list.
 - **No migration and no older generation.** No upgrade of a generation 1 or 2 host, no compatibility
   options, no redirects for old addresses (§2.2).
-- **No application engine.** No Compose or Kubernetes file, catalogue, package or second container; the
-  download service is the one container and its unit is fixed.
+- **No application engine.** No Compose or Kubernetes file, catalogue, package or container of the operator's
+  choosing; the download service and the Git server are the two containers and their units are fixed.
 - **No unsafe container.** No privileged mode, devices, host namespaces, host networking, engine sockets,
   system-path mounts or images built on the server; no automatic image update; no container egress to the
   tailnet, private ranges or the host.

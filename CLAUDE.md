@@ -18,10 +18,11 @@ This is generation 3 of Obhut (`OBHUT_NESIL="3"` in `install.sh`, **DD-295**): a
 server on the tailnet. The installer turns a clean Debian 13 (trixie) or Ubuntu 24.04/26.04 LTS host into a
 Tailscale exit node with host dnsmasq + Caddy on the tailnet, a persistent firewall and Konsol, the web
 console. The built-ins are fixed: Konsol, Tailscale, Caddy, dnsmasq, the firewall, the download service
-(qBittorrent, the base's one container: a fixed Quadlet unit that `panel/master_indirme.py` writes, its
+(qBittorrent: a fixed Quadlet unit that `panel/master_indirme.py` writes, its
 image pinned by digest, **DD-295**), Files (server folders, trash, RAR extraction with `unar`, **DD-296**),
 folder WebDAV (Paylaşımlar), WireGuard (installed turned off, **DD-272**) and Transmitter, the operator's
-tunnel hub, as the system service `master-tunel` (**DD-299**; the operator's Git server is to follow). There is no application
+tunnel hub, as the system service `master-tunel` (**DD-299**), and the operator's Git server, Gitea, as a
+second fixed Quadlet unit that `panel/master_git.py` writes (**DD-301**). There is no application
 engine (no Compose or Kubernetes reader, inspector or generator), no internet names or certificates, and no
 Konsol account: Konsol, the download interface (`indir.<domain>`) and WebDAV are served on the tailnet only,
 and Caddy's device check lets only another Tailscale device in. From the internet the server admits SSH,
@@ -58,24 +59,22 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 
 ## Execution Rules
 
-- **The `nrm` host is a disposable test target under standing
-  authorization (2026-07-31, reaffirmed 2026-10-03; data loss is acceptable
-  until explicitly revoked).** Unless the user says otherwise, on `nrm`
-  only: run the installer, `sudo`, mutating `systemctl`, firewall
-  changes, wipes, and reboots without per-turn approval. Drive the installer
-  with `kur.sh` (or `install.sh` from a checkout) and a scratch domain on a first install.
-  The installer asks for no accounts, and Konsol has none: scripted checks reach
+- **The `nrm` host is the operator's live server (2026-12-12).** It carries the
+  operator's tunnels (Transmitter's agents moved there) and their Git data. Unless the
+  user says otherwise, on `nrm` only: re-run the installer over the existing install
+  (`kur.sh`, or `install.sh` from a checkout), `sudo`, mutating `systemctl` and reboots
+  without per-turn approval. **Not covered any more:** wipes, a clean reinstall, deleting
+  or overwriting the operator's data (the Git data, the tunnel hub's state, shares,
+  downloads) and stopping a service for longer than a check needs; ask first. Never print
+  the tunnel hub's state (token hashes) or Gitea's `app.ini` (its secret keys). The host
+  `nano` holds the stopped originals the Git data and tunnels came from: never delete
+  anything there. The installer asks for no accounts, and Konsol has none: scripted checks reach
   the backend through its socket as the local caller (`sudo obhut`).
   Folder shares are managed in Konsol (Dosyalar → Paylaşımlar). Add and
   remove test peers with `master-wg`/`wireguard.command` (never print a
   profile; QR codes of test peers only). Answer the
   re-run questions with their defaults and `E` at the confirmation, and report
-  what was used. **Do not create server-side backups for installations on `nrm`
-  (explicit instruction, 2026-10-03).** The goal is to prove the written code works
-  on the real server; data loss is acceptable. Use scoped fixtures when useful,
-  without adding preservation or backup steps to the installation workflow.
-  The earlier instruction to preserve a real Infuse credential on `nrm` is
-  superseded by the user's latest test-host instruction. Other hosts are not covered.
+  what was used. Other hosts are not covered.
   Non-default config values still need the user.
 - **Never open, print or copy `kurulum/kurulum.env`** — it holds the
   operator's SSH host for `wireguard.command` and `onar.command`, not service passwords. Downloaded device
@@ -138,6 +137,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 | `Data/common.sh` | Shared helpers (OS gate, atomic writes, templates, locks, retries) |
 | `Data/config/defaults.env` | Ports, paths and chain names of the base, WireGuard's `WG_*` keys, the download service's `INDIRME_*` keys (unit, image tag, state and settings folders, bridge, subnet, web and torrent ports), the container guard's `KONTEYNER_*` keys, the generation gate's `NESIL_FILE` and `ESKI_NESIL_IZLERI`; `VPN_BLOCK_DEST4/6` is the firewall's and the container guard's vocabulary |
 | `Data/panel/master_indirme.py` | The download service (**DD-295**): writes `master-indirme.container` and `.network` into `KONTEYNER_BIRIM_DIR` (image pinned by digest in `INDIRME_STATE_DIR/imaj`, `Pull=never`, web interface on `127.0.0.1:INDIRME_WEB_PORT`, `/srv/downloads` through its bind anchor, PUID/PGID of the Files account), seeds qBittorrent's settings once, `kur` (stage 6), the worker actions (`baslat`, `durdur`, `yeniden-baslat`, `torrent-ac`, `torrent-kapat`, `denetle`), `guncelle` (pull, pin, restart; only on the operator's confirmation, **DD-214**), the read model and the log without password lines; the container guard's input row |
+| `Data/panel/master_git.py` | The Git server (**DD-301**): writes `master-git.container` and `.network` (image `GIT_IMAGE` pulled once and pinned by digest in `GIT_STATE_DIR/imaj`, `Pull=never`, web interface on `127.0.0.1:GIT_WEB_PORT`, `GIT_DATA_DIR` as Gitea's `/data` owned by `GIT_ACCOUNT`), seeds a locked `app.ini` only where none exists (never shown), `kur` (stage 6), `baslat`/`durdur`/`yeniden-baslat`, the view; the container guard's second row. `templates/git.caddy` and `git-dnsmasq.conf` serve `git.<domain>` |
 | `Data/panel/master_container_network.py`, `master_container_binds.py` | The container guard (nft table `KONTEYNER_NFT_TABLE`: egress only to the internet, DD-224; the torrent port's ingress permit; WAN DNAT to any other container dropped, DD-294) and the bind anchor pinned at every start (**DD-226**) |
 | `Data/panel/master_settings.py` | The settings transaction (**DD-156**, **DD-265**, **DD-275**): plan → apply → timed confirmation → commit or rollback, in its own systemd unit under the installer's lock, with `master-settings-guard.timer`; sections `dns`, `domain`, `wireguard` (`AyarIstegi`) |
 | `Data/scripts/master-wg`, `Data/panel/master_wireguard.py`, `Data/systemd/wg-quick-master-stack.conf` | WireGuard built in (**DD-272**): the server-side tool (installed to `SBIN_DIR` in stage 4; `durdur`/`baslat`, networks wg0…wg9 in `WG_NETWORKS_FILE`, the settings worker's caller mode, **DD-275**), Konsol's typed routes under `/api/konsol/wireguard`, the `wg-quick@` drop-in. The firewall reads the networks file and `WG_STOPPED_FILE` itself |
@@ -149,7 +149,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 | Built-in WebDAV (`paylasim`) | **DD-158/192:** `master_shares.py` owns `SHARE_STATE_FILE` (`/etc/master-stack/webdav.json`, 0600 root, scrypt hashes, schema 5); `master_webdav.py` runs as the downloads uid on `127.0.0.1:SHARE_PORT` with a systemd credential (`master-paylasim.service`); `master-share-network.timer` finishes an interrupted change. Each folder's `/s/<id>/` and account have one Tailscale policy, served at `paylas.<domain>` and `TAILSCALE_IPV4:SHARE_PORT`. See contract.md and `Data/docs/folder-shares.md` for limits and recipient ACL requirements |
 | `Data/console/` | The editor bundle `duzenleyici.js` (built from `Data/tools/duzenleyici`, **DD-249**), the Ô mark `obhut.svg`/`obhut.png` (**DD-256**) and `yeni/`, Konsol's committed build (with `manifest.json` and `obhut-192.png`/`obhut-512.png`, **DD-268**). The installer places these at the root of `CONSOLE_WEB_DIR` and deletes every other file there (**DD-267**); Caddy serves them at `panel.<domain>` on the tailnet |
 | `Data/tools/transmitter/`, `Data/transmitter/`, `Data/systemd/master-tunel.service` | Transmitter (**DD-299**): the Go sources (copied without history; nothing naming a real host goes in), and the programs `sh tools/transmitter/derle.sh` builds from them for linux amd64/arm64 and the agents' darwin arm64 and windows amd64, with `SHA256SUMS` and `kaynak.sha256` (must match `derle.sh --ozet`). Stage 6's `ensure_tunel` places them in `TUNEL_LIB_DIR` and runs the hub on `WAN_IPV4:TUNEL_PORT` (agents) with its management on the root-only Unix socket `TUNEL_SOCKET` (**DD-300**: no panel, password or login of its own); `Data/panel/master_tunel.py` is Konsol's client for it (Bağlantı → Tüneller). Plan: nesil-3.md §8 |
-| `Data/tools/konsol-ui/` | Konsol's interface (**DD-258**): Vue 3 + TypeScript + Vite sources (not shipped), built with `npm ci && npm run derle` into `console/yeni/` (the folder keeps its phase name); `console/yeni/kaynak.sha256` must match the sources (`kaynak-ozeti.sh`). Five sections (nesil-3.md 4.2, **DD-298**): Genel (the first page: what needs attention, the service, the shares, the connections, the server); İndirme; Dosyalar (Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama); Bağlantı (Tailscale, WireGuard, Yerel adlar, Tüneller); Sistem (Sağlık, Güncellemeler, Sunucu) |
+| `Data/tools/konsol-ui/` | Konsol's interface (**DD-258**): Vue 3 + TypeScript + Vite sources (not shipped), built with `npm ci && npm run derle` into `console/yeni/` (the folder keeps its phase name); `console/yeni/kaynak.sha256` must match the sources (`kaynak-ozeti.sh`). Six sections (nesil-3.md 4.2, **DD-298**, **DD-301**): Genel (the first page: what needs attention, the services, the shares, the connections, the server); İndirme; Git; Dosyalar (Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama); Bağlantı (Tailscale, WireGuard, Yerel adlar, Tüneller); Sistem (Sağlık, Güncellemeler, Sunucu) |
 | `Data/scripts/` | `firewall.sh` (installed as `master-firewall`), `refresh-tailnet-config`, `wait-tailnet-addr`, `tailscale-udp-gro`, `master-wg`, `master-onar`, `master-guncelle`, `obhut` |
 | `Data/systemd/` | Unit, timer and drop-in templates: the backends (`master-panel`, `master-files-panel`, `master-paylasim`), `master-firewall`, the timers (`master-settings-guard`, `master-share-network`, `refresh-tailnet-config`, `master-duvar-denetim`), `tailscale-udp-gro` and the `wg-quick@` drop-in. The download service's units are not here: `master_indirme.py` writes them |
 | `Data/templates/` | `Caddyfile` (the site `panel.<domain>` with the device check, the import folder), `dnsmasq.conf`, `paylasim.caddy`, `paylasim-dnsmasq.conf`, `indirme.caddy` (`indir.<domain>` with the device check), `indirme-dnsmasq.conf` |
@@ -177,11 +177,13 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
   only (**DD-102**). Generation 2 was live-verified on Debian 13 (DD-272 to DD-276); generation 3's live
   check is nesil-3.md phase 5.
 - The built-ins are fixed: Konsol, Tailscale (exit node), Caddy, dnsmasq, the firewall, the download
-  service, Files, folder WebDAV and WireGuard. WireGuard is installed turned off: the installer creates no
+  service, the Git server, Files, folder WebDAV, WireGuard and the tunnel hub. WireGuard is installed turned off: the installer creates no
   network; Konsol's Bağlantı → WireGuard (or `master-wg net-add`) creates them, and WireGuard devices reach only
-  the internet (**DD-177**). Podman runs the download service only (**DD-208**: no daemon, API socket or
+  the internet (**DD-177**). Podman runs the download service and the Git server only (**DD-208**: no daemon, API socket or
   auto-update timer); there is no Docker.
-- The download service is the one container and the one application the shipped tree names (qBittorrent,
+- The download service and the Git server (Gitea, **DD-301**: `panel/master_git.py`, `GIT_*`, `git.<domain>`,
+  Konsol's Git section, the hub's built-in target `obhut` reaches only its port) are the two containers the
+  shipped tree names. The download service (qBittorrent,
   **DD-295**); there is no application engine and no way to add another container. Its unit is fixed:
   image pinned by digest (`Pull=never`) and updated only on the operator's confirmation (**DD-214**), its
   own bridge whose egress reaches only the internet (**DD-224**), the web interface on `127.0.0.1` behind

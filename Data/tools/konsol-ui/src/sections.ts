@@ -1,8 +1,8 @@
-// The five sections of Konsol (generation 3, docs/nesil-3.md, DD-298): Genel (the overview), İndirme (the download
-// service), Dosyalar, Bağlantı (Tailscale, WireGuard and the local names) and Sistem; each section's tabs.
+// The six sections of Konsol (generation 3, docs/nesil-3.md, DD-298, DD-301): Genel (the overview), İndirme (the
+// download service), Git (the Git server), Dosyalar, Bağlantı (Tailscale, WireGuard and the local names) and Sistem; each section's tabs.
 import type { IconName } from "./components/icons";
 
-export type SectionId = "genel" | "indirme" | "dosyalar" | "baglanti" | "sistem";
+export type SectionId = "genel" | "indirme" | "git" | "dosyalar" | "baglanti" | "sistem";
 
 export interface Section {
   id: SectionId;
@@ -31,6 +31,14 @@ export const SECTIONS: readonly Section[] = [
     description: "qBittorrent: durumu, adresi, torrent portu ve imajı.",
     icon: "download",
     keywords: "qbittorrent torrent indir başlat durdur yeniden başlat port imaj güncelle günlük",
+  },
+  {
+    id: "git",
+    title: "Git",
+    short: "Git",
+    description: "Gitea: durumu, adresi ve depoları.",
+    icon: "branch",
+    keywords: "gitea git depo repo kod versiyon kontrolü lfs paket başlat durdur yeniden başlat",
   },
   {
     id: "dosyalar",

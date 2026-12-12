@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/drs0me1/transmitter/internal/proto"
@@ -17,11 +18,21 @@ func newRuleID() string {
 	return "r" + hex.EncodeToString(b)
 }
 
+// ServerAgent is the built-in target name for this server itself: the hub dials the rule's target, which
+// must be one of Config.ServerTargets. No agent may take the name, and it never listens.
+const ServerAgent = "obhut"
+
 // normalizeRule validates r against the known agents and fills defaults.
 // An empty listen host becomes 127.0.0.1 so a rule never binds all
 // interfaces by accident.
-func normalizeRule(st *State, r *proto.Rule) error {
+func normalizeRule(st *State, serverTargets []string, r *proto.Rule) error {
+	if r.ListenAgent == ServerAgent {
+		return errors.New("sunucu dinleyen olamaz; yalnız hedeftir")
+	}
 	known := func(name string) bool {
+		if name == ServerAgent {
+			return true
+		}
 		for _, a := range st.Agents {
 			if a.Name == name {
 				return true
@@ -45,6 +56,12 @@ func normalizeRule(st *State, r *proto.Rule) error {
 	r.Listen = net.JoinHostPort(host, port)
 	if err := proto.ValidateHostPort(r.Target, true); err != nil {
 		return fmt.Errorf("hedef adresi: %w", err)
+	}
+	if r.TargetAgent == ServerAgent && !slices.Contains(serverTargets, r.Target) {
+		if len(serverTargets) == 0 {
+			return errors.New("sunucuda tünelle ulaşılabilen bir servis yok")
+		}
+		return fmt.Errorf("sunucuda yalnız şu adreslere ulaşılır: %s", strings.Join(serverTargets, ", "))
 	}
 	if len(r.Name) > 64 {
 		return errors.New("kural adı en fazla 64 karakter olabilir")

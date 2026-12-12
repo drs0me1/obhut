@@ -32,7 +32,7 @@ const RULES = [
   rule("r00000004", "Eski", "ofis", "127.0.0.1:3389", "ofis", "192.168.1.20:3389", { enabled: false }),
 ];
 const MERKEZ = { version: "79cf36f85b31", hub_url: "wss://" + HUB, fingerprint: "sha256:" + "ab".repeat(32), started_at: iso(NOW - 86400),
-  dist_available: true, agents_registered: 3, agents_online: 2 };
+  dist_available: true, agents_registered: 3, agents_online: 2, server_agent: "obhut", server_targets: ["127.0.0.1:62110"] };
 const view = (o = {}) => ({ merkez: clone(MERKEZ), ajanlar: clone(AGENTS), kurallar: clone(RULES), ...o });
 const INSTALL = (name) => ({ name, hub_url: "wss://" + HUB, fingerprint: MERKEZ.fingerprint, install: { code: "abcdefghjkmnpqrs", expires_at: iso(NOW + 900),
   linux: `curl -fsSLk --pinnedpubkey 'sha256//${"A".repeat(43)}=' https://${HUB}/install/abcdefghjkmnpqrs | sh`,
@@ -50,6 +50,7 @@ const data = {
   paylasim: { host: "http://100.64.0.2:61010", items: [], max: 32, limits: {} },
   "wireguard/state": { kurulu: true, durduruldu: false, endpoint: "203.0.113.7", max: 10, reserved: [22, 53],
     defaults: { dns: "1.1.1.1, 1.0.0.1", keepalive: 21, mtu: 1420, port: 61001 }, now: NOW, active_window: 45, networks: [], revizyon: "rev-wg" },
+  git: { adres: "http://git.ev", durum: "active", imaj: "registry.example/gitea@sha256:" + "c".repeat(64), surum: "1.0.0", depolar: 11 },
   indirme: { durum: "active", adres: "http://indir.ev", imaj: "", kanal: "", torrent: { acik: false, port: 6881 }, guncelleniyor: false, guncelleme: null, kullanim: null },
 };
 

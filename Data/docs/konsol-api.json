@@ -1137,6 +1137,108 @@
         }
       }
     },
+    "/api/konsol/git": {
+      "get": {
+        "operationId": "git",
+        "summary": "Git sunucusu: durumu, adresi, sürümü, depo sayısı",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Git"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/git/eylem": {
+      "post": {
+        "operationId": "git_eylem",
+        "summary": "Git sunucusunu başlatır, durdurur ya da yeniden başlatır",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitEylemi"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/konsol/paylasim": {
       "get": {
         "operationId": "paylasimlar",
@@ -3689,6 +3791,58 @@
         ],
         "additionalProperties": false
       },
+      "Git": {
+        "type": "object",
+        "properties": {
+          "adres": {
+            "type": "string"
+          },
+          "durum": {
+            "type": "string"
+          },
+          "imaj": {
+            "type": "string"
+          },
+          "surum": {
+            "type": "string"
+          },
+          "depolar": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "adres",
+          "durum",
+          "imaj",
+          "surum",
+          "depolar"
+        ],
+        "additionalProperties": false
+      },
+      "GitEylemi": {
+        "type": "object",
+        "properties": {
+          "eylem": {
+            "type": "string",
+            "enum": [
+              "baslat",
+              "durdur",
+              "yeniden-baslat"
+            ]
+          }
+        },
+        "required": [
+          "eylem"
+        ],
+        "additionalProperties": false
+      },
       "Adlar": {
         "type": "object",
         "properties": {
@@ -4437,6 +4591,15 @@
           },
           "agents_online": {
             "type": "integer"
+          },
+          "server_agent": {
+            "type": "string"
+          },
+          "server_targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4446,7 +4609,9 @@
           "started_at",
           "dist_available",
           "agents_registered",
-          "agents_online"
+          "agents_online",
+          "server_agent",
+          "server_targets"
         ],
         "additionalProperties": false
       },

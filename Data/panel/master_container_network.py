@@ -37,6 +37,7 @@ import stat
 import subprocess
 import tempfile
 
+import master_git
 import master_indirme
 
 
@@ -166,9 +167,10 @@ def env_read(path):
 
 
 def services(env):
-    """[{"app", "interface", "publications"}]: the base's bridges and what they publish. One: the download service."""
+    """[{"app", "interface", "publications"}]: the base's bridges and what they publish: the download service and
+    the Git server (DD-301)."""
     try:
-        return [master_indirme.guard_row(env)]
+        return [master_indirme.guard_row(env), master_git.guard_row(env)]
     except master_indirme.IndirmeError as err:
         raise NetworkError(str(err), 503) from err
 

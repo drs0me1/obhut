@@ -96,6 +96,7 @@ func (h *Hub) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": buildinfo.Version, "hub_url": h.hubURL(), "fingerprint": h.fp, "started_at": h.startedAt,
 		"dist_available": h.distAvailable(), "agents_registered": registered, "agents_online": onlineRemote,
+		"server_agent": ServerAgent, "server_targets": append([]string{}, h.cfg.ServerTargets...),
 	})
 }
 
@@ -192,6 +193,10 @@ func (h *Hub) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &in); err != nil || !ValidAgentName(in.Name) {
 		writeErr(w, http.StatusBadRequest, "ajan adı: küçük harf, rakam ve tire, en fazla 32 karakter")
+		return
+	}
+	if in.Name == ServerAgent {
+		writeErr(w, http.StatusBadRequest, "bu ad sunucunun kendisine ayrılmış")
 		return
 	}
 	tok := NewToken()
@@ -420,7 +425,7 @@ func (h *Hub) ruleViews() []ruleView {
 			v.Error = a.ruleErrors[r.ID]
 			a.mu.Unlock()
 		}
-		v.TargetOnline = live[r.TargetAgent] != nil
+		v.TargetOnline = live[r.TargetAgent] != nil || r.TargetAgent == ServerAgent
 		out = append(out, v)
 	}
 	return out
@@ -442,7 +447,7 @@ func (h *Hub) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 	}
 	in.ID = newRuleID()
 	err := h.store.Update(func(st *State) error {
-		if err := normalizeRule(st, &in); err != nil {
+		if err := normalizeRule(st, h.cfg.ServerTargets, &in); err != nil {
 			return err
 		}
 		st.Rules = append(st.Rules, in)
@@ -467,7 +472,7 @@ func (h *Hub) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 	err := h.store.Update(func(st *State) error {
 		for i := range st.Rules {
 			if st.Rules[i].ID == id {
-				if err := normalizeRule(st, &in); err != nil {
+				if err := normalizeRule(st, h.cfg.ServerTargets, &in); err != nil {
 					return err
 				}
 				st.Rules[i] = in

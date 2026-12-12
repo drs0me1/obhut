@@ -64,7 +64,12 @@ const agents = computed(() => view.value?.ajanlar ?? []);
 const rules = computed(() => view.value?.kurallar ?? []);
 const online = computed(() => agents.value.filter((a) => a.online).length);
 const hubAddress = computed(() => (view.value?.merkez.hub_url ?? "").replace(/^wss:\/\//, ""));
+// DD-301: the server itself as a target (the hub dials it); only the addresses it lists are reachable.
+const serverAgent = computed(() => view.value?.merkez.server_agent ?? "");
+const serverTargets = computed(() => view.value?.merkez.server_targets ?? []);
+const toServer = computed(() => Boolean(serverAgent.value) && fRule.value.target_agent === serverAgent.value);
 const nameOf = (agent: string) => {
+  if (agent && agent === serverAgent.value) return "Bu sunucu";
   const a = agents.value.find((x) => x.name === agent);
   return a?.label || agent;
 };
@@ -445,11 +450,17 @@ const tunnelsOf = (a: TunelAjani) => rules.value.filter((r) => r.listen_agent ==
           <input :id="id" v-model="fRule.listen" class="input mono" type="text" autocomplete="off" spellcheck="false" placeholder="127.0.0.1:2222" />
         </Field>
         <Field v-slot="{ id }" label="Hedef makine" hint="Bağlantıyı hedef adrese açan makine.">
-          <select :id="id" v-model="fRule.target_agent" class="input">
+          <select :id="id" v-model="fRule.target_agent" class="input" @change="toServer && !serverTargets.includes(fRule.target) && (fRule.target = serverTargets[0] ?? '')">
             <option v-for="a in agents" :key="a.name" :value="a.name">{{ a.label || a.name }}</option>
+            <option v-if="serverAgent && serverTargets.length" :value="serverAgent">Bu sunucu</option>
           </select>
         </Field>
-        <Field v-slot="{ id }" label="Hedef adresi" hint="Hedef makinenin ulaştığı adres, ör. 127.0.0.1:22 ya da 192.0.2.10:3389.">
+        <Field v-if="toServer" v-slot="{ id }" label="Hedef adresi" hint="Sunucuda tünelle yalnız Gitea'ya ulaşılır.">
+          <select :id="id" v-model="fRule.target" class="input mono">
+            <option v-for="t in serverTargets" :key="t" :value="t">{{ t }}</option>
+          </select>
+        </Field>
+        <Field v-else v-slot="{ id }" label="Hedef adresi" hint="Hedef makinenin ulaştığı adres, ör. 127.0.0.1:22 ya da 192.0.2.10:3389.">
           <input :id="id" v-model="fRule.target" class="input mono" type="text" autocomplete="off" spellcheck="false" placeholder="127.0.0.1:22" />
         </Field>
         <Switch v-model="fRule.enabled" label="Tünel açık" />

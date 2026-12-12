@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.0] — 2026-12-12
+
+Build v2-287: the Git server (DD-301).
+
+- Gitea is built in as the base's second container (`master-git`), its image pinned by digest, its data in
+  `/var/lib/master-stack/git` under its own system account. It answers at `git.<domain>` on the tailnet behind
+  the same device check as Konsol, with Gitea's own accounts. A server without Gitea data starts with a locked
+  configuration: no install page, no self-registration, nothing visible before sign-in.
+- Konsol has a sixth section, Git: its state, version and repository count, "Gitea'yı aç", start, stop and
+  restart. Genel has a Git card; repair and health watch the unit.
+- Tunnels can reach the server itself, but only Gitea: Tüneller offers "Bu sunucu" as a target, and the hub
+  dials Gitea's local port itself. No other address on the server is reachable, and no machine may be named
+  `obhut`.
+
 ## [3.3.0] — 2026-12-12
 
 Build v2-286: the tunnels in Konsol (DD-300).

@@ -31,6 +31,41 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-301: The Git server (Gitea) is the base's second container; the tunnels reach it on the server (v2-287, 3.4.0)
+
+- **Why:** the operator's Git data (repositories, LFS objects and packages) lived on the second server beside the
+  old tunnel hub, and the operator's machines reached it through tunnels to that server. With the hub in Obhut
+  (DD-299, DD-300), the operator decided (2026-12-12) to move the Git server too, with all of its content, so
+  that the second server can retire and the machines keep reaching Git through their agents without a new
+  port or a change on their side. This changes DD-295's "one container": Gitea runs in the same Podman setup
+  as the download service, as a fixed unit the shipped tree names.
+- **What:** `panel/master_git.py` writes `master-git.container` and `.network` (`GIT_*` in `defaults.env`): the
+  image `GIT_IMAGE`, a release tag, pulled once and pinned by digest in `GIT_STATE_DIR/imaj` together with the
+  tag it came from (`Pull=never`; a new tag in a new build of Obhut is pulled on the next run, there is no
+  update button); its own bridge `GIT_BRIDGE` on `GIT_SUBNET`, whose egress the container guard limits to the
+  internet like the download service's; the web interface on `127.0.0.1:GIT_WEB_PORT` only; `GIT_DATA_DIR` as
+  Gitea's `/data`, owned by the system account `GIT_ACCOUNT`, whose uid the image's `git` user takes
+  (`USER_UID`/`USER_GID`; uid 1000 is the Files account). `GITEA__server__PUBLIC_URL_DETECTION=auto` lets
+  clone and LFS links follow the address a request came by, so the tunnels' `localhost:3000` and the tailnet's
+  `git.<domain>` both work. Caddy serves `git.<domain>` behind Konsol's device check with no body limit;
+  Gitea keeps its own accounts and sign-in. A server without Gitea data gets a locked `app.ini` (install page
+  off, no self-registration, nothing visible before sign-in, SSH off); Obhut never rewrites or shows an existing
+  one (the image's own start writes the unit's `GITEA__` setting into it). Konsol's sixth section, Git, shows its state, version and repository count with "Gitea'yı aç" and
+  start/stop/restart; Genel has its card; repair and health watch the unit.
+- **The tunnels:** the hub gets one built-in target, `obhut`, the server itself: `TRANSMITTER_SERVER_TARGETS`
+  in `master-tunel.service` lists the only address a tunnel may reach there (`127.0.0.1:GIT_WEB_PORT`), the hub
+  dials it itself, no agent may take the name and it never listens. This amends DD-300's "no tunnel reaches
+  the server itself" for exactly that address: Gitea asks for its own login, unlike the loopback services
+  DD-300 kept out. The status reply lists the targets, and Tüneller offers "Bu sunucu" with only them. SSH is
+  not a target: the server's SSH is reached directly, and the old hub server's SSH tunnel was removed on
+  the operator's word (2026-12-12).
+- **The move:** copying the data from the old server is a one-off operation, not installer code: the data
+  folder is copied while the old Gitea runs, the old one stops for a last sync, Obhut's starts on it, and the
+  machines' tunnels are pointed at `obhut` only after the repositories, a clone and an LFS object are checked.
+  The old server keeps its stopped copy.
+- **Trade-off:** a second container and a second program with a web login on the server. It is tailnet- and
+  tunnel-only, its egress is guarded, and it replaces a whole second server.
+
 ### DD-300: Transmitter trimmed for Obhut: management on a root-only socket, the tunnels in Konsol (v2-286, 3.3.0)
 
 - **Why:** with the hub in the base (DD-299), its own web panel duplicated Konsol and brought a second login
@@ -54,6 +89,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   agent: they are the agent's, harmless, and changing agents means reinstalling every machine. The hub's
   built-in local agent is removed from the program (it was switched by an environment value and would let a
   tunnel reach loopback services that have no login), so no tunnel listens on or reaches the server itself.
+- **Amended by DD-301 (3.4.0):** one address on the server, the Git server's, is a tunnel target through the
+  hub's built-in `obhut`; nothing else on the server is.
 
 ### DD-299: Transmitter, the tunnel hub, is built in as a system service on one WAN TCP port (v2-285, 3.2.0)
 

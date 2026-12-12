@@ -52,6 +52,7 @@ class NetworkTests(unittest.TestCase):
                     "WAN_INTERFACE": "eth0", "RUNTIME_DIR": str(self.root / "run"), "TAILSCALE_IPV4": TAIL, "WAN_IPV4": WAN,
                     "VPN_BLOCK_DEST4": network.env_read(DATA / "config/defaults.env")["VPN_BLOCK_DEST4"],
                     "INDIRME_UNIT": "master-indirme", "INDIRME_BRIDGE": "ksl-indirme", "INDIRME_WEB_PORT": "62100",
+                    "GIT_UNIT": "master-git", "GIT_BRIDGE": "ksl-git", "GIT_WEB_PORT": "62110",
                     "INDIRME_TORRENT_PORT": "6881", "INDIRME_STATE_DIR": str(self.root / "indirme")}
         (self.root / "indirme").mkdir()
         (self.root / "run").mkdir()

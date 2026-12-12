@@ -236,6 +236,18 @@ export interface IndirmeImaji {
   hata: string;
 }
 
+export interface Git {
+  adres: string;
+  durum: string;
+  imaj: string;
+  surum: string;
+  depolar: number | null;
+}
+
+export interface GitEylemi {
+  eylem: "baslat" | "durdur" | "yeniden-baslat";
+}
+
 export interface Adlar {
   revizyon: string;
   alan: string;
@@ -433,6 +445,8 @@ export interface TunelMerkezi {
   dist_available: boolean;
   agents_registered: number;
   agents_online: number;
+  server_agent: string;
+  server_targets: string[];
 }
 
 export interface TunelServisi {
@@ -560,6 +574,8 @@ export const YOLLAR = {
   indirme_imaj: "/api/konsol/indirme/imaj",
   indirme_imaj_guncelle: "/api/konsol/indirme/imaj",
   indirme_gunlugu: "/api/konsol/indirme/gunluk",
+  git: "/api/konsol/git",
+  git_eylem: "/api/konsol/git/eylem",
   paylasimlar: "/api/konsol/paylasim",
   paylasim_kaydet: "/api/konsol/paylasim/kaydet",
   paylasim_kaldir: "/api/konsol/paylasim/kaldir",

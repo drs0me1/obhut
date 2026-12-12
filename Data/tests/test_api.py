@@ -72,7 +72,7 @@ def schema_refs(value, found):
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
-        self.assertEqual(len(names), 45, "generation 3 with Tüneller (DD-299)")
+        self.assertEqual(len(names), 47, "generation 3 with Tüneller (DD-299) and Git (DD-301)")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -173,9 +173,14 @@ class RouteReplyTests(Fixture):
             "WG_CLIENT_DNS_DEFAULT": "1.1.1.1", "WG_CLIENT_KEEPALIVE_DEFAULT": "21", "WG_MTU": "1420",
             "WG_PORT_DEFAULT": "61001", "WG_PORT_NEXT": "61020",
             "INDIRME_UNIT": "master-indirme", "INDIRME_IMAGE": "registry.example/media/qbittorrent:latest",
-            "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881", "TUNEL_SOCKET": root / "tunel.sock"}
+            "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881", "TUNEL_SOCKET": root / "tunel.sock",
+            "GIT_UNIT": "master-git", "GIT_IMAGE": "registry.example/code/gitea:1.0.0", "GIT_STATE_DIR": root / "git",
+            "GIT_DATA_DIR": root / "git-veri"}
         (root / "indirme").mkdir()
         (root / "indirme/imaj").write_text("registry.example/media/qbittorrent@sha256:" + "a" * 64 + "\n")
+        (root / "git").mkdir()
+        (root / "git/imaj").write_text("registry.example/code/gitea:1.0.0 registry.example/code/gitea@sha256:" + "b" * 64 + "\n")
+        (root / "git-veri/git/repositories/murat/obhut.git").mkdir(parents=True)
         with self.state.open("a") as fh:
             fh.write("".join("%s=%s\n" % kv for kv in values.items()))
         self.networks.write_text(NET + "\n")
@@ -189,6 +194,8 @@ class RouteReplyTests(Fixture):
                                     (self.p, "settings_run", self.worker),
                                     (panel.master_indirme, "run", lambda argv, **_: (0, "active\n", "")),
                                     (self.p, "indirme_worker", self.indirme_worker),
+                                    (panel.master_git, "run", lambda argv, **_: (0, "active\n", "")),
+                                    (self.p, "git_worker", lambda action: (self.commands.append(["master_git.py", action]), (200, {"ok": True}))[1]),
                                     (panel.master_tunel, "call", self.hub)):
             patch.object(target, name, side_effect=value).start()
         self.addCleanup(patch.stopall)
@@ -245,7 +252,7 @@ class RouteReplyTests(Fixture):
                               "linux": "curl -fsSLk https://203.0.113.7:443/install/abcdefghjkmnpqrs | sh", "windows": "$p='AB'"}}
         replies = {("GET", "/status"): {"version": "79cf36f85b31", "hub_url": "wss://203.0.113.7:443", "fingerprint": "sha256:ab",
                                         "started_at": "2026-12-12T17:00:00Z", "dist_available": True, "agents_registered": 1,
-                                        "agents_online": 1},
+                                        "agents_online": 1, "server_agent": "obhut", "server_targets": ["127.0.0.1:62110"]},
                    ("GET", "/agents"): [agent, {"name": "ev", "online": False, "services": [], "rule_errors": {}}],
                    ("GET", "/rules"): [dict(rule, listen_online=True, target_online=True)],
                    ("POST", "/agents"): issued, ("POST", "/agents/telefon/install"): issued,
@@ -321,6 +328,11 @@ class RouteReplyTests(Fixture):
             self.assertEqual(self.answer("guncelleme_baslat", body={"surum": "2026.12.11-v3-1", "commit": "a" * 40}),
                              {"surum": "2026.12.11-v3-1"})
         self.assertEqual(self.answer("yeniden_baslat", body={}), {"sure": panel.REBOOT_DELAY_SECONDS})
+        # Git (DD-301): the page's read and the worker's actions.
+        self.assertEqual(self.answer("git"), {"adres": "http://git.test", "durum": "active", "surum": "1.0.0", "depolar": 1,
+                                              "imaj": "registry.example/code/gitea@sha256:" + "b" * 64})
+        self.assertEqual(self.answer("git_eylem", body={"eylem": "yeniden-baslat"}), {"ok": True})
+        self.assertEqual(self.commands[-1], ["master_git.py", "yeniden-baslat"])
         # İndirme: the page's read, the worker's actions, the image check and update, the log without a password line.
         view = self.answer("indirme")
         self.assertEqual((view["adres"], view["durum"], view["torrent"], view["guncelleniyor"], view["guncelleme"]),

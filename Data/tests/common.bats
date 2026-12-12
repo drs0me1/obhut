@@ -242,9 +242,9 @@ EOF
     grep -q 'Endpoint = ${WAN_IPV4}:${WG_PUBLIC_PORT}' "$V2_ROOT/scripts/master-wg"
     run grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}' "$V2_ROOT/install.sh" "$V2_ROOT/scripts/master-wg" \
         "$V2_ROOT/panel/master-panel" "$V2_ROOT/config/defaults.env"
-    # DNS provider prefixes (DD-140 presets) and the download service's bridge network (DD-295) are data, not
-    # addresses of this server.
-    printf '%s\n' "$output" | grep -vE '10\.8\.|10\.90\.0\.0/24|127\.0\.0\.|0\.0\.0\.0|1\.1\.1\.|1\.0\.0\.|9\.9\.9\.|149\.112\.112\.|94\.140\.1[45]\.|8\.8\.[84]\.|45\.90\.[23]0\.|100\.100\.100\.100|100\.64\.0\.0|255\.' >"$TMP/literals" || true
+    # DNS provider prefixes (DD-140 presets) and the bridge networks of the download service (DD-295) and the
+    # Git server (DD-301) are data, not addresses of this server.
+    printf '%s\n' "$output" | grep -vE '10\.8\.|10\.90\.[01]\.0/24|127\.0\.0\.|0\.0\.0\.0|1\.1\.1\.|1\.0\.0\.|9\.9\.9\.|149\.112\.112\.|94\.140\.1[45]\.|8\.8\.[84]\.|45\.90\.[23]0\.|100\.100\.100\.100|100\.64\.0\.0|255\.' >"$TMP/literals" || true
     [ ! -s "$TMP/literals" ]
 }
 
@@ -329,8 +329,9 @@ EOF
         "$V2_ROOT/install.sh"
     [ ! -e "$V2_ROOT/systemd/docker.service.d/master-stack.conf" ]
     run ! grep -qE 'DOCKER_LOG_MAX_(SIZE|FILE)=' "$V2_ROOT/config/defaults.env"
-    # DD-295: the base names one image, the download service's, by its tag; the digest is pinned on the server.
-    [ "$(grep -E '^[A-Z_]+_IMAGE=' "$V2_ROOT/config/defaults.env")" = 'INDIRME_IMAGE="ghcr.io/linuxserver/qbittorrent:latest"' ]
+    # DD-295, DD-301: the base names two images, the download service's and the Git server's, by their tags;
+    # the digests are pinned on the server.
+    [ "$(grep -E '^[A-Z_]+_IMAGE=' "$V2_ROOT/config/defaults.env" | tr '\n' ' ')" = 'INDIRME_IMAGE="ghcr.io/linuxserver/qbittorrent:latest" GIT_IMAGE="docker.io/gitea/gitea:28.2.0" ' ]
 }
 
 @test "OS-divergence inventory: code markers and the doc table agree" {
@@ -4443,6 +4444,8 @@ EOF
     grep -qx '    ensure_tunel "$OS_CHANGED"' "$install"
     grep -qx 'Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__' "$unit"
     grep -qx 'Environment=TRANSMITTER_MANAGE_SOCKET=__TUNEL_SOCKET__' "$unit"
+    # DD-301: on the server a tunnel reaches only the Git server's port.
+    grep -qx 'Environment=TRANSMITTER_SERVER_TARGETS=127.0.0.1:__GIT_WEB_PORT__' "$unit"
     run grep -E 'TRANSMITTER_(LOCAL_AGENT|DOCKER_SOCK|PANEL_LISTEN|DOMAIN|ADMIN_PASSWORD|TRUSTED_PROXY)' "$unit"
     [ "$status" -ne 0 ]
     grep -qx 'DynamicUser=yes' "$unit"
@@ -4615,7 +4618,7 @@ PY
     grep -qE -- '--port=__SHARE_PORT__$' "$V2_ROOT/systemd/master-paylasim.service"
 }
 
-@test "the download service is the base's one container, behind Konsol's gate (DD-295)" {
+@test "the download service is the base's first container, behind Konsol's gate (DD-295)" {
     local key
     # Every key of the service reaches state.env; the tool that writes its unit is placed before the firewall
     # runs (the guard reads the bridge and its publications from it).

@@ -30,7 +30,10 @@ type Config struct {
 	ManageSocket string // Unix socket of the management API (Obhut's Konsol backend); required
 	DataDir      string
 	PublicURL    string // address agents dial, e.g. "wss://203.0.113.7:443"; required
-	DistDir      string // directory with agent binaries served under /dl
+	// ServerTargets are the only addresses on this server a tunnel may reach, through the built-in target
+	// ServerAgent (e.g. the Git server's loopback port). Empty: no tunnel reaches the server.
+	ServerTargets []string
+	DistDir       string // directory with agent binaries served under /dl
 }
 
 // Hub is the running server.

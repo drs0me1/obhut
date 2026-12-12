@@ -17,6 +17,8 @@ Environment=TRANSMITTER_PUBLIC_URL=wss://__WAN_IPV4__:__TUNEL_PORT__
 Environment=TRANSMITTER_MANAGE_SOCKET=__TUNEL_SOCKET__
 Environment=TRANSMITTER_DATA_DIR=/var/lib/__TUNEL_UNIT__
 Environment=TRANSMITTER_DIST_DIR=__TUNEL_LIB_DIR__
+# DD-301: tünellerin sunucuda ulaşabildiği tek adres, Git sunucusunun yerel portu (yerleşik hedef "obhut").
+Environment=TRANSMITTER_SERVER_TARGETS=127.0.0.1:__GIT_WEB_PORT__
 ExecStart=__TUNEL_LIB_DIR__/transmitter-linux-__TUNEL_ARCH__ hub
 Restart=on-failure
 RestartSec=5s

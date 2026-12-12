@@ -111,7 +111,7 @@ SCHEMAS = {
     "AyarSonucu": obj({"pending": null(ref("BekleyenDegisiklik")), "committed": BOOL}, optional=("committed",)),
     "IslemKimligi": open_obj({"id": STR, "confirm": STR}),
     "Tamam": open_obj({"ok": BOOL}),
-    # DD-295: the download service (qBittorrent), the base's one container.
+    # DD-295: the download service (qBittorrent).
     "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
                     "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
                     # kullanim: the service's use (its cgroup and bridge); None while it is not running. The rates need two reads.
@@ -120,6 +120,9 @@ SCHEMAS = {
                     "guncelleme": null(obj({"durum": enum("calisiyor", "tamam", "hata"), "mesaj": STR, "bitis": null(INT)}))}),
     "IndirmeEylemi": obj({"eylem": enum("baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat")}),
     "IndirmeImaji": obj({"durum": enum("guncel", "yeni", "denetlenemedi"), "hata": STR}),
+    # DD-301: the Git server (Gitea). depolar: the repositories on disk, None when they cannot be read.
+    "Git": obj({"adres": STR, "durum": STR, "imaj": STR, "surum": STR, "depolar": null(INT)}),
+    "GitEylemi": obj({"eylem": enum("baslat", "durdur", "yeniden-baslat")}),
     # adlar: the managed names (the base's and the built-ins'), read-only.
     "Adlar": obj({
         "revizyon": STR, "alan": STR,
@@ -183,7 +186,9 @@ SCHEMAS = {
     # is a machine running Transmitter's agent; a rule (kural) is a tunnel from listen_agent:listen to
     # target_agent:target.
     "TunelMerkezi": obj({"version": STR, "hub_url": STR, "fingerprint": STR, "started_at": STR,
-                         "dist_available": BOOL, "agents_registered": INT, "agents_online": INT}),
+                         "dist_available": BOOL, "agents_registered": INT, "agents_online": INT,
+                         # DD-301: the built-in target name for this server and the only addresses it reaches.
+                         "server_agent": STR, "server_targets": arr(STR)}),
     "TunelServisi": obj({"proto": STR, "addr": STR, "process": STR, "container": STR, "kind": STR, "label": STR,
                          "probed": BOOL}, optional=("process", "container", "kind", "label", "probed")),
     "TunelAjani": obj({"name": STR, "label": STR, "online": BOOL, "os": STR, "version": STR,
@@ -280,6 +285,10 @@ ROUTES = (
           "İmajı kanalındaki yapıya günceller ve servisi yeniden başlatır", ref("Tamam"), request=ref("Bos"), status=202),
     Route("GET", "/api/konsol/indirme/gunluk", "indirme_gunlugu", "Servisin son günlük satırları (düz metin)",
           STR, content="text/plain"),
+    # DD-301: Git.
+    Route("GET", "/api/konsol/git", "git", "Git sunucusu: durumu, adresi, sürümü, depo sayısı", ref("Git")),
+    Route("POST", "/api/konsol/git/eylem", "git_eylem", "Git sunucusunu başlatır, durdurur ya da yeniden başlatır",
+          ref("Tamam"), request=ref("GitEylemi")),
     # DD-267 (phase 4b): Dosyalar's shares and storage.
     Route("GET", "/api/konsol/paylasim", "paylasimlar", "Klasör paylaşımları (WebDAV, yalnız Tailscale)",
           ref("Paylasimlar")),

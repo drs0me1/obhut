@@ -80,7 +80,7 @@ What they cover:
   downloads uid with their sandbox, the private state hidden from them (DD-225), the share's site and
   name written with the base and through Konsol's choices, stage 7 proving both and their addresses;
   the Files backend's folder, trash, text, upload and download rules against a real process.
-- **The download service:** the base's one container behind Konsol's device check (DD-295), its bind
+- **The download service:** the base's first container behind Konsol's device check (DD-295), its bind
   sources pinned by the base helper (DD-226), Podman installed and checked with no API socket, engine or
   auto-update.
 - **The firewall and the tailnet:** project chains only, no Docker chain, ports and chains from state,
@@ -137,6 +137,7 @@ module constants (`TOOL_PATH`); the backends' arguments carry only their real op
 | Module | Covers |
 |---|---|
 | `test_indirme.py` | The download service's units (pinned image, the web interface on loopback, the guard and the bind helper before start), the torrent port published only with its marker, no unit without a pinned image, bad values stopped before a file is written, a reload only when a file changed; opening and closing the torrent port (marker, guard, restart; a failed guard leaves it closed); the seeded settings trusting only the bridge and keeping an existing file; the image update check and job (same digest current, an unreachable registry not an update, a failed pull keeping the pin); log lines that may carry a password dropped |
+| `test_git.py` | The Git server's units (pinned image, the web interface on loopback, its data, the account's uid, the guard before start), no unit without a pin for the current tag, the Files account refused, the locked `app.ini` only where none exists, the repository count |
 | `test_container_network.py`, `test_container_dns.py` | The container guard's nft policy: the download service as its input and its torrent port the only way in, a raw publication only as its own DNAT, a port published outside Konsol's bridges closed to the internet, egress only to the internet in `VPN_BLOCK_DEST4` order, the host closed but bridge DNS, fail closed on a bad list, health detecting a changed rule |
 | `test_container_binds.py` | Bind sources pinned at start: the bound folder is the walked one even when swapped for a link; links, hidden, outside and `..` sources refused; anchors released |
 

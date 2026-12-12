@@ -45,8 +45,9 @@ const data = {
   depolama: { read_at: NOW, kok: "/srv", kullananlar: [], hatalar: [] },
   "wireguard/state": { kurulu: true, durduruldu: false, endpoint: "203.0.113.10", max: 10, reserved: [22, 53],
     defaults: { dns: "1.1.1.1, 1.0.0.1", keepalive: 21, mtu: 1420, port: 61001 }, now: NOW, active_window: 45, networks: [], revizyon: "rev-wg" },
+  git: { adres: "http://git.ev", durum: "active", imaj: "registry.example/gitea@sha256:" + "c".repeat(64), surum: "1.0.0", depolar: 11 },
   tunel: { merkez: { version: "79cf36f85b31", hub_url: "wss://203.0.113.10:443", fingerprint: "sha256:ab", started_at: "2026-12-12T00:00:00Z",
-    dist_available: true, agents_registered: 0, agents_online: 0 }, ajanlar: [], kurallar: [] },
+    dist_available: true, agents_registered: 0, agents_online: 0, server_agent: "obhut", server_targets: ["127.0.0.1:62110"] }, ajanlar: [], kurallar: [] },
 };
 let expectedFailures = [];  // URL fragments whose failed loads (4xx/5xx) are part of the scenario
 const h = require("./yeni-harness.cjs").create({ name: "konsol-yeni-ui", url: process.env.KONSOL_URL || "http://127.0.0.1:8768", data,
@@ -83,6 +84,10 @@ h.handlers["/api/konsol/indirme/eylem"] = async (req) => {
   srv.act = null;
   if (refused) return refused;
   EFFECT[req.body.eylem](srv.view);
+  return { body: { ok: true } };
+};
+h.handlers["/api/konsol/git/eylem"] = (req) => {
+  data.git.durum = req.body.eylem === "durdur" ? "inactive" : "active";
   return { body: { ok: true } };
 };
 h.handlers["/api/konsol/indirme/imaj"] = (req) => {
@@ -122,7 +127,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await page.title(), "Genel · Konsol");
     assert.equal(await page.getByTestId("page-desc").innerText(), "Sunucunun bir bakışta durumu: dikkat isteyenler, indirme, paylaşımlar, bağlantılar.");
     await page.locator(".brand-host").filter({ hasText: "sunucu · panel.ev" }).waitFor();
-    assert.deepEqual(await page.locator(".sidebar .nav-item .nav-label").allInnerTexts(), ["Genel", "İndirme", "Dosyalar", "Bağlantı", "Sistem"]);
+    assert.deepEqual(await page.locator(".sidebar .nav-item .nav-label").allInnerTexts(), ["Genel", "İndirme", "Git", "Dosyalar", "Bağlantı", "Sistem"]);
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"]').allInnerTexts(), ["Genel"]);
     await badge(page, "sistem").filter({ hasText: /^1$/ }).waitFor();
     assert.equal(await page.locator(".sidebar [data-badge]").count(), 1, "only Sistem carries a count");
@@ -519,7 +524,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await input.getAttribute("placeholder"), "Sayfa ya da işlem ara");
     assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Eylemler"]);
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-0"] .palette-label').allInnerTexts(),
-      ["Genel", "İndirme", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
+      ["Genel", "İndirme", "Git", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
         "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Bağlantı → Tüneller", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu"], "each section, then its other tabs");
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-1"] .palette-label').allInnerTexts(), ["Tema: sistem", "Tema: açık", "Tema: koyu", "İşlemleri göster"]);
     await shot(page, "1440-light-palette.png");
@@ -643,15 +648,32 @@ const focused = (page) => page.evaluate(() => {
       assert(await page.getByRole("button", { name: "Ara", exact: true }).isVisible());
       assert(await page.locator(".mobile-top").getByTestId("theme").isVisible(), "the theme on a phone's top bar too");
       const bar = page.getByRole("navigation", { name: "Alt menü" });
-      assert.deepEqual(await bar.locator(".bb-item").allInnerTexts(), ["Genel", "İndirme", "Dosyalar", "Bağlantı", "Sistem"]);
+      assert.deepEqual(await bar.locator(".bb-item").allInnerTexts(), ["Genel", "İndirme", "Git", "Dosyalar", "Bağlantı", "Sistem"]);
       assert.equal(await bar.getByRole("link", { name: "Genel" }).getAttribute("aria-current"), "page");
       for (const height of await bar.locator(".bb-item").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) assert(height >= 44, "touch target " + height);
       // On a phone Genel carries what the sidebar's cards carry on a wide screen.
       assert.equal(await page.getByTestId("genel-surum").innerText(), "3.0.0 · güncel");
       await page.getByTestId("genel-indirme").locator(".pill").filter({ hasText: "Çalışıyor" }).waitFor();
       assert(await noHorizontalScroll(page), "390 Genel with the long values");
-      assert.deepEqual(await clippedBarLabels(page), [], "the five labels fit at 390 px");
+      assert.deepEqual(await clippedBarLabels(page), [], "the six labels fit at 390 px");
+      await page.getByTestId("genel-git").getByText("11 depo").waitFor();
       await shot(page, `390-${colorScheme}-genel.png`, true);
+      // Git (DD-301): its state, "Gitea'yı aç", the facts; stopping hides Durdur and offers Başlat.
+      await bar.getByRole("link", { name: "Git" }).tap();
+      await page.waitForURL((u) => u.hash === "#/git");
+      await page.getByTestId("git-state").filter({ hasText: "Çalışıyor" }).waitFor();
+      const gitOpen = page.getByTestId("git-open");
+      assert.deepEqual([await gitOpen.innerText(), await gitOpen.getAttribute("href"), await gitOpen.getAttribute("target")], ["Gitea'yı aç", "http://git.ev", "_blank"]);
+      assert.deepEqual([await page.getByTestId("git-depolar").innerText(), await page.getByTestId("git-surum").innerText()], ["11", "1.0.0"]);
+      for (const height of await page.locator(".git-page").locator("a.btn, button").evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().height))) assert(height >= 44, "touch target " + height);
+      assert(await noHorizontalScroll(page), "390 Git");
+      await shot(page, `390-${colorScheme}-git.png`, true);
+      await page.locator('.git-page [data-eylem="durdur"]').tap();
+      await page.getByTestId("git-state").filter({ hasText: "Durdu" }).waitFor();
+      assert.equal(await page.getByTestId("git-note").innerText(), "Gitea durduruldu.");
+      await page.locator('.git-page [data-eylem="baslat"]').tap();
+      await page.getByTestId("git-state").filter({ hasText: "Çalışıyor" }).waitFor();
+      assert.deepEqual(h.posts("git/eylem").slice(-2).map((b) => b.eylem), ["durdur", "baslat"]);
       await bar.getByRole("link", { name: "İndirme" }).tap();
       await page.waitForURL((u) => u.hash === "#/indirme");
       // İndirme's controls are touch targets; the long channel and the error wrap.

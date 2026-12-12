@@ -22,7 +22,7 @@ Generation 3 is that one server:
   Let's Encrypt, the WAN side of the shares and Konsol's public name are removed. The internet reaches SSH,
   WireGuard's UDP ports and, if the operator opens it, the torrent port. Nothing else.
 - **Konsol has five sections:** Genel, İndirme, Dosyalar, Bağlantı, Sistem (four at first: Genel and the name
-  Bağlantı came with DD-298).
+  Bağlantı came with DD-298; Git became the sixth with DD-301).
 - **Still Podman, no Docker** (DD-152's measured reasons hold: Docker's own repository, daemon settings
   and firewall chain, and 110–150 MB of memory for the engine). No Portainer: with one container, its
   state, log and three actions fit on one card.
@@ -177,7 +177,8 @@ Phases in order; each leaves the branch installable.
       in `master_api.py`, Genel's connections card counts the machines online (3.3.0). Not done: a local agent
       on this server (a tunnel listening on the Tailscale address in a fixed port range, loopback targets
       refused) waits for the operator's need
-- [ ] **T5 — the Git server.** Its own decision when the operator asks
+- [x] **T5 — the Git server.** Gitea as the second container with Konsol's Git section, and the hub's built-in
+      target `obhut` that reaches only its port (3.4.0, DD-301); its data moved from the old server by hand
 
 ## 9. Open questions
 

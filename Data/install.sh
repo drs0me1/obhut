@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.12-v2-286"
+V2_VERSION="2026.12.12-v2-287"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.3.0"
+OBHUT_SURUM="3.4.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -100,6 +100,14 @@ INDIRME_BRIDGE=$INDIRME_BRIDGE
 INDIRME_SUBNET=$INDIRME_SUBNET
 INDIRME_WEB_PORT=$INDIRME_WEB_PORT
 INDIRME_TORRENT_PORT=$INDIRME_TORRENT_PORT
+GIT_UNIT=$GIT_UNIT
+GIT_IMAGE=$GIT_IMAGE
+GIT_ACCOUNT=$GIT_ACCOUNT
+GIT_STATE_DIR=$GIT_STATE_DIR
+GIT_DATA_DIR=$GIT_DATA_DIR
+GIT_BRIDGE=$GIT_BRIDGE
+GIT_SUBNET=$GIT_SUBNET
+GIT_WEB_PORT=$GIT_WEB_PORT
 TUNEL_UNIT=$TUNEL_UNIT
 TUNEL_PORT=$TUNEL_PORT
 TUNEL_SOCKET=$TUNEL_SOCKET
@@ -844,6 +852,9 @@ stage_4() {
     # DD-295: indirme servisinin birimini yazan araç; koruma, köprüsünü ve yayınlarını bundan okur.
     atomic_write "$SBIN_DIR/master_indirme.py" 0755 <"$V2_ROOT/panel/master_indirme.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    # DD-301: Git sunucusunun birimini yazan araç; koruma onun köprüsünü ve yayınını da okur.
+    atomic_write "$SBIN_DIR/master_git.py" 0755 <"$V2_ROOT/panel/master_git.py"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
     # DD-226: bir konteynerin birimi her açılışta bağlanan klasörlerini bununla sabitler.
     atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"
     atomic_write "$SBIN_DIR/master_webdav.py" 0755 <"$V2_ROOT/panel/master_webdav.py"
@@ -998,6 +1009,12 @@ EOF
         LOCAL_DOMAIN="$LOCAL_DOMAIN"
     atomic_write "$DNSMASQ_CONF_DIR/modul-indirme.conf" 0644 <"$dns_tmp"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
+    # DD-301: Git sunucusunun adı (git.<alan>).
+    render_template "$V2_ROOT/templates/git-dnsmasq.conf" "$dns_tmp" 0644 \
+        TAILSCALE_IF="$TAILSCALE_IF" \
+        LOCAL_DOMAIN="$LOCAL_DOMAIN"
+    atomic_write "$DNSMASQ_CONF_DIR/modul-git.conf" 0644 <"$dns_tmp"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
     rm -f -- "$dns_tmp"
     # DD-156: the operator's confirmed records and forwarding (SETTINGS_FILE) are projected on every run.
     python3 "$SBIN_DIR/master_settings.py" project-dns
@@ -1053,6 +1070,12 @@ EOF
         LOCAL_DOMAIN="$LOCAL_DOMAIN" \
         PANEL_SOCKET="$PANEL_SOCKET" \
         INDIRME_WEB_PORT="$INDIRME_WEB_PORT"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
+    # DD-301: Git sunucusunun tailnet sitesi; kapı Konsol'unkiyle aynı, Gitea'nın kendi girişi de durur.
+    render_template "$V2_ROOT/templates/git.caddy" "$CADDY_MODULES_DIR/git.caddy" 0644 \
+        LOCAL_DOMAIN="$LOCAL_DOMAIN" \
+        PANEL_SOCKET="$PANEL_SOCKET" \
+        GIT_WEB_PORT="$GIT_WEB_PORT"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && caddy_changed=1
     ensure_console_pages
     # Caddy env yer tutucularını çalışma anında çözer; boş ortamla doğrulamak
@@ -1140,6 +1163,19 @@ EOF
     # yazar ve başlatır. Yeniden çalıştırmada imaja dokunmaz (güncelleme Konsol'daki onayladır).
     log INFO "İndirme servisi hazırlanıyor (ilk kurulumda imaj indirilir)"
     python3 "$SBIN_DIR/master_indirme.py" --state "$STATE_FILE" kur || die "İndirme servisi kurulamadı"
+    ensure_git
+}
+
+# DD-301: Git sunucusu. Verisinin sahibi girişsiz bir sistem hesabıdır (Gitea'nın git kullanıcısı onun uid'ini
+# alır). Veri yoksa kilitli bir ayarla başlar; varsa ayarına dokunulmaz. İmaj GIT_IMAGE değişince yeniden çekilir.
+ensure_git() {
+    if ! getent passwd "$GIT_ACCOUNT" >/dev/null; then
+        useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$GIT_ACCOUNT" ||
+            die "Git sunucusunun sistem hesabı açılamadı ($GIT_ACCOUNT)"
+        log INFO "Git sunucusu için girişsiz sistem hesabı açıldı: $GIT_ACCOUNT"
+    fi
+    log INFO "Git sunucusu hazırlanıyor (ilk kurulumda imaj indirilir)"
+    python3 "$SBIN_DIR/master_git.py" --state "$STATE_FILE" kur || die "Git sunucusu kurulamadı"
 }
 
 # DD-133, DD-140: Konsol'un root arka ucu. DD-180: TCP yok, PANEL_SOCKET
@@ -1293,6 +1329,7 @@ ensure_tunel() {
         TUNEL_PORT="$TUNEL_PORT" \
         TUNEL_SOCKET="$TUNEL_SOCKET" \
         TUNEL_LIB_DIR="$TUNEL_LIB_DIR" \
+        GIT_WEB_PORT="$GIT_WEB_PORT" \
         TUNEL_ARCH="$arch" \
         WAN_IPV4="$WAN_IPV4"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
@@ -1377,6 +1414,22 @@ verify_indirme() {
         die "İndirme: indir.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
 }
 
+# DD-301: Git sunucusu çalışıyor, yerel portunda yanıt veriyor ve tailnet adresi Konsol'un kapısının ardında.
+verify_git() {
+    local _ a="" b="" ans=""
+    for _ in $(seq 1 90); do
+        a="$(http_code "http://127.0.0.1:$GIT_WEB_PORT/api/healthz")"
+        [[ "$a" != 200 ]] || break
+        sleep 1
+    done
+    systemctl is-active --quiet "$GIT_UNIT.service" || die "Git: servis başlamadı"
+    [[ "$a" == 200 ]] || die "Git: Gitea yerel portunda yanıt vermedi (HTTP $a)"
+    b="$(http_code -H "Host: git.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
+    ans="$(dig +short +time=2 +tries=1 "git.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
+    [[ "$b" == 403 && "$ans" == "$TAILSCALE_IPV4" ]] ||
+        die "Git: git.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
+}
+
 # DD-299: tünel merkezi ajan ucunda (WAN_IPV4:TUNEL_PORT, TLS; ajan yolu dışı 404) ve yönetim soketinde yanıt verir.
 verify_tunel() {
     local _ a="" b=""
@@ -1393,6 +1446,7 @@ stage_7() {
     log INFO "Aşama 7/7 — doğrulama"
     verify_builtins
     verify_indirme
+    verify_git
     verify_tunel
     systemctl enable --now master-share-network.timer
     wireguard_networks_up
@@ -1591,6 +1645,7 @@ Konsol: http://panel.${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)
 Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı)
 Yerleşikler:
   İndirme: http://indir.${LOCAL_DOMAIN} (qBittorrent; torrent portu Konsol → İndirme'den açılıp kapatılır)
+  Git: http://git.${LOCAL_DOMAIN} (Gitea; hesaplar Gitea'nın kendisinde)
   Dosyalar: $SERVER_ROOT
   Paylaşım: Dosyalar → Paylaşımlar: klasör başına adres, kullanıcı ve erişim izni
   WireGuard: $(summary_wireguard)

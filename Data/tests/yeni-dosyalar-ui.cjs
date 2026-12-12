@@ -43,8 +43,9 @@ const data = {
   paylasim: SHARES,
   "wireguard/state": { kurulu: true, durduruldu: false, endpoint: "203.0.113.10", max: 10, reserved: [22, 53],
     defaults: { dns: "1.1.1.1, 1.0.0.1", keepalive: 21, mtu: 1420, port: 61001 }, now: NOW, active_window: 45, networks: [], revizyon: "rev-wg" },
+  git: { adres: "http://git.ev", durum: "active", imaj: "registry.example/gitea@sha256:" + "c".repeat(64), surum: "1.0.0", depolar: 11 },
   tunel: { merkez: { version: "79cf36f85b31", hub_url: "wss://203.0.113.10:443", fingerprint: "sha256:ab", started_at: "2026-12-12T00:00:00Z",
-    dist_available: true, agents_registered: 0, agents_online: 0 }, ajanlar: [], kurallar: [] },
+    dist_available: true, agents_registered: 0, agents_online: 0, server_agent: "obhut", server_targets: ["127.0.0.1:62110"] }, ajanlar: [], kurallar: [] },
   depolama: STORAGE,
 };
 
