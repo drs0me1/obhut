@@ -56,15 +56,6 @@ func TestInstallScriptContents(t *testing.T) {
 		}
 	}
 	shCheck(t, body)
-
-	hp := newTestHub(t, Config{TrustedProxy: "127.0.0.1"})
-	cp := newTestClient(t, hp)
-	code, _ = issueCode(t, hp, cp, "w1")
-	_, _, body = getRaw(t, cp, "/install/"+code)
-	if strings.Contains(body, "pinnedpubkey") || !strings.Contains(body, "TRANSMITTER_HUB_FINGERPRINT=\n") {
-		t.Fatalf("vekil modunda pin olmamalı, parmak izi boş olmalı")
-	}
-	shCheck(t, body)
 }
 
 // The script is piped into sh: the body must be a function called at the
@@ -206,14 +197,6 @@ func TestInstallPS1Contents(t *testing.T) {
 	// exit would close the admin window the user pasted into; errors must throw.
 	if strings.Contains(body, "exit 1") {
 		t.Fatalf("betik exit kullanmamalı (pencere kapanır)")
-	}
-
-	hp := newTestHub(t, Config{TrustedProxy: "127.0.0.1"})
-	cp := newTestClient(t, hp)
-	code, _ = issueCode(t, hp, cp, "w1")
-	_, _, body = getRaw(t, cp, "/install/"+code+".ps1")
-	if !strings.Contains(body, "$Pin = ''") || !strings.Contains(body, "'TRANSMITTER_HUB_FINGERPRINT='") {
-		t.Fatalf("vekil modunda pin ve parmak izi boş olmalı")
 	}
 }
 

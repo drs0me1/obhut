@@ -15,7 +15,8 @@ import type { Tone } from "../components/ui/types";
 import { readIndirme } from "../api/indirme";
 import { readShares } from "../api/paylasim";
 import { readWgState } from "../api/wireguard";
-import type { Indirme, Paylasimlar, WireGuard } from "../api/sema";
+import { readTunel } from "../api/tunel";
+import type { Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
 import { checkLevel, live, serverNow } from "../live";
 import { UNKNOWN, clock, percent } from "../format";
 import { baglantiRoute, filesRoute, systemRoute } from "../sections";
@@ -27,6 +28,7 @@ import { onlineCount } from "./wireguard/wg";
 const indirme = ref<Indirme | null>(null);
 const shares = ref<Paylasimlar | null>(null);
 const wg = ref<WireGuard | null>(null);
+const tunel = ref<Tunel | null>(null);
 const failed = ref<string[]>([]);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -38,6 +40,7 @@ async function load(): Promise<void> {
     readIndirme().then((v) => (indirme.value = v), (e) => errors.push("İndirme: " + errorText(e))),
     readShares().then((v) => (shares.value = v), (e) => errors.push("Paylaşımlar: " + errorText(e))),
     readWgState().then((v) => (wg.value = v), (e) => errors.push("WireGuard: " + errorText(e))),
+    readTunel().then((v) => (tunel.value = v), (e) => errors.push("Tüneller: " + errorText(e))),
   ]);
   failed.value = errors;
 }
@@ -60,6 +63,7 @@ function placeOf(id: string, detail: string): { to: string; label: string } {
   if (id.startsWith("disk:")) return { to: filesRoute("depolama"), label: "Depolama" };
   if (id === "reboot") return { to: systemRoute("sunucu"), label: "Sunucu" };
   if (id === "units" && detail.includes("indirme")) return { to: "/indirme", label: "İndirme" };
+  if (id === "units" && detail.includes("tunel")) return { to: baglantiRoute("tuneller"), label: "Tüneller" };
   return { to: systemRoute("saglik"), label: "Sağlık" };
 }
 
@@ -91,6 +95,19 @@ const wireguard = computed<{ text: string; tone: Tone; line: string } | null>(()
     text: active.length ? "Açık" : "Ağlar kapalı",
     tone: active.length ? "ok" : "neutral",
     line: `${active.length} / ${w.networks.length} ağ açık · ${online} / ${devices} cihaz bağlı`,
+  };
+});
+// ---- Tüneller: how many machines are online, how many tunnels are on
+const tunnels = computed<{ text: string; tone: Tone; line: string } | null>(() => {
+  const t = tunel.value;
+  if (!t) return null;
+  if (!t.ajanlar.length) return { text: "Makine yok", tone: "neutral", line: "Eklenmiş makine yok." };
+  const online = t.ajanlar.filter((a) => a.online).length;
+  const on = t.kurallar.filter((r) => r.enabled).length;
+  return {
+    text: online ? "Bağlı" : "Bağlı makine yok",
+    tone: online ? "ok" : "warning",
+    line: `${online} / ${t.ajanlar.length} makine çevrimiçi · ${on} / ${t.kurallar.length} tünel açık`,
   };
 });
 const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neutral" : tailscale.value.level));
@@ -164,10 +181,17 @@ const tsTone = computed<Tone>(() => (tailscale.value.level === "unknown" ? "neut
             <span v-if="wireguard" class="cell-note">{{ wireguard.line }}</span>
             <template v-else>{{ UNKNOWN }}</template>
           </dd>
+          <dt>Tüneller</dt>
+          <dd data-testid="genel-tuneller">
+            <StatusPill v-if="tunnels" :tone="tunnels.tone">{{ tunnels.text }}</StatusPill>
+            <span v-if="tunnels" class="cell-note">{{ tunnels.line }}</span>
+            <template v-else>{{ UNKNOWN }}</template>
+          </dd>
         </dl>
         <div class="card-actions-row">
           <RouterLink :to="baglantiRoute('tailscale')" class="btn btn-secondary btn-sm">Tailscale</RouterLink>
           <RouterLink :to="baglantiRoute('wireguard')" class="btn btn-secondary btn-sm">WireGuard</RouterLink>
+          <RouterLink :to="baglantiRoute('tuneller')" class="btn btn-secondary btn-sm">Tüneller</RouterLink>
         </div>
       </Card>
 

@@ -31,6 +31,30 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-300: Transmitter trimmed for Obhut: management on a root-only socket, the tunnels in Konsol (v2-286, 3.3.0)
+
+- **Why:** with the hub in the base (DD-299), its own web panel duplicated Konsol and brought a second login
+  (a password, sessions, a CSRF header) to a server whose Konsol has none and leaves the gate to Caddy's
+  device check. Moving the hub to another server, Let's Encrypt, a trusted proxy and the public-address lookup
+  served the hub's life on its own server; the Docker install command offered a container where an agent
+  should be a service. DD-295's ground rules say a feature the base does not use leaves nothing behind.
+- **What:** the hub serves two listeners. Agents: TLS on `WAN_IPV4:TUNEL_PORT` with the hub's own pinned
+  certificate, answering only the agent connection, the install scripts and the agent programs (anything else,
+  plain HTTP included, is 404). Management: plain HTTP on the Unix socket `TUNEL_SOCKET`, mode 0600 in the
+  unit's 0700 `RuntimeDirectory`, with no login: opening the socket is the permission, and only root can.
+  Konsol's root backend is that client (`panel/master_tunel.py`): typed routes under `/api/konsol/tunel`
+  (`master_api.py`), audit lines `tunel-<verb>`, the hub's own field names and Turkish refusals passed
+  through, 503 when the socket is missing. A new or reinstalled machine's token never leaves the server: the
+  browser gets the install commands, whose one-time code (15 minutes) fetches the token once; the commands are
+  not written to the audit line. Konsol's Bağlantı gets the Tüneller tab and Genel counts the machines online.
+- **Upgrade:** the hub's state file keeps loading (old keys such as the admin password hash are ignored and
+  dropped on the next write), the certificate stays, so agents installed under 3.2.0 reconnect unchanged
+  (checked on the test host with the work machine's agent).
+- **Left as it is:** the agent's own hub-address failover (`hubs.json`) and its Docker discovery stay in the
+  agent: they are the agent's, harmless, and changing agents means reinstalling every machine. The hub's
+  built-in local agent is removed from the program (it was switched by an environment value and would let a
+  tunnel reach loopback services that have no login), so no tunnel listens on or reaches the server itself.
+
 ### DD-299: Transmitter, the tunnel hub, is built in as a system service on one WAN TCP port (v2-285, 3.2.0)
 
 - **Why:** the operator reaches a work machine whose network lets out only TCP 443. Transmitter, the operator's
@@ -58,6 +82,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   typed routes (`docs/nesil-3.md` §8).
 - **Known limits:** the unit is rendered with `WAN_IPV4`; an address change needs a re-run, as the torrent
   port does. The port is open while the hub is installed; there is no switch.
+- **Amended by DD-300 (3.3.0):** the panel and the loopback management port are gone; management is the
+  root-only socket `TUNEL_SOCKET`, and Konsol has the tunnels.
 
 ### DD-298: Konsol's five sections: Genel first, VPN renamed Bağlantı (v2-283, 3.0.0)
 

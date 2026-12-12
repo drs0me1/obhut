@@ -15,15 +15,18 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-// newTestHub builds a hub without Run: state in a temp dir, a known admin
-// password, TLS mode derived from cfg, fixed fingerprint/pin for self mode.
+// newTestHub builds a hub without Run: state in a temp dir, a fixed
+// fingerprint and pin.
 func newTestHub(t *testing.T, cfg Config) *Hub {
 	t.Helper()
 	if cfg.DataDir == "" {
 		cfg.DataDir = t.TempDir()
 	}
-	if cfg.AdminPassword == "" {
-		cfg.AdminPassword = "test-pass-123"
+	if cfg.Listen == "" {
+		cfg.Listen = "127.0.0.1:0"
+	}
+	if cfg.ManageSocket == "" {
+		cfg.ManageSocket = filepath.Join(t.TempDir(), "yonetim.sock")
 	}
 	if cfg.PublicURL == "" {
 		cfg.PublicURL = "wss://hub.test:443"
@@ -35,26 +38,30 @@ func newTestHub(t *testing.T, cfg Config) *Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.mode, err = selectTLSMode(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.fp = "sha256:" + strings.Repeat("ab", 32)
 	h.pin = "sha256//" + strings.Repeat("A", 43) + "="
 	return h
 }
 
+// testClient reaches both handlers the way they are served: the agents'
+// routes (connect, install, dl) and the management API on the socket.
 type testClient struct {
 	t   *testing.T
 	srv *httptest.Server
-	sid string
 }
 
 func newTestClient(t *testing.T, h *Hub) *testClient {
 	t.Helper()
-	srv := httptest.NewServer(h.routes())
+	agents, manage := h.agentRoutes(), h.manageRoutes()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/agent/connect" {
+			manage.ServeHTTP(w, r)
+			return
+		}
+		agents.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
-	return &testClient{t: t, srv: srv, sid: h.sessions.New()}
+	return &testClient{t: t, srv: srv}
 }
 
 func (c *testClient) do(method, path string, body any) (int, map[string]any) {
@@ -64,9 +71,7 @@ func (c *testClient) do(method, path string, body any) (int, map[string]any) {
 		json.NewEncoder(&buf).Encode(body)
 	}
 	req, _ := http.NewRequest(method, c.srv.URL+path, &buf)
-	req.Header.Set("X-Requested-With", "transmitter")
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: c.sid})
 	resp, err := c.srv.Client().Do(req)
 	if err != nil {
 		c.t.Fatal(err)
@@ -98,8 +103,8 @@ func TestCreateAgentReturnsInstall(t *testing.T) {
 	if !strings.Contains(linux, "--pinnedpubkey 'sha256//") || !strings.Contains(linux, "https://hub.test:443/install/"+inst["code"].(string)) || !strings.HasSuffix(linux, "| sh") {
 		t.Fatalf("self modda linux komutu pin ve kod taşımalı: %q", linux)
 	}
-	if d, _ := inst["docker"].(string); !strings.Contains(d, "--env-file") || !strings.Contains(d, "/install/"+inst["code"].(string)+"/env") {
-		t.Fatalf("docker komutu env dosyasını indirmeli: %q", d)
+	if _, ok := inst["docker"]; ok {
+		t.Fatalf("Docker kurulum komutu yok: %v", inst)
 	}
 	win, _ := inst["windows"].(string)
 	pinHex := strings.ToUpper(strings.Repeat("ab", 32))
@@ -115,48 +120,13 @@ func TestCreateAgentReturnsInstall(t *testing.T) {
 	}
 }
 
-func TestCreateAgentInstallProxyMode(t *testing.T) {
-	h := newTestHub(t, Config{TrustedProxy: "127.0.0.1"})
-	c := newTestClient(t, h)
-	_, out := c.do("POST", "/api/v1/agents", map[string]string{"name": "w1"})
-	inst := installOf(t, out)
-	linux, _ := inst["linux"].(string)
-	if strings.Contains(linux, "pinnedpubkey") || strings.Contains(linux, " -k") || !strings.HasPrefix(linux, "curl -fsSL https://hub.test:443/install/") {
-		t.Fatalf("vekil modunda düz curl bekleniyordu: %q", linux)
-	}
-	if out["fingerprint"] != "" {
-		t.Fatalf("vekil modunda parmak izi boş olmalı: %v", out["fingerprint"])
-	}
-	if win, _ := inst["windows"].(string); win != "irm https://hub.test:443/install/"+inst["code"].(string)+".ps1 | iex" {
-		t.Fatalf("vekil modunda düz irm | iex bekleniyordu: %q", win)
-	}
-}
-
-// Behind the proxy with no domain the agents dial the IP, where the proxy
-// shows the hub's own certificate: the commands must pin it.
-func TestCreateAgentInstallProxyModeIP(t *testing.T) {
-	h := newTestHub(t, Config{TrustedProxy: "127.0.0.1", PublicURL: "wss://62.83.77.23:443"})
-	c := newTestClient(t, h)
-	_, out := c.do("POST", "/api/v1/agents", map[string]string{"name": "w1"})
-	inst := installOf(t, out)
-	if linux, _ := inst["linux"].(string); !strings.Contains(linux, "--pinnedpubkey '"+h.pin+"'") || !strings.Contains(linux, "https://62.83.77.23:443/install/") {
-		t.Fatalf("IP adresinde linux komutu pin taşımalı: %q", linux)
-	}
-	if out["fingerprint"] != h.fp || out["hub_url"] != "wss://62.83.77.23:443" {
-		t.Fatalf("IP adresinde parmak izi verilmeli: %v", out)
-	}
-	if win, _ := inst["windows"].(string); !strings.Contains(win, "Add-Type") || strings.Contains(win, "irm ") {
-		t.Fatalf("IP adresinde windows komutu pin önyüklemesi taşımalı: %q", win)
-	}
-}
-
 // agentAuthOK runs the agent token check as the connect handler would.
 func agentAuthOK(h *Hub, name, tok string) bool {
 	req := httptest.NewRequest("GET", "/api/v1/agent/connect", nil)
 	req.Header.Set("X-Agent-Name", name)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.RemoteAddr = "10.0.0.5:1234"
-	_, _, ok := h.authenticateAgent(req)
+	_, ok := h.authenticateAgent(req)
 	return ok
 }
 
@@ -164,7 +134,7 @@ func agentAuthOK(h *Hub, name, tok string) bool {
 // new one is first used, so a live agent is not stranded before the operator
 // has run the install command.
 func TestReinstallKeepsOldTokenUntilNewOneConnects(t *testing.T) {
-	h := newTestHub(t, Config{LocalAgent: "home"})
+	h := newTestHub(t, Config{})
 	c := newTestClient(t, h)
 	_, out := c.do("POST", "/api/v1/agents", map[string]string{"name": "w1"})
 	t1 := out["token"].(string)
@@ -200,9 +170,6 @@ func TestReinstallKeepsOldTokenUntilNewOneConnects(t *testing.T) {
 	}
 	if _, ok := h.codes.Lookup(installOf(t, out2)["code"].(string)); !ok {
 		t.Fatal("yeni kod geçerli olmalı")
-	}
-	if code, _ := c.do("POST", "/api/v1/agents/home/install", nil); code != 400 {
-		t.Fatalf("yerleşik ajan için 400 bekleniyordu: %d", code)
 	}
 	if code, _ := c.do("POST", "/api/v1/agents/yok/install", nil); code != 404 {
 		t.Fatalf("bilinmeyen ajan için 404 bekleniyordu: %d", code)
@@ -246,7 +213,7 @@ func TestStatusDistAvailable(t *testing.T) {
 	h := newTestHub(t, Config{})
 	c := newTestClient(t, h)
 	_, st := c.do("GET", "/api/v1/status", nil)
-	if st["dist_available"] != false || st["tls_mode"] != "self" || !strings.HasPrefix(st["spki_pin"].(string), "sha256//") {
+	if st["dist_available"] != false || st["fingerprint"] != h.fp || st["hub_url"] != "wss://hub.test:443" {
 		t.Fatalf("durum alanları: %v", st)
 	}
 	os.MkdirAll(h.cfg.DistDir, 0o755)

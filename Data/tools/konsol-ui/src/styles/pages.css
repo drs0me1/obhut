@@ -162,6 +162,13 @@
   }
 }
 
+/* A section's own tabs (Bağlantı has four) fit a 390 px phone without a stray scroll; nested strips keep theirs. */
+@media (max-width: 420px) {
+  .page-body > .tabs > .tabs-bar .tab {
+    padding: 0 10px;
+  }
+}
+
 /* ---- Genel (DD-298): what needs attention, then four cards, two to a row on a laptop. */
 .genel-grid {
   display: grid;

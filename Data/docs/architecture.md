@@ -27,9 +27,9 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 
 | Layer | Contents |
 |---|---|
-| Who connects | This server (loopback and Konsol's socket), Tailscale devices, WireGuard devices (to the internet only), the internet (SSH, Tailscale, WireGuard, the torrent port) |
+| Who connects | This server (loopback and Konsol's socket), Tailscale devices, WireGuard devices (to the internet only), the internet (SSH, Tailscale, WireGuard, the torrent port, the tunnel hub's agents on `TUNEL_PORT`) |
 | Gate | The firewall (`MASTER-SETTINGS`, `MASTER-INPUT`, WireGuard's `MASTER-FORWARD`/`MASTER-NAT`, the container guard's nft table), Caddy (local names, Konsol's device check), dnsmasq (local names) |
-| Obhut | Konsol (the built interface, the root backend on a socket, `sudo obhut`), the download service (`master_indirme.py`), Files (the file backend with RAR extraction), folder WebDAV, WireGuard (`master-wg`), the settings transaction, health and repair (`master-onar`), update (`master-guncelle`) |
+| Obhut | Konsol (the built interface, the root backend on a socket, `sudo obhut`), the download service (`master_indirme.py`), Files (the file backend with RAR extraction), folder WebDAV, WireGuard (`master-wg`), the settings transaction, health and repair (`master-onar`), update (`master-guncelle`), the tunnel hub (`master-tunel`, **DD-299**, **DD-300**) |
 | The container | qBittorrent under one Quadlet unit, on its own bridge `INDIRME_BRIDGE` |
 | Base | Debian 13, Ubuntu 24.04 or 26.04; `kur.sh` → `install.sh`; Tailscale; Podman |
 
@@ -131,6 +131,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 | `panel/master_webdav.py` | The unprivileged WebDAV server on `127.0.0.1:SHARE_PORT` | The registry's writer |
 | `panel/master_olaylar.py` | One producer for every Server-Sent Events stream | Topics' content |
 | `panel/master_update.py` | The update offer (GitHub, generation, build number) and the update unit's state | Installer code |
+| `panel/master_tunel.py` | Konsol's client for the tunnel hub's management socket `TUNEL_SOCKET`: machines and tunnels, the hub's refusals passed through, a new machine's token kept from the browser | The hub's agent port; tunnels themselves |
 | `panel/master_wireguard.py` | Konsol's WireGuard routes over `master-wg`; the `wireguard` settings section's checks and plan text | Keys in listings |
 | `panel/master_container_network.py` | The container guard's nft table (the download service's bridge, its torrent permit, and WAN DNAT to any other container dropped, **DD-294**): apply and exact check | Netavark's NAT; other tables |
 | `panel/master_container_binds.py` | The unit's `ExecStartPre`/`ExecStopPost`: pin the downloads folder onto its anchor | Which folder is bound (the unit names it) |
@@ -175,6 +176,9 @@ facts only; the WAN address is detected again on every run.
 | `INDIRME_CONFIG_DIR` (`/var/lib/master-stack/indirme/`, 0750, the Files account) | `master_indirme.py` (seed), qBittorrent | qBittorrent's `/config`: `qBittorrent/qBittorrent.conf` and its own state |
 | `KONTEYNER_BIRIM_DIR` (`/etc/containers/systemd/`) | `master_indirme.py` | `master-indirme.container`, `master-indirme.network` |
 | `/var/lib/containers/storage/` | Podman | the pinned image and its layers |
+| `TUNEL_LIB_DIR` (`/usr/local/lib/master-stack/transmitter/`) | installer (`ensure_tunel`) | the hub's program and the agents' programs it hands out, with `SHA256SUMS` |
+| `/var/lib/master-tunel/` (the unit's `StateDirectory`) | the tunnel hub | `state.json` (machines with token hashes, tunnels, display names), `tls/` (its self-signed certificate that agents pin) |
+| `TUNEL_SOCKET` (`/run/master-tunel/yonetim.sock`, 0600 in a 0700 folder) | the tunnel hub | management, opened only by Konsol's root backend |
 | `KONTEYNER_BAGLAMA_DIR/<unit>/<hash>` | `master_container_binds.py` | the bind anchor of the running service; recreated at every start, gone at reboot |
 | `CADDYFILE` (`/etc/caddy/Caddyfile`) | installer | the base Caddyfile |
 | `CADDY_MODULES_DIR` (`/etc/caddy/moduller/`) | installer | `paylasim.caddy`, `indirme.caddy` |

@@ -50,6 +50,7 @@ import master_olaylar
 import master_settings
 import master_shares
 import master_update
+import master_tunel
 import master_wireguard
 
 SAMPLE_SECONDS = 10.0
@@ -92,7 +93,6 @@ PORT_ROWS = (
     ("SHARE_PORT", "Paylaşım WebDAV — yalnız Konsol'dan paylaşılanlar (Infuse)", "tcp", "tailscale"),
     ("TUNEL_PORT", "Tünel merkezi — ajanların bağlantısı", "tcp", "internet"),
     ("FILES_PANEL_PORT", "Konsol · dosya arka ucu", "tcp", "loopback"),
-    ("TUNEL_PANEL_PORT", "Tünel merkezi · yönetim", "tcp", "loopback"),
 )
 
 
@@ -1273,6 +1273,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def api_wireguard_qr(self, query):
         self.wireguard_download(self.panel.wireguard.qr)
+
+    # -- DD-299: Tüneller (master_tunel; the hub on its socket). The audit line is "tunel-<verb>"; an
+    #    install command carries a one-time code and is never written to the audit log.
+    def tunel_call(self, verb, detail, call, *args):
+        env = read_env(self.panel.args.state)
+        if not env.get("TUNEL_SOCKET"):
+            self.error(503, "Tünel merkezi kurulu değil; kurulumu yeniden çalıştırın.")
+            return
+        try:
+            body = call(env, *args)
+        except master_tunel.TunelError as err:
+            if verb:
+                self.audit(self.request_user, "tunel-" + verb, detail, False)
+            self.error(err.status, str(err))
+            return
+        if verb:
+            self.audit(self.request_user, "tunel-" + verb, detail, True)
+        self.json(self.route.status, body)
+
+    def api_tunel(self, query):
+        self.tunel_call(None, "", master_tunel.state)
+
+    def api_tunel_ajan_ekle(self, user, data):
+        self.tunel_call("ajan-ekle", data["name"], master_tunel.add_agent, data)
+
+    def api_tunel_ajan_kur(self, user, data):
+        self.tunel_call("ajan-kur", self.params["name"], master_tunel.reinstall_agent, self.params["name"])
+
+    def api_tunel_ajan_kaldir(self, user, data):
+        self.tunel_call("ajan-kaldir", self.params["name"], master_tunel.remove_agent, self.params["name"])
+
+    def api_tunel_ajan_etiket(self, user, data):
+        self.tunel_call("ajan-etiket", self.params["name"], master_tunel.label_agent, self.params["name"], data)
+
+    def api_tunel_ajan_tara(self, user, data):
+        self.tunel_call(None, "", master_tunel.scan_agent, self.params["name"])
+
+    def api_tunel_ajan_tani(self, user, data):
+        self.tunel_call(None, "", master_tunel.probe_agent, self.params["name"], data)
+
+    def api_tunel_kural_ekle(self, user, data):
+        self.tunel_call("kural-ekle", data["listen_agent"], master_tunel.add_rule, data)
+
+    def api_tunel_kural_degistir(self, user, data):
+        self.tunel_call("kural-degistir", self.params["kural"], master_tunel.update_rule, self.params["kural"], data)
+
+    def api_tunel_kural_kaldir(self, user, data):
+        self.tunel_call("kural-kaldir", self.params["kural"], master_tunel.remove_rule, self.params["kural"])
 
     def do_HEAD(self):
         self.do_GET()

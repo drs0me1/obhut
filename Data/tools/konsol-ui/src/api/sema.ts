@@ -425,6 +425,110 @@ export interface Acik {
   on: boolean;
 }
 
+export interface TunelMerkezi {
+  version: string;
+  hub_url: string;
+  fingerprint: string;
+  started_at: string;
+  dist_available: boolean;
+  agents_registered: number;
+  agents_online: number;
+}
+
+export interface TunelServisi {
+  proto: string;
+  addr: string;
+  process?: string;
+  container?: string;
+  kind?: string;
+  label?: string;
+  probed?: boolean;
+}
+
+export interface TunelAjani {
+  name: string;
+  label?: string;
+  online: boolean;
+  os?: string;
+  version?: string;
+  connected_at?: string;
+  last_seen?: string;
+  services: TunelServisi[];
+  rule_errors: {
+    [key: string]: string;
+  };
+  via?: string;
+  scanned_at?: string;
+}
+
+export interface TunelKurali {
+  id: string;
+  name?: string;
+  listen_agent: string;
+  listen: string;
+  target_agent: string;
+  target: string;
+  enabled: boolean;
+}
+
+export interface TunelKuralGorunumu {
+  id: string;
+  name?: string;
+  listen_agent: string;
+  listen: string;
+  target_agent: string;
+  target: string;
+  enabled: boolean;
+  listen_online: boolean;
+  target_online: boolean;
+  error?: string;
+}
+
+export interface Tunel {
+  merkez: TunelMerkezi;
+  ajanlar: TunelAjani[];
+  kurallar: TunelKuralGorunumu[];
+}
+
+export interface TunelKurulum {
+  name: string;
+  hub_url: string;
+  fingerprint: string;
+  install: {
+    code: string;
+    expires_at: string;
+    linux: string;
+    windows: string;
+  };
+}
+
+export interface TunelAjanIstegi {
+  name: string;
+}
+
+export interface TunelEtiket {
+  label: string;
+}
+
+export interface TunelTanimaIstegi {
+  addr: string;
+}
+
+export interface TunelTanima {
+  addr: string;
+  kind: string;
+  detail: string;
+}
+
+export interface TunelKuralIstegi {
+  name: string;
+  listen_agent: string;
+  listen: string;
+  target_agent: string;
+  target: string;
+  enabled: boolean;
+}
+
 export interface Olaylar {
   kaynaklar: Kaynaklar;
   saglik: Saglik;
@@ -469,4 +573,14 @@ export const YOLLAR = {
   wireguard_cihaz_durum: "/api/konsol/wireguard/nets/{iface}/peers/{name}/durum",
   wireguard_profil: "/api/konsol/wireguard/nets/{iface}/peers/{name}/profile",
   wireguard_qr: "/api/konsol/wireguard/nets/{iface}/peers/{name}/qr.png",
+  tunel: "/api/konsol/tunel",
+  tunel_ajan_ekle: "/api/konsol/tunel/ajanlar",
+  tunel_ajan_kur: "/api/konsol/tunel/ajanlar/{name}/kur",
+  tunel_ajan_kaldir: "/api/konsol/tunel/ajanlar/{name}/kaldir",
+  tunel_ajan_etiket: "/api/konsol/tunel/ajanlar/{name}/etiket",
+  tunel_ajan_tara: "/api/konsol/tunel/ajanlar/{name}/tara",
+  tunel_ajan_tani: "/api/konsol/tunel/ajanlar/{name}/tani",
+  tunel_kural_ekle: "/api/konsol/tunel/kurallar",
+  tunel_kural_degistir: "/api/konsol/tunel/kurallar/{kural}",
+  tunel_kural_kaldir: "/api/konsol/tunel/kurallar/{kural}/kaldir",
 } as const;

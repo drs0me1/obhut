@@ -45,6 +45,8 @@ const data = {
   depolama: { read_at: NOW, kok: "/srv", kullananlar: [], hatalar: [] },
   "wireguard/state": { kurulu: true, durduruldu: false, endpoint: "203.0.113.10", max: 10, reserved: [22, 53],
     defaults: { dns: "1.1.1.1, 1.0.0.1", keepalive: 21, mtu: 1420, port: 61001 }, now: NOW, active_window: 45, networks: [], revizyon: "rev-wg" },
+  tunel: { merkez: { version: "79cf36f85b31", hub_url: "wss://203.0.113.10:443", fingerprint: "sha256:ab", started_at: "2026-12-12T00:00:00Z",
+    dist_available: true, agents_registered: 0, agents_online: 0 }, ajanlar: [], kurallar: [] },
 };
 let expectedFailures = [];  // URL fragments whose failed loads (4xx/5xx) are part of the scenario
 const h = require("./yeni-harness.cjs").create({ name: "konsol-yeni-ui", url: process.env.KONSOL_URL || "http://127.0.0.1:8768", data,
@@ -518,7 +520,7 @@ const focused = (page) => page.evaluate(() => {
     assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Eylemler"]);
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-0"] .palette-label').allInnerTexts(),
       ["Genel", "İndirme", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
-        "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu"], "each section, then its other tabs");
+        "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Bağlantı → Tüneller", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu"], "each section, then its other tabs");
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-1"] .palette-label').allInnerTexts(), ["Tema: sistem", "Tema: açık", "Tema: koyu", "İşlemleri göster"]);
     await shot(page, "1440-light-palette.png");
     await input.fill("İŞ");

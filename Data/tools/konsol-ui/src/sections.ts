@@ -44,9 +44,9 @@ export const SECTIONS: readonly Section[] = [
     id: "baglanti",
     title: "Bağlantı",
     short: "Bağlantı",
-    description: "Tailscale, WireGuard ve yerel adlar.",
+    description: "Tailscale, WireGuard, yerel adlar ve tüneller.",
     icon: "shield",
-    keywords: "vpn tailscale wireguard ağ cihaz peer qr profil anahtar dns yerel ad alan adı",
+    keywords: "vpn tailscale wireguard ağ cihaz peer qr profil anahtar dns yerel ad alan adı tünel transmitter",
   },
   {
     id: "sistem",
@@ -66,6 +66,7 @@ export const BAGLANTI_TABS = [
   { id: "tailscale", label: "Tailscale", keywords: "tailscale cihaz çıkış düğümü exit node tailnet adres" },
   { id: "wireguard", label: "WireGuard", keywords: "wireguard vpn ağ cihaz peer qr profil anahtar" },
   { id: "adlar", label: "Yerel adlar", keywords: "yerel ad dns dnsmasq kayıt yönlendirme üst dns yerel alan adı" },
+  { id: "tuneller", label: "Tüneller", keywords: "tünel transmitter ajan makine port yönlendirme ssh uzak masaüstü kurulum" },
 ] as const;
 
 export type BaglantiTab = (typeof BAGLANTI_TABS)[number]["id"];

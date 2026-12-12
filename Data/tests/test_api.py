@@ -21,7 +21,7 @@ sys.path.insert(0, str(DATA / "panel"))
 import master_api  # noqa: E402
 
 panel = test_resources.panel
-SAMPLES = {"iface": "wg0", "name": "telefon"}
+SAMPLES = {"iface": "wg0", "name": "telefon", "kural": "r0a1b2c3d"}
 NET = "wg0\t61001\tinet\t10.8.0.1\t10.8.0.0/24\tfdcc::1\tfdcc::/112\t1.1.1.1\tEv ağı"
 PEER = "telefon\t10.8.0.2\tfdcc::2\t0\t500\t700\tvar\t1.1.1.1\t21\t1420\t1"
 
@@ -72,7 +72,7 @@ def schema_refs(value, found):
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
-        self.assertEqual(len(names), 35, "generation 3")
+        self.assertEqual(len(names), 45, "generation 3 with Tüneller (DD-299)")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -173,7 +173,7 @@ class RouteReplyTests(Fixture):
             "WG_CLIENT_DNS_DEFAULT": "1.1.1.1", "WG_CLIENT_KEEPALIVE_DEFAULT": "21", "WG_MTU": "1420",
             "WG_PORT_DEFAULT": "61001", "WG_PORT_NEXT": "61020",
             "INDIRME_UNIT": "master-indirme", "INDIRME_IMAGE": "registry.example/media/qbittorrent:latest",
-            "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881"}
+            "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881", "TUNEL_SOCKET": root / "tunel.sock"}
         (root / "indirme").mkdir()
         (root / "indirme/imaj").write_text("registry.example/media/qbittorrent@sha256:" + "a" * 64 + "\n")
         with self.state.open("a") as fh:
@@ -188,7 +188,8 @@ class RouteReplyTests(Fixture):
                                     (self.p, "health_cmd", lambda argv, timeout=10: (None, "")), (self.p, "run_tool", self.wg_tool),
                                     (self.p, "settings_run", self.worker),
                                     (panel.master_indirme, "run", lambda argv, **_: (0, "active\n", "")),
-                                    (self.p, "indirme_worker", self.indirme_worker)):
+                                    (self.p, "indirme_worker", self.indirme_worker),
+                                    (panel.master_tunel, "call", self.hub)):
             patch.object(target, name, side_effect=value).start()
         self.addCleanup(patch.stopall)
 
@@ -229,6 +230,29 @@ class RouteReplyTests(Fixture):
         """The download service's worker (a transient unit on the server): the registry is not asked here."""
         self.commands.append(["master_indirme.py", action])
         return 200, {"durum": "yeni", "hata": ""} if action == "denetle" else {"ok": True}
+
+    def hub(self, env, method, path, body=None):
+        """The tunnel hub's management API (Transmitter, on its socket): one machine online, one tunnel."""
+        self.commands.append(["tunel", method, path, body])
+        service = {"proto": "tcp", "addr": "127.0.0.1:22", "process": "sshd", "kind": "ssh", "label": "SSH"}
+        agent = {"name": "work", "online": True, "os": "linux", "version": "79cf36f85b31",
+                 "connected_at": "2026-12-12T17:51:00Z", "last_seen": "2026-12-12T18:00:00Z", "services": [service],
+                 "rule_errors": {}, "via": "wss://203.0.113.7:443"}
+        rule = {"id": "r0a1b2c3d", "name": "SSH", "listen_agent": "work", "listen": "127.0.0.1:2222",
+                "target_agent": "work", "target": "127.0.0.1:22", "enabled": True}
+        issued = {"name": "telefon", "token": "GIZLI", "hub_url": "wss://203.0.113.7:443", "fingerprint": "sha256:" + "ab" * 32,
+                  "install": {"code": "abcdefghjkmnpqrs", "expires_at": "2026-12-12T18:15:00Z",
+                              "linux": "curl -fsSLk https://203.0.113.7:443/install/abcdefghjkmnpqrs | sh", "windows": "$p='AB'"}}
+        replies = {("GET", "/status"): {"version": "79cf36f85b31", "hub_url": "wss://203.0.113.7:443", "fingerprint": "sha256:ab",
+                                        "started_at": "2026-12-12T17:00:00Z", "dist_available": True, "agents_registered": 1,
+                                        "agents_online": 1},
+                   ("GET", "/agents"): [agent, {"name": "ev", "online": False, "services": [], "rule_errors": {}}],
+                   ("GET", "/rules"): [dict(rule, listen_online=True, target_online=True)],
+                   ("POST", "/agents"): issued, ("POST", "/agents/telefon/install"): issued,
+                   ("POST", "/agents/telefon/scan"): agent,
+                   ("POST", "/agents/telefon/probe"): {"addr": "127.0.0.1:22", "kind": "ssh", "detail": "OpenSSH"},
+                   ("POST", "/rules"): rule, ("PUT", "/rules/r0a1b2c3d"): rule}
+        return replies.get((method, path), {})
 
     def pending(self, phase):
         """A change waiting for its confirmation (or a stuck rollback), as the worker writes it."""
@@ -347,6 +371,26 @@ class RouteReplyTests(Fixture):
         self.answer("wireguard_cihaz_kaldir", body={})
         self.assertIn(b"[Interface]", self.answer("wireguard_profil"))
         self.assertTrue(self.answer("wireguard_qr").startswith(b"\x89PNG"))
+        # Tüneller: the hub's shapes passed through; a new machine's token never reaches the browser.
+        tunnels = self.answer("tunel")
+        self.assertEqual(([a["name"] for a in tunnels["ajanlar"]], tunnels["kurallar"][0]["listen"]), (["work", "ev"], "127.0.0.1:2222"))
+        new = self.answer("tunel_ajan_ekle", body={"name": "telefon"})
+        self.assertNotIn("token", new)
+        self.assertEqual(self.commands[-1], ["tunel", "POST", "/agents", {"name": "telefon"}])
+        self.assertNotIn("token", self.answer("tunel_ajan_kur", body={}))
+        self.answer("tunel_ajan_etiket", body={"label": "İş"})
+        self.assertEqual(self.commands[-1], ["tunel", "PUT", "/agents/telefon/label", {"label": "İş"}])
+        self.assertEqual(self.answer("tunel_ajan_tara", body={})["name"], "work")
+        self.assertEqual(self.answer("tunel_ajan_tani", body={"addr": "127.0.0.1:22"})["kind"], "ssh")
+        self.answer("tunel_ajan_kaldir", body={})
+        self.assertEqual(self.commands[-1][:3], ["tunel", "DELETE", "/agents/telefon"])
+        rule = {"name": "SSH", "listen_agent": "work", "listen": "127.0.0.1:2222", "target_agent": "work",
+                "target": "127.0.0.1:22", "enabled": False}
+        self.assertEqual(self.answer("tunel_kural_ekle", body=rule)["id"], "r0a1b2c3d")
+        self.answer("tunel_kural_degistir", body=rule)
+        self.assertEqual(self.commands[-1], ["tunel", "PUT", "/rules/r0a1b2c3d", rule])
+        self.answer("tunel_kural_kaldir", body={})
+        self.assertEqual(self.commands[-1][:3], ["tunel", "DELETE", "/rules/r0a1b2c3d"])
         self.stream()
         self.assertEqual(self.covered, {r.name for r in master_api.ROUTES})
         # The starts ran as their own units, nothing else.

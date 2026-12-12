@@ -51,6 +51,10 @@ def enum(*values):
     return {"type": "string", "enum": list(values)}
 
 
+# The tunnel hub's agent names (its ValidAgentName).
+TUNEL_AJAN = {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"}
+
+
 def ref(name):
     return {"$ref": "#/components/schemas/" + name}
 
@@ -175,12 +179,41 @@ SCHEMAS = {
     "WireGuardDns": obj({"dns": STR}),
     "WireGuardKeepalive": obj({"keepalive": INT}),
     "Acik": obj({"on": BOOL}),
+    # DD-299: Tüneller, the tunnel hub's management API passed through (its own field names). An agent
+    # is a machine running Transmitter's agent; a rule (kural) is a tunnel from listen_agent:listen to
+    # target_agent:target.
+    "TunelMerkezi": obj({"version": STR, "hub_url": STR, "fingerprint": STR, "started_at": STR,
+                         "dist_available": BOOL, "agents_registered": INT, "agents_online": INT}),
+    "TunelServisi": obj({"proto": STR, "addr": STR, "process": STR, "container": STR, "kind": STR, "label": STR,
+                         "probed": BOOL}, optional=("process", "container", "kind", "label", "probed")),
+    "TunelAjani": obj({"name": STR, "label": STR, "online": BOOL, "os": STR, "version": STR,
+                       "connected_at": STR, "last_seen": STR, "services": arr(ref("TunelServisi")),
+                       "rule_errors": {"type": "object", "properties": {}, "additionalProperties": STR}, "via": STR, "scanned_at": STR},
+                      optional=("label", "os", "version", "connected_at", "last_seen", "via", "scanned_at")),
+    "TunelKurali": obj({"id": STR, "name": STR, "listen_agent": STR, "listen": STR, "target_agent": STR,
+                        "target": STR, "enabled": BOOL}, optional=("name",)),
+    "TunelKuralGorunumu": obj({"id": STR, "name": STR, "listen_agent": STR, "listen": STR, "target_agent": STR,
+                               "target": STR, "enabled": BOOL, "listen_online": BOOL, "target_online": BOOL,
+                               "error": STR}, optional=("name", "error")),
+    "Tunel": obj({"merkez": ref("TunelMerkezi"), "ajanlar": arr(ref("TunelAjani")),
+                  "kurallar": arr(ref("TunelKuralGorunumu"))}),
+    # A new or reinstalled agent: the install commands with their one-time code (15 minutes); the
+    # agent's token stays on the server.
+    "TunelKurulum": obj({"name": STR, "hub_url": STR, "fingerprint": STR,
+                         "install": obj({"code": STR, "expires_at": STR, "linux": STR, "windows": STR})}),
+    "TunelAjanIstegi": obj({"name": TUNEL_AJAN}),
+    "TunelEtiket": obj({"label": STR}),
+    "TunelTanimaIstegi": obj({"addr": STR}),
+    "TunelTanima": obj({"addr": STR, "kind": STR, "detail": STR}),
+    "TunelKuralIstegi": obj({"name": STR, "listen_agent": TUNEL_AJAN, "listen": STR, "target_agent": TUNEL_AJAN, "target": STR,
+                             "enabled": BOOL}),
 }
 
 # Path parameters ({name} segments); a segment is percent-decoded before its shape is checked.
 PATH_PARAMS = {
     "iface": {"type": "string", "pattern": "^wg[0-9]$"},
     "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"},
+    "kural": {"type": "string", "pattern": "^r[0-9a-f]{8}$"},
 }
 JSON = "application/json"
 
@@ -277,6 +310,28 @@ ROUTES = (
           "Cihaz profili (indirme; gizli anahtarı taşır, yalnız açıkça istenince)", STR, content="text/plain"),
     Route("GET", "/api/konsol/wireguard/nets/{iface}/peers/{name}/qr.png", "wireguard_qr",
           "Cihaz profilinin QR kodu (PNG indirme; gizli anahtarı taşır, yalnız açıkça istenince)", STR, content="image/png"),
+    # DD-299: Tüneller (Bağlantı); every change is the tunnel hub's, the audit line tunel-<verb>.
+    Route("GET", "/api/konsol/tunel", "tunel", "Tünel merkezi: makineler (ajanlar) ve tüneller (kurallar)", ref("Tunel")),
+    Route("POST", "/api/konsol/tunel/ajanlar", "tunel_ajan_ekle",
+          "Yeni makine: kurulum komutları (15 dakikalık tek kullanımlık kodla)", ref("TunelKurulum"),
+          request=ref("TunelAjanIstegi"), status=201),
+    Route("POST", "/api/konsol/tunel/ajanlar/{name}/kur", "tunel_ajan_kur",
+          "Makineyi yeniden kurar: yeni kod ve anahtar; eski anahtar yenisi bağlanınca geçersizleşir",
+          ref("TunelKurulum"), request=ref("Bos"), status=201),
+    Route("POST", "/api/konsol/tunel/ajanlar/{name}/kaldir", "tunel_ajan_kaldir",
+          "Makineyi ve ona bağlı tünelleri siler", ref("Tamam"), request=ref("Bos")),
+    Route("POST", "/api/konsol/tunel/ajanlar/{name}/etiket", "tunel_ajan_etiket",
+          "Makinenin görünen adı (boş: kaldırır)", ref("Tamam"), request=ref("TunelEtiket")),
+    Route("POST", "/api/konsol/tunel/ajanlar/{name}/tara", "tunel_ajan_tara",
+          "Makinedeki dinleyen servisleri yeniden okur", ref("TunelAjani"), request=ref("Bos")),
+    Route("POST", "/api/konsol/tunel/ajanlar/{name}/tani", "tunel_ajan_tani",
+          "Makinedeki bir portun ne olduğunu sorar", ref("TunelTanima"), request=ref("TunelTanimaIstegi")),
+    Route("POST", "/api/konsol/tunel/kurallar", "tunel_kural_ekle", "Yeni tünel", ref("TunelKurali"),
+          request=ref("TunelKuralIstegi"), status=201),
+    Route("POST", "/api/konsol/tunel/kurallar/{kural}", "tunel_kural_degistir",
+          "Tüneli değiştirir, açar ya da kapatır", ref("TunelKurali"), request=ref("TunelKuralIstegi")),
+    Route("POST", "/api/konsol/tunel/kurallar/{kural}/kaldir", "tunel_kural_kaldir", "Tüneli siler", ref("Tamam"),
+          request=ref("Bos")),
 )
 
 

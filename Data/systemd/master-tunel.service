@@ -9,14 +9,12 @@ StartLimitBurst=5
 Type=exec
 DynamicUser=yes
 StateDirectory=__TUNEL_UNIT__
-# Ajanlar yalnız WAN IPv4'ün TUNEL_PORT'una bağlanır; yönetim yalnız loopback'te.
+RuntimeDirectory=__TUNEL_UNIT__
+RuntimeDirectoryMode=0700
+# Ajanlar yalnız WAN IPv4'ün TUNEL_PORT'una bağlanır; yönetim yalnız Unix soketinde (0600, root okur).
 Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__
-Environment=TRANSMITTER_PANEL_LISTEN=127.0.0.1:__TUNEL_PANEL_PORT__
-Environment=TRANSMITTER_PUBLIC_PORT=__TUNEL_PORT__
 Environment=TRANSMITTER_PUBLIC_URL=wss://__WAN_IPV4__:__TUNEL_PORT__
-Environment=TRANSMITTER_PUBLIC_IP_URL=
-Environment=TRANSMITTER_LOCAL_AGENT=
-Environment=TRANSMITTER_DOCKER_SOCK=off
+Environment=TRANSMITTER_MANAGE_SOCKET=__TUNEL_SOCKET__
 Environment=TRANSMITTER_DATA_DIR=/var/lib/__TUNEL_UNIT__
 Environment=TRANSMITTER_DIST_DIR=__TUNEL_LIB_DIR__
 ExecStart=__TUNEL_LIB_DIR__/transmitter-linux-__TUNEL_ARCH__ hub

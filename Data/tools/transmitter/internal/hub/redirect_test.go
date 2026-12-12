@@ -4,45 +4,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 )
-
-// A plain HTTP request on the TLS port is answered with a redirect to the same
-// address over https (so a bare "ip:443" typed into a browser just works).
-func TestPlainHTTPOnTLSPortRedirectsToHTTPS(t *testing.T) {
-	raw, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln := redirectPlainHTTP(raw)
-	defer ln.Close()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			c.Close() // the TLS side is not exercised here
-		}
-	}()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
-	for _, path := range []string{"/", "/agents?x=1"} {
-		resp, err := client.Get("http://" + raw.Addr().String() + path)
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusPermanentRedirect {
-			t.Fatalf("%s: durum %d, 308 bekleniyordu", path, resp.StatusCode)
-		}
-		if want := "https://" + raw.Addr().String() + path; resp.Header.Get("Location") != want {
-			t.Fatalf("%s: Location %q, %q bekleniyordu", path, resp.Header.Get("Location"), want)
-		}
-	}
-}
 
 // A TLS ClientHello (first byte 0x16) is handed through untouched, including
 // the byte that was peeked.
@@ -51,7 +15,7 @@ func TestTLSBytesPassThroughRedirectListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln := redirectPlainHTTP(raw)
+	ln := rejectPlainHTTP(raw)
 	defer ln.Close()
 	got := make(chan string, 1)
 	go func() {
@@ -87,7 +51,7 @@ func TestSilentConnectionDoesNotBlockAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln := redirectPlainHTTP(raw)
+	ln := rejectPlainHTTP(raw)
 	defer ln.Close()
 	go func() {
 		for {
@@ -109,8 +73,8 @@ func TestSilentConnectionDoesNotBlockAccept(t *testing.T) {
 		t.Fatalf("sessiz bağlantı diğerlerini tıkadı: %v", err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusPermanentRedirect || !strings.HasPrefix(resp.Header.Get("Location"), "https://") {
-		t.Fatalf("durum %d Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("durum %d", resp.StatusCode)
 	}
 }
 

@@ -508,18 +508,22 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
 
 ### 3.12 The tunnel hub (Transmitter)
 
-- Transmitter (**DD-299**) is the operator's tunnel: one Go program that is the hub here and an agent on
+- Transmitter (**DD-299**, **DD-300**) is the operator's tunnel: one Go program that is the hub here and an agent on
   each other machine. Agents dial out to the hub and every tunnel runs inside that one connection. Its
   sources are `tools/transmitter/`; `transmitter/` holds the programs built from them (linux amd64/arm64 for
   the server, darwin arm64 and windows amd64 for agents), `SHA256SUMS` and the sources' digest.
 - Stage 6 checks `SHA256SUMS`, places the programs in `TUNEL_LIB_DIR` and runs `master-tunel.service`:
   `DynamicUser`, `CAP_NET_BIND_SERVICE` only, state in `/var/lib/master-tunel`, restarted when a program or
-  the unit changed. Stage 7 needs an answer on both listeners.
+  the unit changed. Stage 7 needs a 404 from the agents' listener and the status from the socket.
 - The hub listens on `WAN_IPV4:TUNEL_PORT` for agents (its own certificate, which an agent pins; no public
-  name) and on `127.0.0.1:TUNEL_PANEL_PORT` for management. It runs no local agent, reads no container
-  socket and does not look up its public address. Until Konsol has the tunnels, management is the hub's own
-  panel through `ssh -L <port>:127.0.0.1:TUNEL_PANEL_PORT`, with the password the hub writes once to its
-  journal on its first start.
+  name), answering only the agent connection, the install scripts and the agent programs. Management is the
+  Unix socket `TUNEL_SOCKET` (0600 in the unit's 0700 runtime folder, no login: only root opens it). The hub
+  has no web panel, password, ACME, move to another server or Docker install command; it runs no local agent,
+  so no tunnel listens on or reaches this server, and it does not look up its public address.
+- Konsol's Bağlantı → Tüneller is its interface (`/api/konsol/tunel`): machines (state, last contact, listening
+  services, a scan, a port probe, a display name, new install commands, removal with the typed word, which
+  takes the machine's tunnels with it) and tunnels (add, edit, switch, remove). A machine's install commands
+  carry a one-time code valid for 15 minutes; its token never reaches the browser.
 - The unit carries `WAN_IPV4`; a changed address needs a re-run.
 
 ---
@@ -618,8 +622,7 @@ Nothing listens on `0.0.0.0` except what the table says; a port number appears o
 | Loopback | File backend `127.0.0.1:FILES_PANEL_PORT` | — |
 | | WebDAV `127.0.0.1:SHARE_PORT` | — |
 | | qBittorrent's interface `127.0.0.1:INDIRME_WEB_PORT` | — |
-| | The tunnel hub's management `127.0.0.1:TUNEL_PANEL_PORT` | — |
-| Unix sockets | Konsol's root backend `PANEL_SOCKET` (0660 root:`CADDY_GROUP`), Caddy's admin `CADDY_ADMIN_SOCKET` | — |
+| Unix sockets | Konsol's root backend `PANEL_SOCKET` (0660 root:`CADDY_GROUP`), Caddy's admin `CADDY_ADMIN_SOCKET`, the tunnel hub's management `TUNEL_SOCKET` (0600) | — |
 
 IPv6 on the WAN admits only SSH, Tailscale's UDP port and ICMPv6 control; Caddy and WebDAV bind IPv4 only.
 WireGuard devices reach no host service at all. There is no NAT discovery, provider port forwarding (the

@@ -13,7 +13,6 @@ import (
 func labelOf(t *testing.T, c *testClient, name string) (string, bool) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/agents", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: c.sid})
 	resp, err := c.srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +34,7 @@ func labelOf(t *testing.T, c *testClient, name string) (string, bool) {
 // The display label is a panel-only name: the agent's internal name (identity,
 // token, rules, its env file) is untouched, so nothing needs reinstalling.
 func TestAgentLabelSetShownAndCleared(t *testing.T) {
-	h := newTestHub(t, Config{LocalAgent: "hub"})
+	h := newTestHub(t, Config{})
 	c := newTestClient(t, h)
 	c.do("POST", "/api/v1/agents", map[string]string{"name": "w1"})
 	if code, out := c.do("PUT", "/api/v1/agents/w1/label", map[string]string{"label": "  İş bilgisayarı (Pardus)  "}); code != http.StatusNoContent {
@@ -43,13 +42,6 @@ func TestAgentLabelSetShownAndCleared(t *testing.T) {
 	}
 	if l, ok := labelOf(t, c, "w1"); !ok || l != "İş bilgisayarı (Pardus)" {
 		t.Fatalf("görünen ad kırpılmış olarak listede olmalı: %q %v", l, ok)
-	}
-	// The built-in agent can be labelled too.
-	if code, _ := c.do("PUT", "/api/v1/agents/hub/label", map[string]string{"label": "VPS"}); code != http.StatusNoContent {
-		t.Fatalf("yerleşik ajan adlandırılabilmeli: %d", code)
-	}
-	if l, _ := labelOf(t, c, "hub"); l != "VPS" {
-		t.Fatalf("yerleşik ajanın görünen adı: %q", l)
 	}
 	// Internal name, token and rules stay as they were.
 	var rec AgentRecord
@@ -72,7 +64,7 @@ func TestAgentLabelSetShownAndCleared(t *testing.T) {
 }
 
 func TestAgentLabelValidation(t *testing.T) {
-	h := newTestHub(t, Config{LocalAgent: "hub"})
+	h := newTestHub(t, Config{})
 	c := newTestClient(t, h)
 	c.do("POST", "/api/v1/agents", map[string]string{"name": "w1"})
 	c.do("POST", "/api/v1/agents", map[string]string{"name": "w2"})
@@ -116,7 +108,7 @@ func TestDeleteAgentDropsLabel(t *testing.T) {
 func TestStateWithoutLabelsLoads(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "state.json")
-	os.WriteFile(p, []byte(`{"admin":{"password_hash":"x"},"agents":[{"name":"w1","token_hash":"h","created_at":"2026-10-24T00:00:00Z"}],"rules":[]}`), 0o600)
+	os.WriteFile(p, []byte(`{"admin":{"password_hash":"x"},"hub_addrs":[{"url":"wss://203.0.113.7:443"}],"agents":[{"name":"w1","token_hash":"h","created_at":"2026-10-24T00:00:00Z"}],"rules":[]}`), 0o600)
 	s, err := OpenStore(p)
 	if err != nil {
 		t.Fatalf("etiketsiz eski durum açılmalı: %v", err)

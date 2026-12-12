@@ -30,9 +30,9 @@ func TestListenConflictVariants(t *testing.T) {
 		{"127.0.0.1:2222", "[::1]:2222", false},
 	}
 	for _, c := range cases {
-		st := &State{Agents: []AgentRecord{{Name: "work"}}, Rules: []proto.Rule{{ID: "r1", Name: "Pardus SSH", ListenAgent: "home", Listen: c.existing}}}
+		st := &State{Agents: []AgentRecord{{Name: "work"}, {Name: "home"}}, Rules: []proto.Rule{{ID: "r1", Name: "Pardus SSH", ListenAgent: "home", Listen: c.existing}}}
 		r := proto.Rule{ListenAgent: "home", Listen: c.add, TargetAgent: "work", Target: "127.0.0.1:22"}
-		err := normalizeRule(st, "home", &r)
+		err := normalizeRule(st, &r)
 		if c.conflict && err == nil {
 			t.Errorf("%s varken %s kabul edildi; çakışma bekleniyordu", c.existing, c.add)
 		}
@@ -47,13 +47,13 @@ func TestListenConflictVariants(t *testing.T) {
 
 // A rule may change its own address, and another agent may use the same port.
 func TestListenConflictSelfAndOtherAgent(t *testing.T) {
-	st := &State{Agents: []AgentRecord{{Name: "work"}}, Rules: []proto.Rule{{ID: "r1", ListenAgent: "home", Listen: "127.0.0.1:2222"}}}
+	st := &State{Agents: []AgentRecord{{Name: "work"}, {Name: "home"}}, Rules: []proto.Rule{{ID: "r1", ListenAgent: "home", Listen: "127.0.0.1:2222"}}}
 	self := proto.Rule{ID: "r1", ListenAgent: "home", Listen: "0.0.0.0:2222", TargetAgent: "work", Target: "127.0.0.1:22"}
-	if err := normalizeRule(st, "home", &self); err != nil {
+	if err := normalizeRule(st, &self); err != nil {
 		t.Fatalf("kural kendi adresini değiştirebilmeli: %v", err)
 	}
 	other := proto.Rule{ListenAgent: "work", Listen: "0.0.0.0:2222", TargetAgent: "home", Target: "127.0.0.1:22"}
-	if err := normalizeRule(st, "home", &other); err != nil {
+	if err := normalizeRule(st, &other); err != nil {
 		t.Fatalf("başka ajanda aynı port serbest olmalı: %v", err)
 	}
 }

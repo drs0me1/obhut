@@ -20,14 +20,13 @@ import (
 // Config is read from the environment by cmd/transmitter (or built by the
 // hub for its embedded local agent).
 type Config struct {
-	HubURL             string // wss://host:port
-	Name               string
-	Token              string
-	Fingerprint        string // "sha256:..." pins the hub certificate
-	InsecureSkipVerify bool   // dev only
-	DockerSock         string // path to docker.sock; "" = auto-detect /var/run/docker.sock, "off" = disabled
-	StateDir           string // where hubs.json (pushed hub addresses) is kept; "" = memory only
-	Logf               func(format string, args ...any)
+	HubURL      string // wss://host:port
+	Name        string
+	Token       string
+	Fingerprint string // "sha256:..." pins the hub certificate
+	DockerSock  string // path to docker.sock; "" = auto-detect /var/run/docker.sock, "off" = disabled
+	StateDir    string // where hubs.json (pushed hub addresses) is kept; "" = memory only
+	Logf        func(format string, args ...any)
 }
 
 func (c *Config) logf(format string, args ...any) {

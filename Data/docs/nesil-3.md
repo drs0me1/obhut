@@ -167,16 +167,16 @@ Phases in order; each leaves the branch installable.
       digests, `master-tunel.service` on `WAN_IPV4:443` and loopback management, the firewall's port, repair,
       health and `sudo obhut` (3.2.0)
 - [ ] **T2 — live.** On the test host: an agent installed from the work machine's console connects to the bare
-      address with the pinned certificate, and a tunnel carries SSH. If the work network refuses it, a public
-      name is the operator's decision
-- [ ] **T3 — trimmed for Obhut.** Removed from the program: its web panel, password and session, the hub's move
-      to another server, ACME, the public-address lookup, the Docker install variant, the development switches
-      (`TRANSMITTER_INSECURE_SKIP_VERIFY`, `TRANSMITTER_BOOTSTRAP_AGENTS`); management on a Unix socket for
-      Konsol's backend
-- [ ] **T4 — Konsol.** A Tüneller tab in Bağlantı (machines, tunnels, the install command, a probe), typed routes
-      in `master_api.py`, Genel's connections card counts the machines online. A tunnel may listen on the
-      Tailscale address in a fixed port range the tailnet allowlist admits; loopback targets on this server are
-      refused
+      address with the pinned certificate (done 2026-12-12: the work machine's agent connected), and a tunnel
+      carries SSH (the operator tests this last)
+- [x] **T3 — trimmed for Obhut.** Removed from the program: its web panel, password and session, the hub's move
+      to another server, ACME, the public-address lookup, the trusted proxy, the Docker install variant, the
+      development switches (`TRANSMITTER_INSECURE_SKIP_VERIFY`, `TRANSMITTER_BOOTSTRAP_AGENTS`); management on
+      a Unix socket for Konsol's backend (3.3.0, DD-300)
+- [x] **T4 — Konsol.** A Tüneller tab in Bağlantı (machines, tunnels, the install command, a probe), typed routes
+      in `master_api.py`, Genel's connections card counts the machines online (3.3.0). Not done: a local agent
+      on this server (a tunnel listening on the Tailscale address in a fixed port range, loopback targets
+      refused) waits for the operator's need
 - [ ] **T5 — the Git server.** Its own decision when the operator asks
 
 ## 9. Open questions

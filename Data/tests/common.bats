@@ -4403,7 +4403,7 @@ EOF
     done
     case "$seen" in *" master_wireguard "*) ;; *) echo "master_wireguard not reached"; return 1 ;; esac
     stage="$(awk '/^stage_4\(\) \{/,/^}$/' "$install")"
-    grep -qF 'for panel_module in master_api master_olaylar master_wireguard; do' <<<"$stage"
+    grep -qF 'for panel_module in master_api master_olaylar master_wireguard master_tunel; do' <<<"$stage"
     # Generation 3: no application engine; the container guard and the bind anchors stay (the firewall applies the guard).
     grep -qF 'atomic_write "$SBIN_DIR/master_container_network.py" 0755 <"$V2_ROOT/panel/master_container_network.py"' <<<"$stage"
     grep -qF 'atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"' <<<"$stage"
@@ -4437,15 +4437,14 @@ EOF
     # No program carries a path of the machine that built it.
     run grep -l -a -e /Users/ -e /home/ "$bin"/transmitter-*
     [ "$status" -ne 0 ]
-    # Stage 6 checks the digests before it places anything; the hub listens on the WAN address only, manages
-    # on loopback, runs no local agent, reads no Docker socket and asks no one for its public address.
+    # Stage 6 checks the digests before it places anything; the hub listens on the WAN address only and is
+    # managed only through its Unix socket; no local agent, Docker socket, panel, password or domain.
     grep -qF 'sha256sum --quiet -c SHA256SUMS' "$install"
     grep -qx '    ensure_tunel "$OS_CHANGED"' "$install"
     grep -qx 'Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__' "$unit"
-    grep -qx 'Environment=TRANSMITTER_PANEL_LISTEN=127.0.0.1:__TUNEL_PANEL_PORT__' "$unit"
-    grep -qx 'Environment=TRANSMITTER_LOCAL_AGENT=' "$unit"
-    grep -qx 'Environment=TRANSMITTER_DOCKER_SOCK=off' "$unit"
-    grep -qx 'Environment=TRANSMITTER_PUBLIC_IP_URL=' "$unit"
+    grep -qx 'Environment=TRANSMITTER_MANAGE_SOCKET=__TUNEL_SOCKET__' "$unit"
+    run grep -E 'TRANSMITTER_(LOCAL_AGENT|DOCKER_SOCK|PANEL_LISTEN|DOMAIN|ADMIN_PASSWORD|TRUSTED_PROXY)' "$unit"
+    [ "$status" -ne 0 ]
     grep -qx 'DynamicUser=yes' "$unit"
     grep -qx 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE' "$unit"
 }
@@ -4516,7 +4515,7 @@ PY
     # On a phone a card cell is a flex column; a long address breaks inside it instead of running over the next.
     awk '/@container \(max-width: 760px\)/,0' "$V2_ROOT/tools/konsol-ui/src/styles/ui.css" |
         awk '/\.data-table td\[data-label\] \{/,/\}/' | grep -q 'overflow-wrap: anywhere;'
-    awk '/\.wg-table td\[data-label\] \{/,/\}/' "$V2_ROOT/tools/konsol-ui/src/styles/wireguard.css" | grep -q 'overflow-wrap: anywhere;'
+    awk '/\.tunnel-table\) td\[data-label\] \{/,/\}/' "$V2_ROOT/tools/konsol-ui/src/styles/wireguard.css" | grep -q 'overflow-wrap: anywhere;'
 }
 
 @test "the release version people see sits beside the build number servers compare (DD-260, DD-292)" {

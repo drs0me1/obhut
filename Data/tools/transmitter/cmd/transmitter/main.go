@@ -1,4 +1,4 @@
-// Command transmitter runs either the hub (web panel + relay) or an agent.
+// Command transmitter runs either the hub (Obhut's tunnel hub, DD-299) or an agent.
 //
 //	transmitter hub      # reads TRANSMITTER_* for the hub
 //	transmitter agent [--env dosya]   # reads TRANSMITTER_* for an agent (optionally from a file)
@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
 
 	"github.com/drs0me1/transmitter/internal/agent"
@@ -54,7 +53,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "kullanım: transmitter hub | agent [--env dosya] | version  (yapılandırma TRANSMITTER_* ortam değişkenleriyle; bkz. README.md)")
+	fmt.Fprintln(os.Stderr, "kullanım: transmitter hub | agent [--env dosya] | version  (yapılandırma TRANSMITTER_* ortam değişkenleriyle)")
 }
 
 func env(key, def string) string {
@@ -65,39 +64,12 @@ func env(key, def string) string {
 }
 
 func runHub(ctx context.Context) error {
-	port, _ := strconv.Atoi(env("TRANSMITTER_PUBLIC_PORT", "443"))
-	domain := os.Getenv("TRANSMITTER_DOMAIN")
-	// A domain means the hub owns 443 itself and is addressed by name.
-	listen, publicURL := ":8443", ""
-	if domain != "" {
-		listen, publicURL = ":443", "wss://"+domain+":443"
-	}
-	publicURL = env("TRANSMITTER_PUBLIC_URL", publicURL)
-	// With a configured address the hub's own public IP is irrelevant, so the
-	// lookup is off unless asked for explicitly.
-	ipURL := "https://api.ipify.org"
-	if publicURL != "" {
-		ipURL = ""
-	}
 	h, err := hub.New(hub.Config{
-		Listen:          env("TRANSMITTER_LISTEN", listen),
-		PanelListen:     os.Getenv("TRANSMITTER_PANEL_LISTEN"),
-		DataDir:         env("TRANSMITTER_DATA_DIR", "data"),
-		AdminPassword:   os.Getenv("TRANSMITTER_ADMIN_PASSWORD"),
-		TLSCert:         os.Getenv("TRANSMITTER_TLS_CERT"),
-		TLSKey:          os.Getenv("TRANSMITTER_TLS_KEY"),
-		LocalAgent:      env("TRANSMITTER_LOCAL_AGENT", "home"),
-		PublicPort:      port,
-		PublicIPURL:     env("TRANSMITTER_PUBLIC_IP_URL", ipURL),
-		PublicURL:       publicURL,
-		Domain:          domain,
-		ACMEEmail:       os.Getenv("TRANSMITTER_ACME_EMAIL"),
-		ACMEDirectory:   os.Getenv("TRANSMITTER_ACME_DIRECTORY"),
-		DistDir:         env("TRANSMITTER_DIST_DIR", "dist"),
-		Image:           env("TRANSMITTER_IMAGE", "ghcr.io/drs0me1/transmitter:"+buildinfo.Version),
-		BootstrapAgents: os.Getenv("TRANSMITTER_BOOTSTRAP_AGENTS"),
-		DockerSock:      os.Getenv("TRANSMITTER_DOCKER_SOCK"),
-		TrustedProxy:    os.Getenv("TRANSMITTER_TRUSTED_PROXY"),
+		Listen:       os.Getenv("TRANSMITTER_LISTEN"),
+		ManageSocket: os.Getenv("TRANSMITTER_MANAGE_SOCKET"),
+		DataDir:      env("TRANSMITTER_DATA_DIR", "data"),
+		PublicURL:    os.Getenv("TRANSMITTER_PUBLIC_URL"),
+		DistDir:      env("TRANSMITTER_DIST_DIR", "dist"),
 	})
 	if err != nil {
 		return err
@@ -119,12 +91,11 @@ func runAgent(ctx context.Context, args []string) error {
 		}
 	}
 	return agent.Run(ctx, agent.Config{
-		HubURL:             os.Getenv("TRANSMITTER_HUB_URL"),
-		Name:               os.Getenv("TRANSMITTER_AGENT_NAME"),
-		Token:              os.Getenv("TRANSMITTER_TOKEN"),
-		Fingerprint:        os.Getenv("TRANSMITTER_HUB_FINGERPRINT"),
-		InsecureSkipVerify: os.Getenv("TRANSMITTER_INSECURE_SKIP_VERIFY") == "1",
-		DockerSock:         os.Getenv("TRANSMITTER_DOCKER_SOCK"),
-		StateDir:           env("TRANSMITTER_STATE_DIR", agent.DefaultStateDir()),
+		HubURL:      os.Getenv("TRANSMITTER_HUB_URL"),
+		Name:        os.Getenv("TRANSMITTER_AGENT_NAME"),
+		Token:       os.Getenv("TRANSMITTER_TOKEN"),
+		Fingerprint: os.Getenv("TRANSMITTER_HUB_FINGERPRINT"),
+		DockerSock:  os.Getenv("TRANSMITTER_DOCKER_SOCK"),
+		StateDir:    env("TRANSMITTER_STATE_DIR", agent.DefaultStateDir()),
 	})
 }

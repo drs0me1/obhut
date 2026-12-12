@@ -7,9 +7,9 @@ import (
 )
 
 func TestNormalizeRule(t *testing.T) {
-	st := &State{Agents: []AgentRecord{{Name: "work"}}, Rules: []proto.Rule{{ID: "r1", ListenAgent: "home", Listen: "127.0.0.1:2322"}}}
+	st := &State{Agents: []AgentRecord{{Name: "work"}, {Name: "home"}}, Rules: []proto.Rule{{ID: "r1", ListenAgent: "home", Listen: "127.0.0.1:2322"}}}
 	ok := proto.Rule{ListenAgent: "home", Listen: ":18080", TargetAgent: "work", Target: "127.0.0.1:80"}
-	if err := normalizeRule(st, "home", &ok); err != nil {
+	if err := normalizeRule(st, &ok); err != nil {
 		t.Fatalf("valid rule rejected: %v", err)
 	}
 	if ok.Listen != "127.0.0.1:18080" {
@@ -23,7 +23,7 @@ func TestNormalizeRule(t *testing.T) {
 		{ListenAgent: "home", Listen: "127.0.0.1:2322", TargetAgent: "work", Target: "h:1"}, // duplicate listen
 	}
 	for i, r := range bad {
-		if err := normalizeRule(st, "home", &r); err == nil {
+		if err := normalizeRule(st, &r); err == nil {
 			t.Errorf("case %d accepted: %+v", i, r)
 		}
 	}

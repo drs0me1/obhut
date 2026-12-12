@@ -24,19 +24,16 @@ func Fingerprint(der []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// loadOrCreateCert uses certFile/keyFile when given, otherwise a self-signed
-// pair under dir/tls (generated on first start).
-func loadOrCreateCert(dir, certFile, keyFile string) (tls.Certificate, string, bool, error) {
+// loadOrCreateCert loads the hub's self-signed pair under dir/tls, generated on first start.
+func loadOrCreateCert(dir string) (tls.Certificate, string, bool, error) {
 	created := false
-	if certFile == "" || keyFile == "" {
-		certFile = filepath.Join(dir, "tls", "cert.pem")
-		keyFile = filepath.Join(dir, "tls", "key.pem")
-		if _, err := os.Stat(certFile); errors.Is(err, os.ErrNotExist) {
-			if err := generateSelfSigned(certFile, keyFile); err != nil {
-				return tls.Certificate{}, "", false, err
-			}
-			created = true
+	certFile := filepath.Join(dir, "tls", "cert.pem")
+	keyFile := filepath.Join(dir, "tls", "key.pem")
+	if _, err := os.Stat(certFile); errors.Is(err, os.ErrNotExist) {
+		if err := generateSelfSigned(certFile, keyFile); err != nil {
+			return tls.Certificate{}, "", false, err
 		}
+		created = true
 	}
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {

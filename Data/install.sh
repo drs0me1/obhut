@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.12-v2-285"
+V2_VERSION="2026.12.12-v2-286"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.2.0"
+OBHUT_SURUM="3.3.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -102,7 +102,7 @@ INDIRME_WEB_PORT=$INDIRME_WEB_PORT
 INDIRME_TORRENT_PORT=$INDIRME_TORRENT_PORT
 TUNEL_UNIT=$TUNEL_UNIT
 TUNEL_PORT=$TUNEL_PORT
-TUNEL_PANEL_PORT=$TUNEL_PANEL_PORT
+TUNEL_SOCKET=$TUNEL_SOCKET
 TUNEL_LIB_DIR=$TUNEL_LIB_DIR
 DOWNLOADS_UID=$DOWNLOADS_UID
 DOWNLOADS_GID=$DOWNLOADS_GID
@@ -825,9 +825,9 @@ stage_4() {
     # DD-233: Konsol'un "Güncelle" düğmesi: sürüm denetimi (arka uç) ve işi yürüten root aracı.
     atomic_write "$SBIN_DIR/master_update.py" 0755 <"$V2_ROOT/panel/master_update.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
-    # DD-259: Konsol'un rota tablosu ve canlı olaylar; DD-271: WireGuard (arka uç yükler).
+    # DD-259: Konsol'un rota tablosu ve canlı olaylar; DD-271: WireGuard; DD-299: tüneller (arka uç yükler).
     local panel_module
-    for panel_module in master_api master_olaylar master_wireguard; do
+    for panel_module in master_api master_olaylar master_wireguard master_tunel; do
         atomic_write "$SBIN_DIR/$panel_module.py" 0755 <"$V2_ROOT/panel/$panel_module.py"
         [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
     done
@@ -1275,7 +1275,7 @@ ensure_share() {
 
 # DD-299: tünel merkezi (Transmitter hub). Program ve ajanlara verilen programlar TUNEL_LIB_DIR'e yazılır,
 # birim doğrudan UNIT_DIR'e işlenir; program, ajan programları ya da birim değişince servis yeniden başlar.
-# Hub WAN IPv4'ün TUNEL_PORT'unda dinler (güvenlik duvarı açar), yönetimi yalnız loopback'tedir.
+# Hub WAN IPv4'ün TUNEL_PORT'unda dinler (güvenlik duvarı açar), yönetimi yalnız TUNEL_SOCKET'tedir.
 ensure_tunel() {
     local changed="${1:-0}" arch f
     case "$OS_ARCH" in
@@ -1291,7 +1291,7 @@ ensure_tunel() {
     render_template "$V2_ROOT/systemd/master-tunel.service" "$UNIT_DIR/$TUNEL_UNIT.service" 0644 \
         TUNEL_UNIT="$TUNEL_UNIT" \
         TUNEL_PORT="$TUNEL_PORT" \
-        TUNEL_PANEL_PORT="$TUNEL_PANEL_PORT" \
+        TUNEL_SOCKET="$TUNEL_SOCKET" \
         TUNEL_LIB_DIR="$TUNEL_LIB_DIR" \
         TUNEL_ARCH="$arch" \
         WAN_IPV4="$WAN_IPV4"
@@ -1377,13 +1377,13 @@ verify_indirme() {
         die "İndirme: indir.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
 }
 
-# DD-299: tünel merkezi hem ajan ucunda (WAN_IPV4:TUNEL_PORT) hem yönetimde (loopback) TLS ile yanıt verir.
+# DD-299: tünel merkezi ajan ucunda (WAN_IPV4:TUNEL_PORT, TLS; ajan yolu dışı 404) ve yönetim soketinde yanıt verir.
 verify_tunel() {
     local _ a="" b=""
     for _ in $(seq 1 20); do
-        a="$(http_code -k "https://$WAN_IPV4:$TUNEL_PORT/api/v1/health")"
-        b="$(http_code -k "https://127.0.0.1:$TUNEL_PANEL_PORT/api/v1/me")"
-        [[ "$a" != 000 && "$b" != 000 ]] && systemctl is-active --quiet "$TUNEL_UNIT.service" && return 0
+        a="$(http_code -k "https://$WAN_IPV4:$TUNEL_PORT/")"
+        b="$(http_code --unix-socket "$TUNEL_SOCKET" "http://tunel/api/v1/status")"
+        [[ "$a" == 404 && "$b" == 200 ]] && systemctl is-active --quiet "$TUNEL_UNIT.service" && return 0
         sleep 1
     done
     die "Tünel merkezi yanıt vermedi (ajan ucu HTTP $a, yönetim HTTP $b)"

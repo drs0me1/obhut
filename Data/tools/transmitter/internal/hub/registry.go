@@ -12,8 +12,7 @@ import (
 
 // AgentConn is one live agent session.
 type AgentConn struct {
-	Name  string
-	Local bool
+	Name string
 
 	sess *yamux.Session
 
@@ -21,7 +20,6 @@ type AgentConn struct {
 	ctrl        *proto.Stream
 	os, version string
 	via         string // hub address the agent dialed (hello)
-	addrsAcked  bool   // agent confirmed the last hub_addrs push
 	services    []proto.Service
 	scannedAt   time.Time                 // last services report; zero = never
 	scanWait    chan struct{}             // closed by the next services report
@@ -35,7 +33,6 @@ type AgentConn struct {
 type AgentInfo struct {
 	Name        string            `json:"name"`
 	Label       string            `json:"label,omitempty"` // display name set in the panel
-	Local       bool              `json:"local"`
 	Online      bool              `json:"online"`
 	OS          string            `json:"os,omitempty"`
 	Version     string            `json:"version,omitempty"`
@@ -44,7 +41,6 @@ type AgentInfo struct {
 	Services    []proto.Service   `json:"services"`
 	RuleErrors  map[string]string `json:"rule_errors"`
 	Via         string            `json:"via,omitempty"`
-	AddrsAcked  bool              `json:"addrs_acked"`
 	ScannedAt   *time.Time        `json:"scanned_at,omitempty"` // last scan report; absent = not scanned since connecting
 }
 
@@ -60,8 +56,8 @@ func (a *AgentConn) info() AgentInfo {
 		svcs = []proto.Service{}
 	}
 	c, l := a.connectedAt, a.lastSeen
-	info := AgentInfo{Name: a.Name, Local: a.Local, Online: true, OS: a.os, Version: a.version,
-		ConnectedAt: &c, LastSeen: &l, Services: svcs, RuleErrors: errs, Via: a.via, AddrsAcked: a.addrsAcked}
+	info := AgentInfo{Name: a.Name, Online: true, OS: a.os, Version: a.version,
+		ConnectedAt: &c, LastSeen: &l, Services: svcs, RuleErrors: errs, Via: a.via}
 	if sa := a.scannedAt; !sa.IsZero() {
 		info.ScannedAt = &sa
 	}
@@ -101,10 +97,8 @@ func (r *Registry) Set(ac *AgentConn) {
 	r.mu.Lock()
 	old := r.agents[ac.Name]
 	r.agents[ac.Name] = ac
-	if !ac.Local {
-		r.remoteEver = true
-		r.lastRemoteSeen = time.Now()
-	}
+	r.remoteEver = true
+	r.lastRemoteSeen = time.Now()
 	r.mu.Unlock()
 	if old != nil && old != ac {
 		old.sess.Close()
@@ -117,9 +111,7 @@ func (r *Registry) Remove(ac *AgentConn) {
 	defer r.mu.Unlock()
 	if r.agents[ac.Name] == ac {
 		delete(r.agents, ac.Name)
-		if !ac.Local {
-			r.lastRemoteSeen = time.Now()
-		}
+		r.lastRemoteSeen = time.Now()
 	}
 }
 
@@ -146,12 +138,7 @@ func (r *Registry) Online() map[string]*AgentConn {
 func (r *Registry) RemoteStats() (ever bool, lastSeen time.Time, onlineRemote int) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, a := range r.agents {
-		if !a.Local {
-			onlineRemote++
-		}
-	}
-	return r.remoteEver, r.lastRemoteSeen, onlineRemote
+	return r.remoteEver, r.lastRemoteSeen, len(r.agents)
 }
 
 // Broadcast sends m to every connected agent.
@@ -169,52 +156,24 @@ func (r *Registry) CloseAll() {
 }
 
 // Infos merges registered agents with live sessions into a sorted list.
-func (r *Registry) Infos(registered []AgentRecord, localName string) []AgentInfo {
+func (r *Registry) Infos(registered []AgentRecord) []AgentInfo {
 	live := r.Online()
 	var out []AgentInfo
 	seen := map[string]bool{}
-	add := func(name string, local bool) {
-		if seen[name] {
-			return
-		}
-		seen[name] = true
-		if a := live[name]; a != nil {
-			out = append(out, a.info())
-			return
-		}
-		out = append(out, AgentInfo{Name: name, Local: local, Services: []proto.Service{}, RuleErrors: map[string]string{}})
-	}
-	if localName != "" {
-		add(localName, true)
-	}
 	for _, rec := range registered {
-		add(rec.Name, false)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Local != out[j].Local {
-			return out[i].Local
+		if seen[rec.Name] {
+			continue
 		}
-		return out[i].Name < out[j].Name
-	})
+		seen[rec.Name] = true
+		if a := live[rec.Name]; a != nil {
+			out = append(out, a.info())
+			continue
+		}
+		out = append(out, AgentInfo{Name: rec.Name, Services: []proto.Service{}, RuleErrors: map[string]string{}})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	if out == nil {
 		out = []AgentInfo{}
 	}
 	return out
-}
-
-// AckedCount reports how many remote agents acknowledged the last hub_addrs
-// push, and how many are online.
-func (r *Registry) AckedCount() (acked, online int) {
-	for _, a := range r.Online() {
-		if a.Local {
-			continue
-		}
-		online++
-		a.mu.Lock()
-		if a.addrsAcked {
-			acked++
-		}
-		a.mu.Unlock()
-	}
-	return acked, online
 }

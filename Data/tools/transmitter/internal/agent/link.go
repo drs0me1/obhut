@@ -65,8 +65,7 @@ type discard struct{}
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
 // tlsConfig pins the hub certificate by SHA-256 fingerprint when one is
-// configured; otherwise it falls back to normal CA verification (or none,
-// for development).
+// configured; otherwise it falls back to normal CA verification.
 func tlsConfig(cfg Config) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
 	switch {
@@ -86,8 +85,6 @@ func tlsConfig(cfg Config) (*tls.Config, error) {
 			}
 			return nil
 		}
-	case cfg.InsecureSkipVerify:
-		tc.InsecureSkipVerify = true
 	}
 	return tc, nil
 }

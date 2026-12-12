@@ -1953,6 +1953,659 @@
           }
         }
       }
+    },
+    "/api/konsol/tunel": {
+      "get": {
+        "operationId": "tunel",
+        "summary": "Tünel merkezi: makineler (ajanlar) ve tüneller (kurallar)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tunel"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar": {
+      "post": {
+        "operationId": "tunel_ajan_ekle",
+        "summary": "Yeni makine: kurulum komutları (15 dakikalık tek kullanımlık kodla)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelKurulum"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunelAjanIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar/{name}/kur": {
+      "post": {
+        "operationId": "tunel_ajan_kur",
+        "summary": "Makineyi yeniden kurar: yeni kod ve anahtar; eski anahtar yenisi bağlanınca geçersizleşir",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelKurulum"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bos"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar/{name}/kaldir": {
+      "post": {
+        "operationId": "tunel_ajan_kaldir",
+        "summary": "Makineyi ve ona bağlı tünelleri siler",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bos"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar/{name}/etiket": {
+      "post": {
+        "operationId": "tunel_ajan_etiket",
+        "summary": "Makinenin görünen adı (boş: kaldırır)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunelEtiket"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar/{name}/tara": {
+      "post": {
+        "operationId": "tunel_ajan_tara",
+        "summary": "Makinedeki dinleyen servisleri yeniden okur",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelAjani"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bos"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/ajanlar/{name}/tani": {
+      "post": {
+        "operationId": "tunel_ajan_tani",
+        "summary": "Makinedeki bir portun ne olduğunu sorar",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelTanima"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunelTanimaIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/kurallar": {
+      "post": {
+        "operationId": "tunel_kural_ekle",
+        "summary": "Yeni tünel",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelKurali"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunelKuralIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/kurallar/{kural}": {
+      "post": {
+        "operationId": "tunel_kural_degistir",
+        "summary": "Tüneli değiştirir, açar ya da kapatır",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "kural",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^r[0-9a-f]{8}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunelKurali"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunelKuralIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/tunel/kurallar/{kural}/kaldir": {
+      "post": {
+        "operationId": "tunel_kural_kaldir",
+        "summary": "Tüneli siler",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "kural",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^r[0-9a-f]{8}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bos"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3758,6 +4411,368 @@
         },
         "required": [
           "on"
+        ],
+        "additionalProperties": false
+      },
+      "TunelMerkezi": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "hub_url": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "dist_available": {
+            "type": "boolean"
+          },
+          "agents_registered": {
+            "type": "integer"
+          },
+          "agents_online": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "hub_url",
+          "fingerprint",
+          "started_at",
+          "dist_available",
+          "agents_registered",
+          "agents_online"
+        ],
+        "additionalProperties": false
+      },
+      "TunelServisi": {
+        "type": "object",
+        "properties": {
+          "proto": {
+            "type": "string"
+          },
+          "addr": {
+            "type": "string"
+          },
+          "process": {
+            "type": "string"
+          },
+          "container": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "probed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proto",
+          "addr"
+        ],
+        "additionalProperties": false
+      },
+      "TunelAjani": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "os": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TunelServisi"
+            }
+          },
+          "rule_errors": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "via": {
+            "type": "string"
+          },
+          "scanned_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "online",
+          "services",
+          "rule_errors"
+        ],
+        "additionalProperties": false
+      },
+      "TunelKurali": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "listen_agent": {
+            "type": "string"
+          },
+          "listen": {
+            "type": "string"
+          },
+          "target_agent": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "listen_agent",
+          "listen",
+          "target_agent",
+          "target",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "TunelKuralGorunumu": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "listen_agent": {
+            "type": "string"
+          },
+          "listen": {
+            "type": "string"
+          },
+          "target_agent": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "listen_online": {
+            "type": "boolean"
+          },
+          "target_online": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "listen_agent",
+          "listen",
+          "target_agent",
+          "target",
+          "enabled",
+          "listen_online",
+          "target_online"
+        ],
+        "additionalProperties": false
+      },
+      "Tunel": {
+        "type": "object",
+        "properties": {
+          "merkez": {
+            "$ref": "#/components/schemas/TunelMerkezi"
+          },
+          "ajanlar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TunelAjani"
+            }
+          },
+          "kurallar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TunelKuralGorunumu"
+            }
+          }
+        },
+        "required": [
+          "merkez",
+          "ajanlar",
+          "kurallar"
+        ],
+        "additionalProperties": false
+      },
+      "TunelKurulum": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "hub_url": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "install": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string"
+              },
+              "linux": {
+                "type": "string"
+              },
+              "windows": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "expires_at",
+              "linux",
+              "windows"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "hub_url",
+          "fingerprint",
+          "install"
+        ],
+        "additionalProperties": false
+      },
+      "TunelAjanIstegi": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "TunelEtiket": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "TunelTanimaIstegi": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "addr"
+        ],
+        "additionalProperties": false
+      },
+      "TunelTanima": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "addr",
+          "kind",
+          "detail"
+        ],
+        "additionalProperties": false
+      },
+      "TunelKuralIstegi": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "listen_agent": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          },
+          "listen": {
+            "type": "string"
+          },
+          "target_agent": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          },
+          "target": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "listen_agent",
+          "listen",
+          "target_agent",
+          "target",
+          "enabled"
         ],
         "additionalProperties": false
       }

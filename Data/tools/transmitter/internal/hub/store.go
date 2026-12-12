@@ -29,12 +29,8 @@ const tokenGrace = 15 * time.Minute
 
 // State is everything the hub persists.
 type State struct {
-	Admin struct {
-		PasswordHash string `json:"password_hash"`
-	} `json:"admin"`
-	Agents   []AgentRecord   `json:"agents"`
-	Rules    []proto.Rule    `json:"rules"`
-	HubAddrs []proto.HubAddr `json:"hub_addrs,omitempty"` // fallback addresses pushed to agents
+	Agents []AgentRecord `json:"agents"`
+	Rules  []proto.Rule  `json:"rules"`
 	// Labels are panel-only display names keyed by agent name. The name itself
 	// is the agent's identity (token, rules, its env file) and never changes.
 	Labels map[string]string `json:"labels,omitempty"`

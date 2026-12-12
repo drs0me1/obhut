@@ -64,16 +64,13 @@ func (h *Hub) handleStream(ac *AgentConn, st *yamux.Stream) {
 func (h *Hub) serveControl(ac *AgentConn, s *proto.Stream, hello proto.Msg) {
 	ac.mu.Lock()
 	ac.ctrl = s
-	ac.os, ac.version, ac.via, ac.addrsAcked = hello.OS, hello.Version, hello.Via, false
+	ac.os, ac.version, ac.via = hello.OS, hello.Version, hello.Via
 	ac.connectedAt, ac.lastSeen = time.Now(), time.Now()
 	ac.mu.Unlock()
 	log.Printf("ajan bağlandı: %s (%s, %s)", ac.Name, hello.OS, hello.Version)
 	if err := s.Send(proto.Msg{T: proto.TRules, Rules: h.store.Rules()}); err != nil {
 		ac.sess.Close()
 		return
-	}
-	if addrs := h.currentHubAddrs(); len(addrs) > 0 && !ac.Local {
-		s.Send(proto.Msg{T: proto.THubAddrs, HubAddrs: addrs})
 	}
 	for {
 		var m proto.Msg
@@ -96,10 +93,6 @@ func (h *Hub) serveControl(ac *AgentConn, s *proto.Stream, hello proto.Msg) {
 			ac.mu.Unlock()
 		case proto.TProbeResult:
 			h.recordProbe(ac, m)
-		case proto.THubAddrsOK:
-			ac.mu.Lock()
-			ac.addrsAcked = true
-			ac.mu.Unlock()
 		case proto.TRuleError:
 			ac.mu.Lock()
 			if ac.ruleErrors == nil {

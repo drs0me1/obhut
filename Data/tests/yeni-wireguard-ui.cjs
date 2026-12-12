@@ -76,6 +76,8 @@ const data = {
   bekleyen: { bekleyen: null },
   etkinlik: { items: [] },
   adlar: names(),
+  tunel: { merkez: { version: "79cf36f85b31", hub_url: "wss://203.0.113.10:443", fingerprint: "sha256:ab", started_at: "2026-12-12T00:00:00Z",
+    dist_available: true, agents_registered: 0, agents_online: 0 }, ajanlar: [], kurallar: [] },
 };
 
 let expectedFailures = [];
@@ -831,10 +833,10 @@ const panel = (page) => page.locator(".modal-sheet");
     page = await open();
     await page.goto(url("#/baglanti"));
     assert.equal(await page.locator("main h1").innerText(), "Bağlantı");
-    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale, WireGuard ve yerel adlar.");
+    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale, WireGuard, yerel adlar ve tüneller.");
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Bağlantı"]);
     const vpnTabs = page.getByRole("tablist", { name: "Bağlantı bölümleri" }).getByRole("tab");
-    assert.deepEqual(await vpnTabs.allInnerTexts(), ["Tailscale", "WireGuard", "Yerel adlar"]);
+    assert.deepEqual(await vpnTabs.allInnerTexts(), ["Tailscale", "WireGuard", "Yerel adlar", "Tüneller"]);
     assert.equal(await page.getByRole("tab", { selected: true }).innerText(), "Tailscale");
     // Tailscale: the check's state in words, its detail, the addresses and the two names, read-only.
     const ts = page.getByTestId("tailscale-tab");
@@ -881,6 +883,9 @@ const panel = (page) => page.locator(".modal-sheet");
     await page.waitForURL((u) => u.hash === WG);
     await page.locator('tr[data-cihaz="iphone"]').waitFor();
     await page.keyboard.press("End");
+    await page.waitForURL((u) => u.hash === "#/baglanti?sekme=tuneller");
+    await page.getByTestId("tunnels").waitFor();
+    await page.keyboard.press("ArrowLeft");
     await page.waitForURL((u) => u.hash === "#/baglanti?sekme=adlar");
     await page.getByTestId("local-names").waitFor();
     await page.keyboard.press("Home");

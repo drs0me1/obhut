@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.3.0] — 2026-12-12
+
+Build v2-286: the tunnels in Konsol (DD-300).
+
+- Bağlantı has a fourth tab, Tüneller: the tunnel hub's address, the machines with their state, last contact and
+  listening services (read again, or asked what a port is), and the tunnels with their route and state. A
+  machine is added with its install commands for Linux, macOS and Windows (a one-time code for 15 minutes),
+  given a new install command or a display name, or removed with the typed word together with its tunnels. A
+  tunnel is added (also straight from a machine's service), edited, switched on or off and removed.
+- Genel's Bağlantı card counts the machines online and the tunnels on.
+- The hub is trimmed for Obhut: its own web panel, password and sessions, moving the hub to another server,
+  Let's Encrypt, the public-address lookup, the built-in local agent and the Docker install command are gone. It is managed only through
+  a Unix socket that only root opens (`TUNEL_SOCKET`); the loopback management port is gone. Agents already
+  installed keep working.
+
 ## [3.2.0] — 2026-12-12
 
 Build v2-285, the first step of bringing the operator's tunnel into Obhut (DD-299).

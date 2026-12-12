@@ -173,12 +173,12 @@
 }
 
 @container (max-width: 920px) {
-  .wg-table,
-  .wg-table tbody {
+  :is(.wg-table, .tunnel-table),
+  :is(.wg-table, .tunnel-table) tbody {
     display: block;
   }
 
-  .wg-table thead {
+  :is(.wg-table, .tunnel-table) thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -187,7 +187,7 @@
     white-space: nowrap;
   }
 
-  .wg-table tbody tr {
+  :is(.wg-table, .tunnel-table) tbody tr {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
     gap: 10px 16px;
@@ -195,29 +195,29 @@
     border-bottom: 1px solid var(--line-soft);
   }
 
-  .wg-table tbody tr:last-child {
+  :is(.wg-table, .tunnel-table) tbody tr:last-child {
     border-bottom: 0;
   }
 
-  .wg-table td,
-  .wg-table tbody th {
+  :is(.wg-table, .tunnel-table) td,
+  :is(.wg-table, .tunnel-table) tbody th {
     min-width: 0;
     padding: 0;
     border: 0;
     background: none;
   }
 
-  .wg-table .col-main,
-  .wg-table .col-act {
+  :is(.wg-table, .tunnel-table) .col-main,
+  :is(.wg-table, .tunnel-table) .col-act {
     grid-column: 1 / -1;
   }
 
-  .wg-table .col-act {
+  :is(.wg-table, .tunnel-table) .col-act {
     width: auto;
     white-space: normal;
   }
 
-  .wg-table td[data-label] {
+  :is(.wg-table, .tunnel-table) td[data-label] {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -225,14 +225,14 @@
     overflow-wrap: anywhere;
   }
 
-  .wg-table td[data-label]::before {
+  :is(.wg-table, .tunnel-table) td[data-label]::before {
     content: attr(data-label);
     color: var(--muted);
     font-size: 12px;
     font-weight: 600;
   }
 
-  .wg-table .row-actions {
+  :is(.wg-table, .tunnel-table) .row-actions {
     flex-wrap: wrap;
     justify-content: flex-start;
   }

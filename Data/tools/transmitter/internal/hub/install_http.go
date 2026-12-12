@@ -41,11 +41,8 @@ const txPinSource = `using System;using System.Net.Http;using System.Security.Cr
 	`return new HttpClient(h);}}`
 
 // pinHex is the certificate fingerprint agents pin, in the form the
-// PowerShell helper compares against; "" when agents see a CA certificate.
+// PowerShell helper compares against.
 func (h *Hub) pinHex() string {
-	if !h.pinsOwnCert() {
-		return ""
-	}
 	return strings.ToUpper(strings.TrimPrefix(h.fp, "sha256:"))
 }
 
@@ -69,11 +66,9 @@ func readSums(dir string) (map[string]string, error) {
 
 func (h *Hub) installData(e installEntry) installData {
 	sums, _ := readSums(h.cfg.DistDir) // missing dist: the script explains it
-	ip, _, _ := h.reach.snapshot()
-	hubURL, _ := h.hubURL(ip)
 	return installData{
-		HubURL: hubURL, HTTPSURL: h.httpsURL(),
-		Name: e.Agent, Token: e.Token, Fingerprint: h.agentFingerprint(), CurlFlags: h.curlFlags(),
+		HubURL: h.hubURL(), HTTPSURL: h.httpsURL(),
+		Name: e.Agent, Token: e.Token, Fingerprint: h.fp, CurlFlags: h.curlFlags(),
 		PinHex: h.pinHex(), PinSource: txPinSource,
 		Version: buildinfo.Version, Sums: sums,
 	}
@@ -86,7 +81,7 @@ func (h *Hub) lookupInstall(w http.ResponseWriter, r *http.Request, code string)
 	if ok {
 		return e, true
 	}
-	if !h.limiter.Allow("install:" + h.clientIP(r)) {
+	if !h.limiter.Allow("install:" + clientIP(r)) {
 		http.Error(w, "çok fazla deneme; bir dakika bekleyin", http.StatusTooManyRequests)
 		return installEntry{}, false
 	}

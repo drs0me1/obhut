@@ -20,11 +20,8 @@ func newRuleID() string {
 // normalizeRule validates r against the known agents and fills defaults.
 // An empty listen host becomes 127.0.0.1 so a rule never binds all
 // interfaces by accident.
-func normalizeRule(st *State, localAgent string, r *proto.Rule) error {
+func normalizeRule(st *State, r *proto.Rule) error {
 	known := func(name string) bool {
-		if name == localAgent && name != "" {
-			return true
-		}
 		for _, a := range st.Agents {
 			if a.Name == name {
 				return true

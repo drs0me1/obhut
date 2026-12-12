@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -130,38 +129,12 @@ func TestAgentsListIsClassified(t *testing.T) {
 func firstService(h *Hub, name string) (proto.Service, bool) {
 	var recs []AgentRecord
 	h.store.View(func(st *State) { recs = st.Agents })
-	for _, a := range h.reg.Infos(recs, h.cfg.LocalAgent) {
+	for _, a := range h.reg.Infos(recs) {
 		if a.Name == name && len(a.Services) > 0 {
 			return a.Services[0], true
 		}
 	}
 	return proto.Service{}, false
-}
-
-// Behind a trusted reverse proxy every request arrives from 127.0.0.1; the
-// loopback-only health endpoint must judge the real client address.
-func TestHealthDeniedBehindProxyForRemoteClient(t *testing.T) {
-	h := newTestHub(t, Config{TrustedProxy: "127.0.0.1"})
-	c := newTestClient(t, h)
-	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/health", nil)
-	req.Header.Set("X-Forwarded-For", "203.0.113.7")
-	resp, err := c.srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode == 200 {
-		t.Fatalf("vekil arkasında uzak istemciye health açık olmamalı: %d", resp.StatusCode)
-	}
-	req, _ = http.NewRequest("GET", c.srv.URL+"/api/v1/health", nil) // no XFF: genuinely local
-	resp, err = c.srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("yerel istemciye health açık olmalı: %d", resp.StatusCode)
-	}
 }
 
 // Denetle: the hub sends one TScan and answers with the agent's report.
