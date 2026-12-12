@@ -1,14 +1,12 @@
-/* Sistem (DD-258, DD-266; A7, DD-293: health and repair, updates with the applications' image updates, the account, the
-   server, İşlem geçmişi) and Gelişmiş (K8: Caddy, DNS, the firewall's technical rules), and the shell's "Çıkış yap". Shared pieces are in ui.css and pages.css; colours only from tokens.css. */
+/* Sistem (DD-258, DD-266; A7: health and repair, Obhut's update, the server) and İndirme (DD-295). Shared pieces are
+   in ui.css and pages.css; colours only from tokens.css. */
 
 /* ---- the pages */
-.system-page,
-.advanced-page {
+.system-page {
   gap: 16px;
 }
 
-.system-tab,
-.advanced-tab {
+.system-tab {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -16,7 +14,7 @@
 }
 
 .system-tab > .card,
-.advanced-tab > .card {
+.indirme-page > .card {
   padding: 18px 20px;
   border-radius: var(--r-lg);
 }
@@ -135,150 +133,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- Hesap */
-.account-form {
-  max-width: 440px;
-}
-
-/* ---- Güncellemeler: Obhut and the applications' image updates side by side, stretched; the applications whose image
-   has an update */
-.updates-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-}
-
-.update-apps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.update-app {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}
-
-.update-app .cell-stack {
-  min-width: 0;
-}
-
-/* ---- İşlem geçmişi */
-.audit-table .audit-line {
-  overflow-wrap: anywhere;
-}
-
-.audit-failed .audit-line {
-  color: var(--danger-ink);
-}
-
-.audit-table time {
-  white-space: nowrap;
-}
-
-/* ---- the shell's "Çıkış yap" (an open internet session only) */
-.side-signout {
-  width: calc(100% - 20px);
-  margin: 4px 10px 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  text-align: left;
-}
-
-/* ---- Gelişmiş */
-.advanced-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 12px;
-}
-
-.route-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.route-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
-  overflow-wrap: anywhere;
-}
-
-.route-path {
-  color: var(--ink-2);
-}
-
-.route-arrow {
-  color: var(--muted);
-}
-
-.technical-card {
-  gap: 10px;
-  padding: 14px 20px;
-  border-radius: var(--r-lg);
-}
-
-.technical-card summary {
-  padding: 12px 0;
-  color: var(--ink-2);
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.technical-card:not([open]) {
-  gap: 0;
-}
-
-.rule-spec {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.raw-files {
-  min-width: 0;
-}
-
-.raw-count {
-  font-weight: 500;
-}
-
-.raw-file {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.raw-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.raw-path {
-  min-width: 0;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-
-.raw-text {
-  max-height: 420px;
-  white-space: pre;
-}
-
 .badges {
   display: flex;
   flex-wrap: wrap;
@@ -292,15 +146,35 @@
 
 @media (max-width: 760px) {
   .system-tab > .card,
-  .advanced-tab > .card {
+  .indirme-page > .card {
     padding: 16px;
   }
+}
 
-  .repair-step {
-    grid-template-columns: minmax(0, 1fr);
-  }
+/* ---- İndirme: the state line, the image check's line (its height kept, so the answer moves nothing), the digest
+   with its copy button, the journal and the read error with its retry */
+.indirme-line {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
 
-  .advanced-tools {
-    justify-content: space-between;
-  }
+.indirme-check {
+  min-height: 1.6em;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.indirme-digest,
+.indirme-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.indirme-log {
+  max-height: min(60vh, 520px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

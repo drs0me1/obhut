@@ -23,5 +23,5 @@ real server the way an operator gets it: `kur.sh` with the tree as an archive (`
   the repository, and keep host addresses out of commits and messages.
 - The archive takes `kur.sh`'s own list of runtime items, so it never holds the Git-ignored installer inputs.
 - After it ends, check what the change was for (Konsol at `http://panel.<domain>` over Tailscale, journals over
-  `ssh nrm`) and report what was actually run and the real outcome. Test applications made for the check are
-  removed again with their data unless the user wants them kept.
+  `ssh nrm`) and report what was actually run and the real outcome. Test shares, WireGuard devices and
+  downloads made for the check are removed again unless the user wants them kept.

@@ -15,6 +15,8 @@ before any write, on a server that holds generation 2.
   when asked. Its interface is `http://indir.<domain>` on the tailnet, behind the same device check as Konsol and
   with no sign-in of its own. The torrent port (TCP and UDP 6881) is closed at install; a switch opens it on the
   server's internet address and closes it again. `sudo obhut indirme durum|baslat|durdur|yeniden-baslat|torrent-ac|torrent-kapat`.
+- Dosyalar: "Buraya çıkar" opens a RAR archive (also a multipart one, from its first part) next to itself, as a
+  background job. A password-protected archive is refused; the archive is kept (DD-296).
 - The application engine is gone: the Compose and Kubernetes readers, the inspector, the generator, the
   application records and their workers, the loopback pool, drafts, jobs and image cleanup, and Podman's API
   socket with Konsol's live container events. The container guard and the bind anchors stay.
@@ -26,8 +28,17 @@ before any write, on a server that holds generation 2.
   WebDAV on the WAN and no public sign-in or socket budgets. Folder shares are on the tailnet only.
 - The firewall is fixed: the rule editor and its operator rules are removed. The tailnet allowlist stays at the
   head of INPUT.
+- Konsol has five sections and opens on Genel: Genel, İndirme, Dosyalar, Bağlantı (Tailscale, WireGuard and Yerel
+  adlar) and Sistem. Genel shows what needs attention, each with a link to where it is settled, the download
+  service, the open shares, the connections and the server; it runs nothing itself. On a phone the bottom bar
+  holds all five sections and the "Daha fazla" sheet is gone (DD-298). Generation 2's Genel Bakış, Uyarılar,
+  Uygulamalar, Uygulama ekle, Podman and Erişim are removed; every text that named "Konsol → WireGuard" or
+  "Erişim → Yerel adlar" now names "Konsol → Bağlantı → …".
 - Sistem dosyaları (the root file view, its unit and socket), İşlem geçmişi, Gelişmiş and Erişim's read model are
   removed.
+- Konsol has a new look, Sakin: white cards grouped on a grey ground, one blue accent, tinted buttons and tabs as
+  a segmented control, in both themes. It uses the device's own type faces, so it loads no font (DD-297).
+- A WireGuard network can no longer take the download service's ports (the web interface's and the torrent port).
 - `sudo obhut` keeps `durum`, `denetle`, `onar`, `guncelle` and `geri-al`; `hesap`, `uygulama` and `erisim` are
   removed. Denetle ve onar no longer checks the system files unit, the account folder or Podman's API socket.
 

@@ -2,10 +2,11 @@
      absent or no longer listed), so a reload or a shared link opens the same tab. One tab stop: ←/→ move and
      choose, Home/End go to the ends. A tab may carry a second line (`hint`, e.g. a network's "2/3 bağlı").
      The `after` slot follows the last tab (an "Ağ ekle", moving on as tabs are added) and the `end` slot keeps
-     to the right of the strip ("Adres aç"). The list may change while shown. The panel below shows the chosen
-     tab's content (the default slot gets its id). -->
+     to the right of the strip ("Adres aç"). The list may change while shown. A narrow strip scrolls sideways
+     and keeps the chosen tab in view. The panel below shows the chosen tab's content (the default slot gets
+     its id). -->
 <script setup lang="ts">
-import { ref, useId } from "vue";
+import { nextTick, onMounted, ref, useId, watch } from "vue";
 import { useQueryParam } from "../../query";
 import type { TabItem } from "./types";
 
@@ -21,6 +22,20 @@ const base = useId();
 const tabId = (id: string) => `${base}-sekme-${id}`;
 const panelId = `${base}-panel`;
 const buttons = ref<HTMLButtonElement[]>([]);
+const strip = ref<HTMLElement | null>(null);
+
+/** Scrolls the strip sideways (never the page) so that the chosen tab is in view. */
+function reveal(): void {
+  const s = strip.value;
+  const b = buttons.value.find((x) => x.dataset.sekme === active.value);
+  if (!s || !b) return;
+  const sr = s.getBoundingClientRect();
+  const br = b.getBoundingClientRect();
+  if (br.left < sr.left) s.scrollLeft -= sr.left - br.left;
+  else if (br.right > sr.right) s.scrollLeft += br.right - sr.right;
+}
+onMounted(reveal);
+watch(active, () => void nextTick(reveal));
 
 function onKeydown(event: KeyboardEvent, index: number): void {
   const n = props.tabs.length;
@@ -41,7 +56,7 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 <template>
   <div class="tabs">
     <div class="tabs-bar" :class="{ 'tabs-bar-end': $slots.end || $slots.after }">
-      <div class="tablist" role="tablist" :aria-label="label">
+      <div ref="strip" class="tablist" role="tablist" :aria-label="label">
         <button
           v-for="(t, i) in tabs"
           :id="tabId(t.id)"

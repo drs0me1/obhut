@@ -7,7 +7,7 @@ Type=oneshot
 ExecStart=/usr/bin/python3 __SBIN_DIR__/master_settings.py --state __STATE_FILE__ guard
 UMask=0077
 Environment=PYTHONDONTWRITEBYTECODE=1
-# A pending access row's rollback may restart a container and wait for it (master_settings ERISIM_SECONDS).
+# A rollback may restart services and wait for them.
 TimeoutStartSec=1200
 StandardOutput=null
 # DD-181: PID 1's start/finish lines for each run stay out of the journal; the helper's

@@ -17,8 +17,7 @@
                       width follows its longest line, so at some width it is a pixel too wide by chance.
    Truncation with an ellipsis is intentional and only counted (`shortened`). Hidden, screen-reader-only,
    inert and decorative (SVG) elements and the content of a closed <details> are skipped. Pure measurement:
-   changes nothing on the page. The suites run it on every screenshot (yeni-harness.cjs); giris-ui.cjs at each
-   of its widths. */
+   changes nothing on the page. The suites run it on every screenshot (yeni-harness.cjs). */
 
 function measure() {
   const vw = document.documentElement.clientWidth, vh = innerHeight;
@@ -188,8 +187,6 @@ function measure() {
 /** Audits the page at its own size and, with `widths`, at each of those widths (the viewport is restored). */
 async function audit(page, widths = []) {
   const original = page.viewportSize();
-  // The phone menu belongs to the phone layout and closes on a wider window (MenuSheet): keep to phones then.
-  if (await page.locator(".layer-sheet").count()) widths = widths.filter((w) => w <= 760);
   const focused = await page.evaluateHandle(() => document.activeElement);
   const results = [{ ...(await page.evaluate(measure)) }];
   for (const width of widths) {

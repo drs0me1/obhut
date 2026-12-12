@@ -24,6 +24,87 @@ Konsol's single-container definitions and adoption, Yayınla and the manual
 phase 6; live entries that still mention them end with a note naming what no
 longer applies and which entry replaced it.
 
+Generation 3 (DD-295, plan: [`nesil-3.md`](nesil-3.md)) removed the application
+engine, the internet side (public names, certificates, the shares' WAN scope),
+the Konsol account, Sistem dosyaları, the firewall rule editor and the Podman,
+Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
+container. Entries that only described those moved to the archive in its phase 6;
+live entries that still mention them end with a "Generation 3 (DD-295)" note.
+
+### DD-298: Konsol's five sections: Genel first, VPN renamed Bağlantı (v2-283, 3.0.0)
+
+- **Why:** in the same demo the operator chose five sections over four (2026-12-12). With four, a phone reached
+  the resources, the server's facts and the version only through the "Daha fazla" sheet, and nothing showed the
+  download service, the open shares and the connections together. "VPN" also named only half of what the
+  section holds: Tailscale is how the operator reaches the server, and Yerel adlar are names, not a tunnel.
+- **What:** Genel is the first page (`/` and any other address open it, the manifest's `start_url` is
+  `/#/genel`, the head's home link goes there). It reads what other pages already read, and adds no route:
+  Dikkat lists the health checks that are not ok, each with a link to the tab that settles it (Tailscale,
+  Depolama, Sunucu, İndirme for the download unit, else Sağlık); İndirme's state and torrent port with
+  "qBittorrent'i aç"; the open shares; Tailscale and WireGuard (networks open, devices connected); the
+  resources, the server's facts and the version. It runs nothing: every action stays on its own page, with its
+  confirmation. The phone's bottom bar is the five sections and the "Daha fazla" sheet is removed. VPN is
+  Bağlantı (`#/baglanti`); `#/vpn` lands on Genel like any other unknown address, and every operator text says
+  "Konsol → Bağlantı → …".
+- **Against DD-285:** that entry removed a Dikkat card because it repeated the top bar's count. The count still
+  opens Sistem → Sağlık; Genel's list is the same checks with the place each one is settled, on the page that
+  replaces the phone's sheet. The sidebar keeps its resources and server cards (`server.ts` computes them for
+  both).
+- **Not taken from the demo:** a list of every device (Tailscale's peers and the torrents need new root routes)
+  and its tab order inside sections.
+- **Tests:** the landing page, Genel's list and links, its cards and no action at 1440 and 390, five labels in
+  the bottom bar at 320, `#/vpn` landing on Genel, the Bağlantı tabs.
+
+### DD-297: Konsol's Sakin look; the device's own type faces, no font (v2-283, 3.0.0)
+
+- **Why:** the operator compared three looks in a clickable demo (Sinema, Sakin, Pano) and chose Sakin: the
+  settings app's language, quiet and familiar, which suits a console opened now and then.
+- **What:** `tokens.css` carries the palette for both themes: white surfaces grouped on a grey ground (black and
+  Apple's dark greys in dark), one blue accent, a green switch. Buttons are tinted fills with the accent as text;
+  cards have no outline; tabs are a segmented control; the sidebar marks the open section with a white pill;
+  titles are larger. Components still use only the tokens; the layout, sections and controls are unchanged, and
+  the Sistem / Açık / Koyu choice stays. Every text pair was measured at 4.5:1 or more and an off switch's track
+  at 3:1 (the demo's own blue and green fell short and were darkened).
+- **Type:** headings ask for `ui-rounded` (SF Pro Rounded where the browser offers it, Safari) and fall back to the
+  system face, the body is the system face. Outfit and its licence are removed, so the page fetches no font: the
+  CSP drops `font-src 'self'` (fonts fall back to `default-src 'none'`), and the installer places no `.woff2` or
+  `.txt` file. The wordmark is drawn as outlines (DD-256) and does not change; the Ô mark keeps its colours.
+- **Not taken from the demo here:** its five sections (DD-298), the unified device list and the resources that
+  need new routes.
+
+### DD-296: RAR archives are extracted in Dosyalar with unar, inside the Files service (v2-283, 3.0.0)
+
+- **Why:** downloads often arrive as RAR archives and the media player cannot open them; the operator asked for
+  extraction as part of generation 3 (N6). DD-267 had removed the earlier ZIP/RAR jobs with their non-free
+  `unrar` source.
+- **The tool:** `unar` (with `lsar`), from the distribution's own repository, so stage 1 adds no package source.
+  Measured on the test host (Debian 13, unar 1.10.8) against `7zip` (no RAR codec: "Unsupported Method") and
+  `bsdtar`: unar and bsdtar both opened RAR5, a three-part RAR5 archive and Turkish file names, and both stopped
+  on a password-protected archive (data-encrypted and header-encrypted); unar says so in words this backend can
+  pass on. Through this backend's own code, inside the unit's sandbox, unar also opened a RAR4 archive, a RAR4
+  set with old-style volume names (`.rar`, `.r00`, `.r01`: started from the `.rar`), a 2.4 GB archive and
+  archives with 512 MB and 1 GB dictionaries.
+- **How:** `POST /api/extract` in `master-files-panel` checks first and writes nothing on a refusal: a regular
+  `.rar` file, the first part of a multipart set, `lsar -j` readable, not encrypted, at most
+  `EXTRACT_MAX_ENTRIES` entries, the listed size within the disk reserve (DD-180). The job then runs in the
+  background, one at a time: unar extracts into a hidden staging folder beside the archive, every link and
+  special file is removed, and the single item unar leaves (it wraps several top-level items in one folder) is
+  renamed to a free name next to the archive. The staging folder is removed whatever happens; the archive is
+  never deleted. `GET /api/extract` is the job's state.
+- **Bounds:** the tools run as the service does (the downloads uid inside the unit's sandbox: no network but
+  loopback, write access only to the user area; checked on the test host with the unit's properties). They get
+  the directory as their working directory by descriptor, never a path. An archive's listed sizes need not be
+  true: `RLIMIT_FSIZE` caps every extracted file at the room the disk has above the reserve, and the reserve is
+  checked again every two seconds while the tool runs. A six-hour limit ends a stuck job. The modes an archive
+  carries are not kept (folders 0775, files 0664). A password is never asked for or stored.
+- **Memory:** unar holds the archive's dictionary in memory and shares the unit's limit. Measured: at
+  `MemoryMax=512M` a 512 MB dictionary got unar killed, and systemd's default `OOMPolicy=stop` took the whole
+  Files service down with it. The unit is now `MemoryMax=1536M` (a 1 GB dictionary extracts) with
+  `OOMPolicy=continue`: past the limit only the tool dies and the job reports that the memory was not enough.
+- **Packages:** unar brings the GNUstep runtime; its `gdomap.service` stays disabled and listens on nothing
+  (checked on the test host).
+- **Shortcut:** a service restart during a job leaves its `.cikar-…` folder for the operator to delete.
+
 ### DD-295: Generation 3 is a download server; qBittorrent is the base's one container (v2-283, 3.0.0)
 
 - **Why:** on 2026-12-11 the operator described what the server is for (qBittorrent, its downloads shared over
@@ -63,7 +144,7 @@ longer applies and which entry replaced it.
 - **Why:** the operator found Konsol blind to Podman: it knew only what it installed, did not notice changes made
   in Podman itself and could not act on a container installed another way. They asked for a Podman dashboard in
   the spirit of Portainer and Podman Desktop, and decided on 2026-10-29 that Obhut has full authority: it manages
-  and removes every container on the server (plan: `docs/podman-live-plan.md`, step 1 of that direction). The
+  and removes every container on the server (plan: `docs/archive/podman-live-plan.md`, step 1 of that direction). The
   test host showed, before this build, that a `podman run -p 18080:80` on Podman's default network answered from
   the internet: the guard covered only Konsol's bridges and Netavark's DNAT passes the host's input rules.
 - **The socket (amends DD-208):** stages 1 and 7 enable `podman.socket` (`PODMAN_SOCKET`, root only) and check
@@ -114,6 +195,8 @@ longer applies and which entry replaced it.
   refused, the guard's first rule and its fail-closed WAN interface, Erişim's closed cell; in Konsol the actions
   by owner and state with their bodies, the removal dialog, a Podman event reading the list again, the container
   page and its log.
+- **Generation 3 (DD-295, 2026-12-11):** the Podman API socket, the `podman` topic and the management of every
+  container are gone; the guard's drop of WAN connections DNAT'd to anything but Konsol's bridges remains.
 
 ### DD-293: Sistem → Sağlık shows only what needs attention (v2-281, 2.1.0)
 
@@ -181,59 +264,8 @@ longer applies and which entry replaced it.
 - **Tests:** the sidebar's and the menu sheet's eight sections, Erişim's four tabs, Genel's card link, the
   palette's "wireguard", the WireGuard suite at `#/wireguard` (its head and sidebar entry, "Daha fazla" marked on
   a phone, no reads once another page is shown) and the bats checks of the texts.
-
-### DD-290: No container is taken over; Podman lists the others without a filter of their own (v2-279)
-
-- **Why:** the operator asked what "Obhut dışı" in the Podman section means and wanted applications installed
-  only from within Obhut: the "Var olan konteyner" source of Uygulama ekle and the section's "Obhut dışı"
-  filter removed (2026-10-20).
-- **What:** Uygulama ekle has three sources: a file, an `https` address, an image name (K2 without its fourth).
-  Removed (rebuild ground rule 2): the source kind `konteyner` (`KaynakTuru`, `KaynakKonteyner`, `kaynak.json`'s
-  and the detail's `koken.konteyner`), the list's `kaynaklar` (`UygulamaKaynagi`), the draft from
-  `podman inspect`, the worker's takeover (stopping the old container, copying its named volumes into the new
-  folders, removing it once the application was ready, starting it again on a rollback), the plan's `kaynak`
-  refusal and its warning, and `podman inspect` and `podman volume inspect` from the commands the install plan
-  may run (only the takeover ran them). A request naming `konteyner` is refused by the route table (400); a
-  record holding it fails closed like any unknown kind (no migration, K1). The test host's two applications
-  came from files (checked 2026-10-20).
-- **Podman:** a container Obhut did not install stays in the list, read-only, with who runs it ("Yalnız Podman
-  çalıştırıyor", "Başka bir yönetici çalıştırıyor", "Kaydı yok"): it takes CPU, memory and disk, and hiding it
-  would hide that. The containers summary keeps "Obhut'un" alone and the "Obhut dışı" filter (`?suzgec=disari`)
-  is gone; an old address opens Tümü. Obhut still never starts, stops or removes such a container. The rule is
-  Konsol's: root can still run `podman run` on the server.
-- **Amends:** K2 (DD-274, DD-276) and DD-289.
-- **Tests:** a request and a draft naming `konteyner` refused; the list carries no sources; the add page's three
-  sources; the Podman summary, filters and owner text.
-- **Note (DD-294):** Obhut now starts, stops and removes such containers (the operator's decision of 2026-10-29);
-  they still never become applications.
-
-### DD-289: Podman is a section of its own; what nothing uses is removed from its list (v2-276)
-
-- **Why:** the operator wanted Gelişmiş's Podman tab redesigned as a dashboard and moved into the sidebar as its
-  own section, and the cleanup merged into the lists it removes from: no Temizlik card and no "Temizlenebilir"
-  summary, unused images, volumes and networks marked in their own list, ticked and removed, the page compact
-  (2026-10-19, after an approved mockup).
-- **What:** `#/podman` (PodmanPage), under Uygulamalar in the sidebar and in the phone's "Daha fazla". Four
-  summaries: the runtime, the containers (running of all, unhealthy, Obhut's and the others), their CPU and memory
-  summed against the server's memory, and what Podman takes on disk by kind. Every container of
-  `konteynerler/liste` read-only (the reply carried them already, no page showed them): state with health,
-  restarts and exit code, image, CPU, memory with a bar, uptime, published ports; an application's leads to its
-  page, one Obhut does not manage says who runs it (the cleanup's `yonetici`), filtered in the address
-  (`?suzgec=`). Then the images (one row per ID with every name), volumes, networks and the folders removed
-  applications left, in tabs (`?kaynak=`): what the cleanup's read model offers carries "Kullanılmayan" and a
-  tick, the ticks stay across the tabs, and "Seçilenleri kaldır…" is K8's job unchanged (the typed word, the
-  dialog naming each item, each checked again right before it goes). An item the cleanup offers but the list did
-  not name (the list could not be read) is still offered. Gelişmiş keeps Caddy, DNS and the technical firewall and
-  has no write. The routes stay (`gelismis/temizlik` is the cleanup's path); the job and the audit kind say
-  "Podman".
-- **Storage by kind:** `storage.types` of `konteynerler/liste` is `podman system df`'s rows (Images, Containers,
-  Local Volumes) with their count, active count, size and reclaimable bytes; `storage.size` stays their sum.
-- **Tests:** the summaries, the containers' order, owners and filter, images grouped by ID, the ticks across tabs
-  and the exact body, the job's end, nothing to remove, a failed read; the backend's kinds; no Podman tab in
-  Gelişmiş and the sidebar's seven sections.
-- **Note (DD-290):** the "Obhut dışı" filter and summary row are removed; such containers stay in the list.
-- **Note (DD-294):** the containers are no longer read-only: each has its actions and its own page, and says who
-  runs it from the list itself (the cleanup's `konteynerler`/`yonetici` are gone).
+- **Generation 3 (DD-295, 2026-12-11):** WireGuard is a tab of VPN beside Tailscale and Yerel adlar
+  (nesil-3.md 4.2); its routes are unchanged.
 
 ### DD-288: Erişim has no Tailscale tab; its facts in Sistem → Sunucu, its key warning in Uyarılar (v2-276)
 
@@ -249,6 +281,9 @@ longer applies and which entry replaced it.
   (rebuild ground rule 2). `?sekme=tailscale` opens Genel like any unknown tab.
 - **Tests:** the card's link and target, the Sunucu facts, the key warning's levels and order, the old address
   opening Genel.
+- **Generation 3 (DD-295, 2026-12-11):** Erişim is gone; Tailscale is a tab of VPN (nesil-3.md 4.2). The
+  backend gives the Tailscale addresses (`kaynaklar`) and Tailscale's health check, not the device's name or
+  exit-node state.
 
 ### DD-287: Genel Bakış is the applications; resources in the sidebar; no WAN rate, each application's totals instead (v2-275)
 
@@ -264,6 +299,8 @@ longer applies and which entry replaced it.
   counters are the host's view since the bridge came up: a restart that makes the bridge again starts them over.
 - **Tests:** the list's footnote and its absence without a rate; the totals from the counters; the sidebar's
   cards at the foot; no network card and no `ag` reads.
+- **Generation 3 (DD-295, 2026-12-11):** Genel Bakış is gone (nesil-3.md section 5) and İndirme is the first
+  page; whether the sidebar keeps its resources and server cards is the interface's phase 3.
 
 ### DD-286: Genel Bakış: resources and the network first, no access summary, the server in the sidebar (v2-274)
 
@@ -275,6 +312,8 @@ longer applies and which entry replaced it.
   internet IPv4 addresses, then the version line. `internetOpenings` went with the summary; `accessCounts`
   stays for Erişim's head. Amends DD-267's Genel Bakış and DD-285's "no Dikkat card".
 - **Tests:** the cards' order, no summary, the sidebar's facts.
+- **Generation 3 (DD-295, 2026-12-11):** Genel Bakış is gone (nesil-3.md section 5) and İndirme is the first
+  page; whether the sidebar keeps its resources and server cards is the interface's phase 3.
 
 ### DD-285: Uyarılar is a page behind the top bar's count; Genel Bakış carries no Dikkat card (v2-273)
 
@@ -289,119 +328,8 @@ longer applies and which entry replaced it.
   choice; the page's "Geri" returns.
 - **Tests:** the page's list, order, links and calm state, the chip's address from any page, the sidebar's
   current entry; the Erişim warnings' links from the page.
-
-### DD-284: "Doğrudan port", the applications list's server → container mapping, one row per application in Genel (v2-271)
-
-- **Why:** the operator found "Ham" meaningless ("Ham 8092 · Tailscale" in Uygulamalar said nothing about what
-  reaches what), asked for ports to be named by their protocol and the list to show server port → container port
-  as a mapping, Erişim → Genel to stop repeating an application's name on every port's row, and a folder opened
-  from an application's Depolama to have a way back (2026-10-19).
-- **The word:** the row kind DD-275 calls a *raw port* in English is "doğrudan port" in Turkish: the port
-  published as itself, directly, with no Caddy row. One word everywhere (the row's kind, Adresler' "Doğrudan
-  portlar", the inspector's question, the plan's lines, the errors); the protocol is always beside it in the port
-  itself ("8092/tcp", "9000/UDP"), so the label never repeats it. The row's number field is "Sunucu portu" (the
-  port opened on the server). The API keeps `tur: "ham"`, `use: "raw"` and the ids: a word for people, not a
-  schema change.
-- **The list's mapping (`accessMap`):** for each access row of the application, the addresses and ports of its
-  Tailscale and internet cells, straight from Erişim's read model and in the cells' colours (so the list and
-  Erişim → Genel never disagree), beside the container port (`anahtar`'s port; its service when the application
-  has more than one). The loopback pool port is left out: it is Caddy's, shown on the application's Erişim. The
-  two halves are one grid per cell with the header's labels in the same columns, so they line up whatever an
-  entry's height; on a phone each container port goes under its addresses. The update column went: a newer image
-  is the page's (Özet) and the Dikkat filter's, and the column was "—" for most rows.
-- **One row per application in Genel:** the rows stay per port in the read model (DD-275: the row is the model;
-  Adresler, the palette, the counts and `obhut erisim liste` read them); the table merges them on the client: the
-  ports under the name, each cell every port's addresses with the state that matters most (a fault, else open),
-  a warning from any of them. The name leads to the row in Adresler when there is one port, and to the
-  application's own Erişim tab when there are more, since Adresler' panel is one row's.
-- **"Geri" and "Genel Bakış" on every page:** the shell's page head starts with them, before the title or an
-  application's trail; "Geri" is the browser's back (the router keeps the page before in the history entry, so
-  the button is disabled on a direct open), "Genel Bakış" the section the sidebar's home icon names. First only
-  Dosyalar asked for them (a folder opened from an application's Depolama); the operator wanted them as the
-  standard of every window (v2-272).
-- **Tests:** the wording in every suite; the mapping's entries, colours and container ports, no chips and no
-  update column; the merged rows, their ports line, links and cells; the way back from a folder.
-
-### DD-283: An access row's panel opens under its own row (v2-270)
-
-- **Why:** in Erişim → Adresler "Ayrıntı" opened the row's form in a sheet from the right, away from the row and
-  over the page; the operator asked for it to open as a card under its own row, open and close there, and only
-  for the row chosen (2026-10-18), as long flows already left side sheets (DD-279).
-- **What:** the row's panel (`AccessRowPanel`, the former sheet) is a table row under the row, in both tables
-  (Adresler and Doğrudan portlar), as one tinted block with it. It is a compact card, not the sheet moved down: the
-  row's facts on one line beside the close button (the row above names it, so the title is for screen readers,
-  except "Adres aç"), the fields side by side like the row's own columns (Tailscale name | Tailscale port |
-  internet name; scope | host port), flat, short hints, notices across the width, and "Adresi kaldır" or "Adres
-  aç" at the start of the actions (the plan says what they do). The card gives the table's columns none of its
-  width (`contain: inline-size`), so opening it never reflows the rows. "Ayrıntı" (and a raw row's "Adres aç") opens and
-  closes it (`aria-expanded`, a chevron); choosing another row moves it there; a switch or a scope of the table
-  opens it with its change made, as before. `?satir=` and `?kip=adres-ac` still name it, so every link into a row
-  (Genel Bakış, the matrix, the firewall's locked rows, Yerel adlar, an application's page, the palette) opens
-  it under its row. The other Erişim tabs keep their sheets.
-- **The panel in the page (`InlinePanel`):** the sheet's parts without a layer: the page is not inert. When it
-  opens, its row and the panel come into view (the row at the top when both do not fit; scroll margins keep them
-  clear of a phone's bars) and the focus goes to its first field; when a step replaces the focused control (the
-  form → the plan) the focus comes back into the panel; Esc and "Kapat" close it and the focus returns to the
-  row's "Ayrıntı". `SettingsPlanSheet` renders either form (`inline`).
-- **What a sheet gave for free, kept:** while an apply runs (a service restart can take minutes) the table's
-  switches, scopes and buttons wait (`busy`), so the panel is not moved away from its running apply; while the
-  panel holds a change, closing the browser tab asks first and a new Konsol build waits (DD-280), which the modal
-  surface did before.
-- **Tests:** the panel under its row, one at a time, opened and closed by "Ayrıntı", moved by another row, Esc
-  and the focus back; every flow of the row (closings straight to the plan, openings with their field, the
-  long apply, the refusal, Adres aç with another port) in the panel; on a phone under its card at 390 and 320.
-
-### DD-282: An application's page says what its processes run as (v2-268)
-
-- **Why:** a root start with a writable `/srv` folder carries the inspector's warning that the container "may write
-  files the Files account cannot open unless it switches to its own user", and the service card said only "kendi
-  kullanıcısına geçebilir". Whether it did switch was not known; the operator asked to see it (2026-10-18).
-- **What is read:** for each running service, every process of the container's own cgroup (its init's
-  `/proc/<pid>/cgroup`, the subtree's `cgroup.procs`, as DD-215's listening sockets) with its effective user
-  (`/proc/<pid>/status`) and command name; one entry per user, the others before root, at most three command names
-  each. The name for a uid comes from the container's own `/etc/passwd`, opened through `/proc/<pid>/root` without
-  following a link inside the container (an image could point it at a host file). Rootful Podman without a user
-  namespace: the container's uid is the host's. Unknown stays unknown (`null`).
-- **Not `podman top`:** it joins the container's namespaces, which the backend's `RestrictNamespaces` forbids
-  (the same reason DD-263 reads cgroup files instead of `podman stats`); `/proc` is readable (no `ProtectProc`).
-- **The warning now:** each `/srv` warning (a root start, or a direct start as another user) carries a sentence
-  about the present: still root (files under `/srv` belong to root), switched to the Files account
-  (`DOWNLOADS_UID`: what it writes opens in Dosyalar; settled, the card turns into a note) or another uid (Dosyalar
-  may not open its files); the root processes left (an init) are counted. The warning itself and the list's count
-  stay as the definition gives them.
-- **The service card:** "Root başladı · abc olarak çalışıyor", "Root olarak çalışıyor" or the direct start, and a
-  "Süreçler" line per user with its commands; the definition's own wording (Tanım) says how it starts.
-- **Tests:** the reader on a fixture `/proc` and cgroup tree (a link in the container's `/etc` is not followed), the
-  warning's sentences, the detail reading only running containers by their own process; the page's pill, process
-  lines and both warning states at 1440, 390 and 320.
-
-### DD-281: Removing an application leaves nothing behind unless asked (v2-266)
-
-- **Why:** the operator removed an application and found its data folder (kept by default, K9) and its image
-  (left for Gelişmiş's cleanup) still on the server, besides job records holding its container's lines. A full scan
-  of the test host found nothing else: record, Quadlet and systemd units, containers, pod, bridge, Podman secrets,
-  bind anchors, Caddy sites, dnsmasq names, iptables and the container guard's nft rules all went. The operator
-  decided that a removal cleans everything by default (2026-10-18).
-- **Data:** Konsol's removal dialog now deletes the data by default; the typed application name stays the
-  confirmation (an irreversible action, rebuild.md ground rule 7). "Verileri sakla" keeps the folder for a
-  reinstall under the same name; Gelişmiş's cleanup still offers such a folder. The request is unchanged
-  (`veri: sil|sakla`, `onay` for `sil`); only the default moved.
-- **Images:** each image the record pinned goes after the record does, with the cleanup's own checks (no other
-  record names it, no container in any state comes from it, never `--force`). One that stays is a line of the job's
-  log, never its failure: the application is gone either way, and the cleanup offers the image later.
-- **Job records:** with the data, the application's earlier records in `KONTEYNER_STATE_DIR/operations/` go (a
-  failed install's record holds its container's own lines); the removal's own record stays, and İşlem geçmişi
-  keeps its lines (who did what, when). Records of an application that was never installed go after 30 days
-  (DD-280).
-- **systemd's memory:** a unit whose file went stays listed while it is failed (a container killed because it would
-  not stop in time, one that never came up), so a removal, an install's rollback and an edit that drops a service
-  reset the failed state of their units (`systemctl reset-failed`, never a job failure). Found on the test host: a
-  removed application's service showed as `not-found failed` in `systemctl --failed`.
-- **Left on purpose:** `/srv` folders an application used (the operator's), İşlem geçmişi, and the journal, which
-  rotates.
-- **Tests:** the worker's removal (an unused image goes, one a container uses stays and is named, the data and the
-  job records go with `sil` and only this application's, every unit's failed state reset), a rollback's and an
-  edit's reset; the removal dialog's default, focus and texts; live on the test host.
+- **Generation 3 (DD-295, 2026-12-11):** nesil-3.md section 5 drops Uyarılar as a page of its own where Sistem
+  → Sağlık covers it; the interface's phase 3 decides.
 
 ### DD-280: An open Konsol notices a new build (v2-265)
 
@@ -426,43 +354,6 @@ longer applies and which entry replaced it.
   start stopped, as the code already did, and the documents say so.
 - **Tests:** `yeni-ui.cjs` (a new number alone changes nothing; new files show the notice and reload the page;
   with something entered it waits, above Uygulama ekle's head); the worker's masking and pruning.
-
-### DD-279: Uygulama ekle is a full-window page; an install shows its own log (v2-264)
-
-- **Why:** on the test host a Compose file whose image starts as root and switches to the user its `PUID`/`PGID`
-  name was installed with the direct start as `1000:1000`. The image's init stopped at once ("/run belongs to
-  uid 0 instead of 1000 …"), the install was rolled back as it should be, and the side sheet showed one line
-  below the plan; the operator could not tell what happened. The operator asked for a full-window add flow and a
-  log that shows the install as it runs (2026-10-18).
-- **The page:** `#/uygulama-ekle` (route meta `full`; under `#/uygulamalar/` it would be an application named
-  `ekle`). The shell drops its sidebar, page head and bottom bar there and keeps only the pending-change banner,
-  since a change waiting for its confirmation must stay in sight. Four steps: Kaynak (the sources beside the
-  chosen one; a file can be dropped), Denetçi (on a wide screen the file beside the questions, each pane
-  scrolling on its own; on a phone one of the two; the questions grouped by service; the question in hand lights
-  its line, a click on a marked line shows its question, "Bekleyene git"), Plan (what the install creates beside
-  its order) and Kurulum (the job's log, its result and the way on). The sheet and its `?ekle=1` are gone.
-- **Leaving:** with something entered, leaving asks inside Konsol too (DD-266 asked only when the tab closes), since
-  a page this size holds more work; leaving a running install does not stop it (İşlemler follows it); a
-  finished install stays on its log until the operator moves on.
-- **The job's log:** the worker's record carries `gunluk` (`t`, `tur` of `adim`/`bilgi`/`cikti`/`hata`/`tamam`,
-  `ileti`; the newest 300 lines of at most 400 characters). Every step is a line, facts are lines (an image
-  pinned, a service running), and a failed job says why once. Konsol reads the record every second
-  (`GET konteynerler/islem`); the event stream's İşlemler is unchanged.
-- **A container's own lines:** an install whose container does not come up adds that container's last 20 lines
-  since the job began (`journalctl CONTAINER_NAME=…`) before its rollback removes the unit, so the reason
-  survives the rollback. Each secret value the job holds is masked first, so the operator's values never reach
-  the record. Only the install does this: after any other failed job the application is still there and its
-  Günlük shows the same journal. Lines an application prints about itself (its own generated password, say) are
-  what Günlük shows too; the record is root's (0600) like the journal.
-- **The usual reason, said:** a direct start that stops at once adds that such an image may start as root and
-  switch to its own user, and the record names that start question (`soru: start:<service>`); the page offers
-  "Başlatma sorusuna dön" with every answer kept. The inspector says the same before the install when a service
-  without `user:` and without added capabilities has `PUID` in its environment (with `PGID`); its suggestion
-  stays the root start. This reads the file's own words; no image or application is named.
-- **Tests:** the worker's log, its order, the masking, the cap, no journal read for other jobs; the inspector's
-  `PUID`; the three affected Konsol suites with the layout audit at 1440, 390 and 320.
-- **Amended in v2-265 (DD-280):** the masking works on the raw output (a multi-line secret line by line too);
-  records older than 30 days go when a job begins; any job whose direct start stopped names its question.
 
 ### DD-278: The rebuild's phase 6: documents, sweep and back doors (v2-261)
 
@@ -520,6 +411,8 @@ longer applies and which entry replaced it.
   28 screen states read clean at 390 and 1440 px in both themes. One fix came out of it: an edit's plan listed
   every service's start mode as a change ("Değişir" for direct → direct); it now lists only real changes, so
   an unchanged definition plans nothing.
+- **Generation 3 (DD-295, 2026-12-11):** the documents describe generation 3 since its phase 6; the fixes
+  listed hold where their feature remains.
 
 ### DD-277: The last 1.x release points to the clean-install generation (v2-260, 1.2.0)
 
@@ -609,6 +502,8 @@ longer applies and which entry replaced it.
   `#/uygulama-ekle` with a fourth step, Kurulum, that shows the install job's log.
 - **Note (DD-290):** Uygulama ekle has three sources; "Var olan konteyner" is removed.
 - **Note (DD-291):** WireGuard is a section of its own (`#/wireguard`), no longer Erişim's tab.
+- **Generation 3 (DD-295, 2026-12-11):** the sections it built are gone or replaced (nesil-3.md 4.2: İndirme,
+  Dosyalar, VPN, Sistem); the per-application rates are gone.
 
 ### DD-275: The rebuild's phase 4: access rows (v2-258)
 
@@ -690,163 +585,9 @@ longer applies and which entry replaced it.
   closed at once, an unconfirmed opening rolled back, stopped at once, started (confirmed), its key
   regenerated only with the typed word, removed; after a reboot the address, the Tailscale port and the raw
   port answered again with no failed unit. Konsol's Erişim screens read clean at 390 and 1440 px.
-
-### DD-274: The rebuild's phase 3: generating and running applications (v2-257)
-
-- **Scope (`rebuild.md` phase 3):** an application is installed from its own Compose or Kubernetes file and
-  the operator's answers, and then started, stopped, restarted, updated, edited, refreshed from its address
-  and removed. The routes are in place; Konsol's add flow and editor are phase 5, access rows phase 4.
-- **The generator (`panel/master_generator.py`):** pure; the checked definition plus the engine's
-  allocations (pinned images, pool ports, Podman secret names, stopped) become every unit file, the
-  environment files, the folders, the `/srv` binds, the start and stop order and the publications.
-  - Names: application names have no `_`, so `_` joins application and service and two applications can
-    never make the same name: container `<app>_<service>`, unit `konsol-<app>_<service>.container`,
-    network `konsol-<app>.network` (`ksl-<app>`, interface `ksl` + 10 hex of its name's SHA-256), pod
-    `konsol-<app>.pod` (`<app>`, infra `<app>__infra`), secret `obhut_<app>_<8 hex>`. Every object carries
-    `io.master-stack.managed=uygulama` and `io.master-stack.uygulama=<app>`; files may not set
-    `io.master-stack.*` labels. `ownership()` knows the class `uygulama`.
-  - Units keep the proven lines of the old renderer: the firewall ordering without `Requires=` and the
-    guard check in `ExecStartPre` (DD-223), the bind anchors (DD-226), `Pull=never`, journald, `UMask=0077`.
-  - Every key is in Podman 4.9's Quadlet (checked against `quadlet.go` of v4.9.3); what came later goes
-    through `PodmanArgs=` with values the generator validated (`--entrypoint` as JSON, `--network-alias`,
-    `--stop-signal`, `--stop-timeout`, `--cpus`, `--memory`, `--ulimit`, `--umask`, the network's
-    `--interface-name`, the pod's `--infra-name` and `--label`). Only a Kubernetes Pod with more than one
-    container (`.pod`) and a Compose `condition: service_healthy` (`Notify=healthy` on the dependency,
-    `TimeoutStartSec=300`) need Podman 5: on Podman 4.9 (Ubuntu 24.04) the install is refused before any
-    write with "… Podman 5 gerekir; bu sunucuda 4.9". A Kubernetes file with one container needs no pod.
-  - Health checks: `CMD` and `CMD-SHELL` as Podman's JSON forms, `NONE` → `none`, the file's timings;
-    no health check in the file keeps the image's own. Values Quadlet or an env file cannot carry
-    (line breaks, NUL, a bare `;`) are refused, by the inspector where the operator can fix them.
-- **Start modes (A4):** direct: `User=` the file's user or the Files account, `DropCapability=all`,
-  `NoNewPrivileges=true`, proven after the start (user, empty capability sets); root: Podman's default set
-  minus `SETFCAP`, `SYS_CHROOT` and, when no container port is below 1024, `NET_BIND_SERVICE`, plus the
-  file's `cap_add`. The live check met the consequence: a file that declares 8080 while its image listens
-  on 80 stops at once; the job names the service and its journal and leaves nothing behind.
-- **Folders (A5) and DD-226:** `/srv` sub-folders through the bind anchors (the anchor key is the container
-  name; the name limit is now 128); application data under `UYGULAMA_VERI_DIR/<app>/<folder>` (0700 root;
-  a direct service mounts its folders with Podman's `U`, so they become its user's; an existing sub-folder
-  keeps the owner its container gave it, as an image's start-up chowns it). The inspector refuses `/srv`
-  itself and every path the anchors would refuse at start (hidden, `..`, characters outside
-  `A-Za-z0-9 ._-`). Bind sources are still pinned at every start.
-- **DD-227 amended (the operator's decision, 2026-10-17):** a container that starts as root may have a
-  writable `/srv` folder. DD-227 rejected this path; the operator chose "İzin ver, açıkça uyar": the
-  definition carries a warning for each such service ("Bu konteyner root olarak başlıyor; kendi
-  kullanıcısına geçmezse /srv'ye Dosyalar hesabının açamayacağı dosyalar yazabilir."), shown by the
-  inspector, the edit plan and the application page. A direct start as a user other than the Files account
-  with a writable `/srv` folder gets the same kind of warning. A direct start as the Files account keeps
-  DD-227's `--umask=0002`.
-- **Secrets:** each value becomes a Podman secret created on standard input; the record maps the
-  inspector's logical names to them. An edit may keep a value (`{"keep": true}`, only when the application
-  has it); a renewed value is a new secret, the old one is removed only after the new units are ready.
-  Live: the database password reached the container and no file, journal line or reply.
-- **Ports:** an address answer gets a loopback pool port (`YAYIN_PORT_ILK`–`YAYIN_PORT_SON`, free of every
-  other use), kept across edits; its Caddy row is phase 4. A raw port publishes nothing yet (A2). The
-  container guard reads the application records: each bridge gets its own return rule; any publication
-  other than `127.0.0.1` fails closed in this phase.
-- **Records and lifecycle (`panel/master_applications.py`, the worker):** `UYGULAMA_STATE_DIR/<app>/`
-  (`kaynak.yaml`, `kaynak.json`, `yanitlar.json` without secret values, `tanim.json`, `yerler.json`,
-  `env/`), all 0600 root. Every write is a job of the one broker (`systemd-run`, the request on standard
-  input only, never in the job record) with an audit line `uygulama-<verb>`. Install checks everything
-  before its first write (the file again on the server, free names, `/srv` folders, pool ports, a
-  preliminary render, Podman 5), then writes, pulls and pins, creates secrets, runs Quadlet's dry run,
-  starts in order and waits until each unit is active, each container is its own and healthy (300 s);
-  any failure takes back everything the job made. The wait stops at once when systemd restarts a unit
-  that exited, naming its journal. Stop removes `[Install]`; update pulls the same tags and changes
-  nothing when no digest moved; edit has a dry run (units, environment, ports, folders, secrets, start
-  modes, warnings) and restarts the application; remove keeps the data unless the application's name is
-  typed for `sil`; images stay for Gelişmiş's cleanup.
-- **Draft sources (K2):** an `https` address (every resolved address must be public, the connection goes
-  to the checked address, at most three redirects, 256 KiB, 10 s); an image name (a job: pull, then a
-  Compose draft with the image's exposed ports and volumes only); a standalone container (a Compose
-  draft from `podman inspect`: secret-looking variables are left empty, refused settings are written as
-  they are so the inspector shows them). Taking over a container copies its named volumes into the new
-  folders and removes the old container (never its volumes) only when the application is ready.
-- **Routes:** `GET /api/konsol/uygulamalar[/{app}[/gunluk]]`, `POST …/uygulamalar/kaynak`, `…/kur`,
-  `…/{app}/islem`, `…/{app}/tanim`, `…/{app}/yenile`, `…/{app}/kaldir`, typed in the route table.
-- **Removed:** single-container definitions and everything that served them (store, validation, renderer,
-  create, save, adoption and its import, the container start/stop/remove of unmanaged containers, the
-  definitions' Tailscale address refresh, `KONTEYNER_NETWORK`, `GET /api/konsol/konteynerler/guncellemeler`,
-  Yayınla's step that added a loopback port to a container, `master_uygulamalar.py`), and in Konsol the
-  add flows, the definition editor and the container settings tab. Gelişmiş keeps its Podman resource
-  actions until phase 5.
-- **Found live and fixed:** the base installs `catatonit` (Podman builds a pod's pause image with it, and
-  `init: true` needs it); a job read while the worker had only reserved its record answered "kayıt
-  okunamadı" instead of "running"; a container that exited between `exists` and `inspect` failed the wait
-  with a tool error.
-- **Limits for later phases:** an edit restarts every service of the application; the address is shown as
-  given (with its query); Ubuntu 24.04 is not live-verified for applications; `contract.md`,
-  `architecture.md` and `design/container-manager-api.md` still describe removed routes (phase 6 rewrote the
-  first two and moved the third to `archive/design/container-manager-api.md`).
-- **Tests:** the generator 35 (golden unit files for every accepted fixture; every Quadlet key checked
-  against Podman 4.9's set; no secret value in any plan), the inspector 30, the records, pool and drafts
-  19, the worker 31 (every install step's rollback, a restarted or vanished container, takeover, edit,
-  remove; no secret value in any argv, file, record or reply), the manager 20, the routes 11, the guard 12;
-  Python 797 with only the eight known macOS failures; `bats` 178/178; the seven browser suites and the
-  sign-in suite pass with the layout audit.
-- **Live check (test host, Debian 13, Podman 5.4.2, 2026-10-17):** installed through the routes: nginx
-  from a file with a read-only `/srv` folder (served on its pool port), a busybox site started directly
-  as the Files account (its folder became the account's, no capabilities), PostgreSQL with a secret and
-  a dependant waiting for `service_healthy` (reached it as `db`), a two-container Kubernetes Pod (shared
-  `localhost`), a Pod fetched from an `https` address and refreshed from it (the changed port came back as
-  a new question), a draft from an image name, and a standalone Redis container taken over with its data.
-  Start, stop (no `[Install]`, unit inactive), restart, update (no new digest: nothing changed), an edit
-  keeping the secret and one renewing it (new Podman secret, old removed), removal keeping the data and
-  removal deleting it after the typed name; private, loopback and CGNAT addresses and `http` refused for
-  drafts. After a reboot every application came back. A re-run of the installer left the running
-  applications alone. Konsol's list, Genel Bakış and every tab of four applications read clean at 390 and
-  1440 px.
-- **Note (DD-281):** a removal now deletes the data by default once the name is typed ("sakla" keeps it), takes
-  the images nothing else uses, and with the data the application's job records.
-- **Note (DD-290):** the standalone container source and its takeover are removed; drafts come from an `https`
-  address or an image name.
-
-### DD-273: The rebuild's phase 2: reading and inspecting application files (v2-256)
-
-- **Scope (`rebuild.md` phase 2):** pure functions and one dry-run route; nothing is written on the
-  server. Phase 3 installs what this phase's definition describes.
-- **The YAML reader (`panel/master_yaml.py`, K4):** standard library only. Block mappings and sequences
-  (also a sequence at its key's own indentation, as `podman kube generate` writes), plain and quoted
-  scalars, flow collections over several lines, literal and folded block scalars with their indicators,
-  comments, several documents. YAML 1.2 core schema for scalars; mapping keys stay the written text.
-  Anchors, aliases, merge keys, tags, complex keys, directives, duplicate keys, tab indentation and
-  multi-line plain or quoted scalars stop with their line and column; 256 KiB, 64 levels and 100,000 nodes
-  at most. Every mapping and sequence carries the line of each key and item. 200,000 random inputs raised
-  nothing but its own error.
-- **One model for both formats (`master_compose.py`, `master_kube.py`):** services with image, command,
-  entrypoint, working directory, user, environment, ports, mounts, health, restart, dependencies, added
-  and dropped capabilities, labels, stop settings, host name, init, read-only root, shared memory and
-  limits; Compose variables with their uses. The supported, noted and refused keys are listed in
-  `rebuild.md` 4.2. Harmless keys common in published files (`logging`, `init`, `read_only`, `cap_drop`,
-  `deploy.resources`, `ulimits`, `security_opt: no-new-privileges`) read or are noted, so such files do
-  not fail; anything that widens what a container may do is refused with its line. `x-` keys are ignored
-  (A3). Kubernetes `$(VAR)` in `command`, `args` and env values is expanded from the container's own
-  earlier non-secret entries, as Kubernetes does; a reference to a secret is refused.
-- **The inspector (`master_inspector.py`):** `inspect(text)` returns the format, the suggested name,
-  refusals, notes, line marks and the questions: the name, every port (nothing preselected for TCP, A1;
-  UDP only raw, A2), every variable and file-literal or Kubernetes secret (one question per secret and
-  key), every mount (the application's folder or a folder under `/srv`, A5), every container's start mode
-  (A4, with the capabilities it leaves open). `check(inspection, answers)` validates every answer and
-  returns the definition for phase 3 and, separately, the secret values; an environment value mixing
-  text and a secret becomes one secret holding the composed value. Neither function raises.
-- **The route:** `POST /api/konsol/uygulamalar/denetle` in the route table, with a per-route body limit
-  (1 MiB; the text at most 256 KiB). No write, no subprocess, no network; secret values are never in the
-  reply. `do_POST` now matches the route before reading the body, so each route keeps its own limit.
-- **Install:** the four modules are installed beside the backend; the bats test now follows imports
-  through every installed module.
-- **Tests:** the reader 28, Compose 37, Kubernetes 14, the inspector 21, route tests in `test_api`;
-  fixtures in `tests/fixtures/uygulama/` (a published-style file with named volumes and a placeholder
-  path, linuxserver qBittorrent, a web application with PostgreSQL and a secret, a Pod and a Deployment as Podman writes them, a
-  hardened file, an unsafe file). Python 760 with only the eight known macOS failures; `bats` 177/177; the
-  nine browser suites pass.
-- **Live check (test host, 2026-10-17, v2-256 re-run over v2-255):** the seven fixtures through Caddy and
-  the real backend in 130-260 ms each; the unsafe file refused on eight lines; answers to the web
-  application with a database gave its two-service definition with two Podman secret names and no secret
-  value in the reply; a body over the limit and broken JSON were refused with 400.
-- **No application-specific behaviour:** the start question's suggestion comes from the file alone (A4):
-  a file that sets `user:` is suggested "direct", any other "root"; what an image does inside is its own
-  matter, and a file that needs more asks for it and is read or refused like any other.
-- **For phase 3 (`rebuild.md`):** the generator renders the new definition fields and decides the health
-  check, `httpGet` probes, the root mode's user and short image names.
+- **Generation 3 (DD-295, 2026-12-11):** the access rows, Tailscale ports, raw ports and the `erisim` and
+  `web` sections are gone; WireGuard's actions through the plan (openings wait 60 s, closings commit at once,
+  `master-wg`'s caller mode) remain.
 
 ### DD-272: The rebuild's phase 1: a clean base without the App Store (v2-255)
 
@@ -905,6 +646,8 @@ longer applies and which entry replaced it.
   fake 1.x trace, and with the marker moved away, stage 0 stopped before writing. The live Konsol at 390 and
   1440 px: 23 states, no console error, no layout finding; old addresses land on Genel Bakış; the update
   check reports GitHub's 1.x as another generation. The test device and network were removed afterwards.
+- **Generation 3 (DD-295, 2026-12-11):** the gate requires `OBHUT_NESIL` 3 and stops on a generation 2 host;
+  the built-ins are still installed directly.
 
 ### DD-271: The rebuild: one container model, Obhut knows no application (accepted 2026-10-17)
 
@@ -934,6 +677,9 @@ longer applies and which entry replaced it.
   knowing applications); a Compose runtime or `podman kube play` (Obhut's ports, binds and guard rules
   would have to be patched in afterwards); migrating 1.x hosts (code that exists only to be deleted, against
   the request); `python3-yaml` (the operator chose a reader with no new package, K4).
+- **Generation 3 (DD-295, 2026-12-11):** generation 3 gives up "Obhut knows no application": the engine is
+  removed and qBittorrent is the base's one fixed container. Clean installs only, WireGuard built in and no
+  compatibility layer hold (nesil-3.md).
 
 ### DD-270: Konsol's layout is measured on every screenshot of its browser suites (v2-254)
 
@@ -953,10 +699,10 @@ longer applies and which entry replaced it.
     their glyphs touching. Overlaps are measured where the glyphs are, which also catches text running out of
     a narrow cell into the next one.
 - **Where it runs:** every `shot()` of the `yeni-*` suites at the screenshot's width; a finding fails the
-  suite like a console error. `giris-ui.cjs` at each of its widths. A sweep (`KONSOL_DUZEN=tara`) measures
+  suite like a console error. A sweep (`KONSOL_DUZEN=tara`) measures
   each state again at seven widths from 320 to 1920 px and restores the viewport; the phone menu, which a
   wider window closes on purpose, is swept at phone widths only, and `KONSOL_DUZEN_ATLA` leaves out a state
-  a resize changes (the account card hides a revealed password when the tab hides). Before a screenshot the
+  a resize changes (a countdown that hides with the tab). Before a screenshot the
   harness also waits for every finite animation: Vue drops a transition's classes when its root's
   transition ends, and the editor sheet's own slide ran a frame longer (it measured 1 px past the edge).
 - **Found and fixed:** on a phone a card table cell (`td[data-label]`, a flex column) could not break a long
@@ -1011,6 +757,8 @@ longer applies and which entry replaced it.
 - **Partly retired by the rebuild (DD-272, DD-275):** `obhut yayin` is now `obhut erisim liste|kapat`
   (DD-275), and Gezgin with its own shares is gone (DD-272); the app manifest, `sudo obhut` and Konsol's
   folder shares hold.
+- **Generation 3 (DD-295, 2026-12-11):** `sudo obhut` keeps `durum`, `denetle`, `onar`, `guncelle` and
+  `geri-al` and adds `indirme`; `hesap`, `uygulama` and `erisim` are gone.
 
 ### DD-267: The redesign's phase 4b: Dosyalar, Paylaşımlar, Konsol at `/` and the old interface removed (v2-250)
 
@@ -1103,6 +851,8 @@ longer applies and which entry replaced it.
 - **Partly retired by DD-272 (v2-255, the rebuild):** the `/yeni` redirect, the old hash addresses, the re-run
   removals of earlier runs' leftovers, the catalogue, the packages' APIs and every Gezgin mention are gone;
   Dosyalar, the share routes, Konsol at `/` and the console placement rules hold.
+- **Generation 3 (DD-295, 2026-12-11):** Dosyalar keeps Depolama, Sunucu klasörleri, Çöp kutusu and
+  Paylaşımlar; Sistem dosyaları is gone (nesil-3.md N9) and RAR extraction returns (DD-296).
 
 ### DD-266: The redesign's phase 4a: Sistem, Gelişmiş, adding applications and their settings (v2-249)
 
@@ -1176,6 +926,8 @@ longer applies and which entry replaced it.
   Sistem, the routes moved into the table, the copy button, the leave guard and the workers' lock wait hold.
 - **Amended by DD-279 (v2-264):** leaving Uygulama ekle, now a page of its own, with something entered asks
   inside Konsol too, not only when the tab closes.
+- **Generation 3 (DD-295, 2026-12-11):** Sistem keeps health and repair, updates and the server with its
+  reboot; the account, the audit log, Gelişmiş and the add flows are gone.
 
 ### DD-265: The redesign's third phase: Erişim, the Yayınla flow and the settings plan (v2-248)
 
@@ -1251,42 +1003,8 @@ longer applies and which entry replaced it.
   gone (the operator asked for the addresses and ports without explanations). The read model's rows no longer
   carry `ayrinti`, `ozet.wireguard` has no `not`, and a cell's `not` is set only when it is `hata`, the reason
   that also becomes the warning; an operator rule's row says "İzin kuralı" or "Engelleme kuralı".
-
-### DD-263: Container CPU and memory come from cgroup files, not `podman stats` (v2-246)
-
-- **Report (nrm, 2026-10-13):** Konsol's Podman inventory never showed CPU or memory; every listing
-  carried `resource_errors.stats` and null numbers, and `/api/konsol/uygulamalar` inherited the gap.
-  `master-panel.service` runs with `RestrictNamespaces=yes`, and `podman stats` switches into each
-  container's network namespace to read its network counters: "error switching to ns
-  /run/netns/netns-…: operation not permitted", exit 125. A transient unit with the backend's
-  properties reproduces it; without `RestrictNamespaces` the same command works.
-- **Now:** for a running container the backend takes `State.CgroupPath` from the `podman inspect` it
-  already runs and reads `memory.current`, `memory.stat` and `cpu.stat` in that cgroup v2 directory.
-  No namespace is entered and no command is added; `ProtectControlGroups=yes` leaves `/sys/fs/cgroup`
-  readable. The sandbox is unchanged: relaxing `RestrictNamespaces` would let the root backend, which
-  also loads package modules, create and enter namespaces only to show two numbers.
-- **The path is checked before any read:** absolute, at most 1024 characters, plain parts of
-  unit-name characters (no empty, `.` or `..` part), and the last part must carry the container's
-  64-hex ID — `libpod-<id>.scope` for `podman run`, `libpod-payload-<id>` inside a quadlet unit's
-  cgroup (`--cgroups=split`), both seen on nrm — so a slice, a unit or the root cgroup is never shown
-  as the container's. Files are read with `read_regular`: every directory opened without following a
-  symlink, a regular file, a bounded read.
-- **Memory** is `memory.current` less `memory.stat`'s `inactive_file`, the figure `docker stats`
-  shows (Podman 5.4 shows only `anon`). `memory.current` alone counts file cache the kernel drops at
-  once: a probe that had read a 64 MiB file showed 66 MiB against 48 KiB of process memory, and for
-  qBittorrent the cache would make up most of the number.
-- **CPU** is the percent of one core between two readings, as `podman stats` counts it: the
-  long-lived `Service` keeps the last `usage_usec` and monotonic time per container run (its ID and
-  start time), so the first reading is null and a restart, or a counter that went back, starts over.
-  A reading less than two seconds after the last repeats its figure, so a list and a detail asked
-  together agree; at most 256 readings are kept. `podman stats --no-stream` gave the average since the
-  container started; with the page's ten-second refresh the figure is now the recent use.
-- A running container whose files cannot be read keeps null numbers and is named in
-  `resource_errors.stats` ("Kaynak kullanımı okunamadı: <ad>."); a first reading without a CPU figure
-  is not an error. The detail (`ayrinti`) carries the same numbers; before, its nulls hid the list's
-  numbers in the page's detail panel.
-- **Amended by DD-276 (v2-259, the rebuild):** `konteynerler/ayrinti` is gone; the same figures feed
-  Uygulamalar and an application's page.
+- **Generation 3 (DD-295, 2026-12-11):** the plan route stays, for the `dns`, `domain` and `wireguard`
+  sections; `/guvenlik-duvari` and the access rows are gone, `/adlar` stays.
 
 ### DD-261: The redesign's second phase: Genel Bakış, Uygulamalar and the application page (v2-245)
 
@@ -1348,6 +1066,8 @@ longer applies and which entry replaced it.
   catalogue, built-ins, `ayrinti` and the one action entry) is gone: applications come from their records with
   their own routes (DD-274), on DD-276's pages. Request shapes checked from the table and the background
   image-update check hold.
+- **Generation 3 (DD-295, 2026-12-11):** the applications' read model is gone; request shapes are still
+  checked from the table.
 
 ### DD-260: Releases carry a semantic version beside the build number (v2-244, 1.0.0)
 
@@ -1414,7 +1134,7 @@ longer applies and which entry replaced it.
   recomputed by `kaynak-ozeti.sh` with POSIX tools) ties it to them. It has the sections, the palette,
   the problem count, the activity drawer, the pending-change banner, the theme and the phone bar; its
   pages open the current Konsol. The installer places only web files (no hidden ones) and removes what an
-  older build left; the CSP gains `font-src 'self'` for the local Outfit font (OFL).
+  older build left; the CSP gained `font-src 'self'` for the local Outfit font (OFL), removed by DD-297.
 - **Sign-in keeps the interface:** `/yeni/` paths, and the sign-in page asked with `?geri=yeni` (the only
   value it takes, never an address), return to `/yeni/` with the same view; everything else returns to
   `/` as before.
@@ -1429,6 +1149,8 @@ longer applies and which entry replaced it.
   (WireGuard is built in, DD-272); the Erişim read model projects the access rows instead of container port
   scopes and manual addresses (DD-275), and `islemler` carries no App Store lines. The route table, the
   generated types, the event stream and its limits hold.
+- **Generation 3 (DD-295, 2026-12-11):** the route table, its generated files and the event stream remain;
+  `/api/konsol/erisim` is gone, and the topics are `kaynaklar`, `saglik`, `islemler` and `bekleyen`.
 
 ### DD-258: Konsol is redesigned around tasks, with Gezgin as its file application (accepted 2026-10-13)
 
@@ -1466,6 +1188,8 @@ longer applies and which entry replaced it.
 - **Partly retired by the rebuild (DD-272, DD-275):** Gezgin as an App Store package and the Yayınla flow are
   gone; the six sections, the Vue 3 + TypeScript build, the route table, the exposure read model, the event
   stream and the dry-run plan hold (`rebuild.md` 4.5).
+- **Generation 3 (DD-295, 2026-12-11):** Konsol keeps the Vue 3 + TypeScript build, rewritten for four
+  sections (İndirme, Dosyalar, VPN, Sistem; nesil-3.md 4.2); the exposure read model is gone.
 
 ### DD-257: Security and stability review after Gezgin (v2-241)
 
@@ -1535,6 +1259,7 @@ longer applies and which entry replaced it.
   accent dot; the server's name and the panel address move to the small line under it
   ("<host> · panel.<domain>"), so the operator still sees which server this is.
 - **Not done:** no PNG favicon set for browsers without SVG icon support beyond the touch icon.
+- **Generation 3 (DD-295, 2026-12-11):** the sign-in page is gone with the account.
 
 ### DD-255: The project is named Obhut; internal names stay (v2-238)
 
@@ -1572,6 +1297,8 @@ longer applies and which entry replaced it.
   rollback is unchanged. A folder share save that fails on the publication also names the cause.
 - Reasons are Caddy's and the firewall's own text, shown only to the operator (Tailscale or the
   signed-in public Konsol); the Caddy configuration holds no credentials.
+- **Generation 3 (DD-295, 2026-12-11):** the publications are gone; a failed share save still names its cause
+  (`master_shares.failure_reason`).
 
 ### DD-253: A Caddy repository outage does not stop a host that has Caddy (v2-236)
 
@@ -1614,6 +1341,9 @@ longer applies and which entry replaced it.
   own logs (`master-modul gunluk`, e.g. qBittorrent's temporary password line) are not part of this.
 - **Amended by the rebuild (DD-272, DD-274):** Konsol definitions, App Store containers and package logs are
   gone; an application's Günlük reads each service unit's journal the same way (`journalctl -u`), unmasked.
+- **Generation 3 (DD-295, 2026-12-11):** the download service's log is its unit's journal, the newest 400
+  lines, without any line that names a password (`master_indirme.log_lines`): qBittorrent prints a temporary
+  one on a first start.
 
 ### DD-249: Files text editor (CodeMirror 6); saves as root in "Sistem (/)" (v2-231)
 
@@ -1657,27 +1387,8 @@ longer applies and which entry replaced it.
   and Sistem dosyaları, which loads the bundle from `/duzenleyici.js` on the first file opened; its
   colours come from the new interface's `dosyalar.css` (`tools/konsol-ui`). The bundle and the save
   rules are unchanged.
-
-### DD-248: "Sistem (/)" walks folder sizes on local disks, one device at a time (v2-230)
-
-- **Request (user, 2026-10-07):** "dosya görünümünü sunucu kök dosyalarda da görelim": the DD-247
-  "N öge · size" line in the root view as well.
-- **Amends DD-235**, which listed "folder sizes are not walked" without its own rationale. The risks
-  behind it are real: `/proc` alone is ~51,000 entries on `nrm` with `kcore` reporting terabytes,
-  `/sys` another ~23,000, mounts inside a folder would be counted again, and a network mount can stall
-  a listing. Measured on `nrm`: the whole root file system is ~57,000 entries and walks in about
-  0.1 s, well inside the per-listing `WALK_BUDGET` of 200,000.
-- **Rule:** `listing()` in `--sistem` mode reads `/proc/self/mountinfo` once (`local_devices()`) and
-  keeps the devices whose type is in `LOCAL_FS` (ext2/3/4, xfs, btrfs, f2fs, jfs, reiserfs, zfs, vfat,
-  exfat, ntfs, ntfs3, tmpfs). A folder whose own device is not in that set gets `size: null`; one that
-  is gets `dir_size(..., dev)`, which skips every entry on another device (neither counted nor
-  entered). So `/boot` excludes `/boot/efi`, `/var` excludes container overlays, `/run` excludes
-  nested tmpfs and nsfs mounts. An unreadable mountinfo gives an empty set: no sizes, as before.
-- **Unchanged:** the `/srv` view (`local` stays `None`, the walk is not limited to one device), the
-  budget, the folder-only listing used by Taşı (no walk, no mountinfo read), the delete path.
-- **Trade-off:** a few hundred milliseconds more per root-view listing on a busy host, as root, in
-  exchange for the sizes; the per-listing budget still bounds it, and a folder past it shows only
-  its count.
+- **Generation 3 (DD-295, 2026-12-11):** the editor works in Sunucu klasörleri only; the root view is gone
+  (DD-235 archived).
 
 ### DD-247: Folder tiles give the item count and the total size (v2-229)
 
@@ -1717,6 +1428,8 @@ longer applies and which entry replaced it.
   interface. The route and the on-demand timer are unchanged.
 - **Amended by DD-272 (v2-255, the rebuild):** with no packages, the reboot is refused beside an update or a
   repair only.
+- **Generation 3 (DD-295, 2026-12-11):** the reboot is refused beside an update or a repair and while a
+  settings change is being applied; there are no application jobs.
 
 ### DD-241: `master-onar` covers what the installer sets up; Sağlık shows the last run and a log (v2-223)
 
@@ -1785,67 +1498,8 @@ longer applies and which entry replaced it.
   set stays open for up to an hour. In return nothing polls every 5 minutes.
 - **Amended by DD-267 (v2-250):** "Denetle ve onar" is in Sistem → Sağlık and on Genel Bakış's problem
   list (DD-261, DD-266); the report, the unit and the tailnet-only start are unchanged.
-
-### DD-238: "Sistem (/)" without read-only roots or the root warning strip (v2-220)
-
-- **Request (user, 2026-10-07):** "Root olarak çalışıyorsunuz ibaresini kaldıralım. salt okunur dosyalara
-  da admin tam erişim sağlasın."
-- **Change:** the system view (DD-235) no longer refuses writes under `/proc`, `/sys`, `/dev` and
-  `/run` (`SYSTEM_READONLY` and `check_writable` are gone, `/api/sistem/state` has no `readonly`), and
-  the red "Root olarak çalışıyorsunuz…" strip is gone. The red lock on the sidebar entry and the
-  delete confirmation (type the item's name; "Root olarak silinir…") stay.
-- **What "full access" means here:** Konsol has no operation that writes into an existing file, so
-  kernel settings under `/proc/sys` or `/sys` cannot be changed and a device under `/dev` cannot be
-  overwritten from it. What opens is creating, renaming, moving and permanently deleting items there;
-  the kernel still refuses most of that on `/proc` and `/sys` (EPERM/EROFS, shown as the error).
-- **Trade-off (accepted by the administrator):** deleting or moving under `/run` (sockets, PID files,
-  locks) or `/dev` (device nodes) can stop services or devices until they recreate them or the host
-  reboots; a mount point or anything with a mount below it is still never deleted, and tailnet-only
-  access, the separate root unit and the typed confirmation are unchanged.
-
-### DD-235: Files' "Sistem (/)" view: the whole server as root, tailnet only (v2-214)
-
-- **Request (user, 2026-10-06):** see the whole server in Files as root, read and write, over
-  Tailscale. Decisions: delete is permanent and confirmed by typing the item's name; the key folders
-  (`/etc/master-stack`, `/etc/wireguard`) stay open like everything else; then a clean install on `nrm`.
-- **Reverses part of DD-139 on purpose.** DD-139 rejected "running as root with a path check: one
-  missed case would expose the host". The `/srv` view keeps that rule unchanged (`master-files-panel`
-  as the downloads account, `ProtectSystem=strict`). The root view is a **separate** unit,
-  `master-sistem-dosya`, running the same code in `--sistem` mode with `--root /`, so a bug in the
-  `/srv` view still cannot reach the host and the root view's exposure is one switchable unit.
-- **Same core, fewer features.** Every path step is still an `O_NOFOLLOW` open from a directory
-  descriptor (a symlink is listed, never followed: `/bin` shows as a link, `/usr/bin` is browsed) and
-  nothing overwrites (`RENAME_NOREPLACE`). Differences:
-  - No trash: `/` spans several file systems, a trash would turn deletes into copies. Delete is
-    permanent: one item needs its own name typed, several need `onayla` (the existing bulk word).
-  - Delete refuses a mount point or an item with anything mounted below it (`/proc/self/mountinfo`),
-    and the recursive delete stops at a device change; a bind mount of the same disk would otherwise
-    lose its source's files.
-  - `/proc`, `/sys`, `/dev` and `/run` are listed but read-only; folder sizes are not walked.
-    *(Amended by DD-238: no read-only roots, no warning strip. Amended by DD-248: sizes are walked on
-    local disk file systems, one device at a time.)*
-  - New folders are `0755`, uploads `0644` (root's), not the downloads tree's `0775/0664`.
-  - No archives, shares or package-folder warnings (those belong to `/srv`).
-- **Tailnet only, twice.** The unit listens on `SYSTEM_FILES_SOCKET` (0660 root:caddy, peer
-  credentials checked) and no TCP port. Caddy routes `/api/sistem/*` only in the Tailscale site (a
-  matcher whose expression compares the snippet's channel argument with `tailscale`; on the public
-  HTTPS site the path falls to the files backend and gets 404). The backend itself refuses a request
-  whose Caddy-written `X-Konsol-Kanal` is not `tailscale` or whose `X-Forwarded-For` is not another
-  Tailscale device (DD-180's own-address check, duplicated in a few lines as DD-139 duplicated the
-  login check). Stage 7 proves the socket mode, 200 for a tailnet peer, 403 for the internet channel
-  and for the server's own address, and 403 through Caddy from the downloads account.
-- **Audit:** writes and downloads are logged as `dosya: sistem <address> ...`; Günlük also reads
-  this unit's journal. The health card lists the unit.
-- **Trade-off (security over convenience, flagged):** Konsol asks no sign-in on the tailnet (DD-205),
-  so every device on the tailnet now has root file access, including `/etc/shadow` and private keys.
-  Tailscale's ACLs are the boundary, as they already are for the rest of Konsol. The unit has no
-  `ProtectSystem`/`ProtectHome`/`PrivateTmp`/`PrivateDevices` by design; it keeps
-  `NoNewPrivileges`, `RestrictSUIDSGID`, `IPAddressDeny=any` and no listening port.
-- **Not done:** no text editor, no copy, no chmod/chown, no archive jobs in the root view.
-  *(Amended by DD-249: a text editor in both views.)*
-- **Amended by DD-267 (v2-250):** the view is Dosyalar → Sistem dosyaları (`#/dosyalar?sekme=sistem`),
-  shown on the tailnet only, beside Sunucu klasörleri for `/srv`; a delete still needs the item's own
-  name (or `onayla` for several). The unit, the socket and the channel checks are unchanged.
+- **Generation 3 (DD-295, 2026-12-11):** the 21 steps keep their names: `servisler` includes the download
+  service's unit, `podman` checks `podman info` and the container guard's table.
 
 ### DD-233: Konsol update button, pinned to a GitHub commit (v2-212)
 
@@ -1884,6 +1538,8 @@ longer applies and which entry replaced it.
 - **Amended by DD-277 (v2-260):** the check also reads the newest commit's generation (`OBHUT_NESIL`,
   absent = 1); another generation is shown as a clean-install notice instead of an offer, the start refuses
   it, and `master-guncelle` refuses a target of another generation before it fetches `kur.sh`.
+- **Generation 3 (DD-295, 2026-12-11):** Konsol offers only builds of generation 3; the download service's
+  image update is its own action in İndirme (DD-214).
 
 ### DD-229: Overview controls, WireGuard as a whole, and a host closed to containers (v2-207)
 
@@ -1931,6 +1587,8 @@ longer applies and which entry replaced it.
 - **Amended by DD-272 (v2-255, the rebuild):** WireGuard is a built-in: `master-wg durdur` and `baslat` stop
   and start it as a whole through `WG_STOPPED_FILE`, without `PAKET_DURDURULABILIR` or `paket_*` hooks, and
   the firewall reads the marker itself.
+- **Generation 3 (DD-295, 2026-12-11):** the container input guard stays (DNS to the bridge's own address
+  only); WireGuard's stop is unchanged.
 
 ### DD-228: Install from the public repository with one curl line on the server (v2-206)
 
@@ -2002,6 +1660,8 @@ longer applies and which entry replaced it.
   operator's answer per container (A4). A root start may have a writable `/srv` folder, with a warning in
   the inspector, the edit plan and the application page: the operator chose this over the rejected
   acknowledgement path (2026-10-17). A direct start as the Files account keeps `--umask=0002`.
+- **Generation 3 (DD-295, 2026-12-11):** the download service writes `/srv/downloads` as the Files account
+  (`PUID`/`PGID`); the inspector's warnings went with the engine.
 
 ### DD-226: A Konsol container's bind sources are pinned at every start (v2-204)
 
@@ -2041,6 +1701,8 @@ longer applies and which entry replaced it.
 - **Amended by DD-274 (v2-257, the rebuild):** the anchor key is the application's container name
   (`<app>_<service>`, at most 128 characters); application data folders under `UYGULAMA_VERI_DIR` are root's
   own and bound directly. The inspector refuses a `/srv` answer the anchors would refuse at start.
+- **Generation 3 (DD-295, 2026-12-11):** the anchor pins `DOWNLOADS_PATH` (`/srv/downloads`) for the download
+  service at every start.
 
 ### DD-225: Packages' private state is hidden from the uid-1000 data units (v2-203)
 
@@ -2110,6 +1772,8 @@ longer applies and which entry replaced it.
 - **Not done:** per-network egress modes (no workload needs them yet) and a TCP 25 block.
 - **Note (DD-294):** the forward chain begins with the WAN guard for every published port (a WAN connection
   DNAT'd to anything but a Konsol bridge is dropped); a missing WAN interface fails the guard closed.
+- **Generation 3 (DD-295, 2026-12-11):** the guard's only bridge is the download service's; its egress stays
+  internet only.
 
 ### DD-223: Container units wait for the checked guard, without Requires= (v2-201)
 
@@ -2148,6 +1812,8 @@ longer applies and which entry replaced it.
   old unit, with `Requires=`, until they are saved once in Konsol; there is no migration code.
 - **Amended by the rebuild (DD-272, DD-274):** package units and the package engine's writer are gone; every
   application unit keeps the `Wants=`/`After=` order and the guard check in `ExecStartPre` (DD-274).
+- **Generation 3 (DD-295, 2026-12-11):** the download service's unit checks the guard in `ExecStartPre` and
+  wants, not requires, the firewall.
 
 ### DD-217: qBittorrent on its own bridge; ports published per address in its Quadlet (v2-195)
 
@@ -2196,35 +1862,9 @@ longer applies and which entry replaced it.
   Tailscale or WAN publication is let in only as the DNAT Podman made for it (DD-275).
 - **Note (DD-294):** the guard now also drops, before any other forward rule, a WAN connection DNAT'd to anything
   but a Konsol bridge: a port published by a container Obhut did not install is closed to the internet.
-
-### DD-215: The Podman page shows the ports a host-network container listens on (v2-194)
-
-- **Request (user, 2026-10-04):** the Access column showed only "Sunucu ağı (host)" for qBittorrent;
-  show the ports the container opens (for example the peer port and the interface port) as ip:port.
-- **Why not Podman:** a host-network container has no port mappings, so `podman ps`/`inspect` know no
-  ports. The ports are the sockets its processes hold. `master_containers.listening()` takes the
-  container's init PID (`State.Pid`), the processes of its own cgroup v2 subtree (never the root
-  cgroup: then only the init process), their socket fds, and matches them against
-  `/proc/<pid>/net/{tcp,tcp6,udp,udp6}` of that network namespace: TCP in LISTEN and unconnected bound
-  UDP. IPv4-mapped addresses read as IPv4, IPv6 link-local binds are left out, duplicates collapse. No
-  `ss`, no new tool, no podman call; it runs only for running host-network containers on each list or
-  detail read (about 5 ms for qBittorrent on nrm, inside a replica of the backend's sandbox).
-- **Honest labels:** each socket carries the kind of address it is bound to: all addresses, the
-  server's WAN or Tailscale address (from the installer's state, then the tailnet ranges), another
-  address, or loopback ("Yalnız bu sunucu"). This is not reachability: on the host network the
-  firewall decides, and the detail says so. Unreadable processes or tables give `null` (unknown),
-  never an empty "no ports".
-- **Display:** the list shows one line per port with its widest address (IPv4 first), the protocols
-  and the address kinds, at most three ports and "+N port daha"; the detail's "Ağ ve portlar" lists
-  every address. Published bridge ports keep their mapping lines unchanged.
-- **Not done:** no firewall evaluation, no process names, no per-port labels from packages.
-- **Amended (v2-195, DD-217):** qBittorrent left the host network; the reader remains for any other
-  host-network container.
-- **Amended by DD-267 (v2-250):** the listening sockets are shown in the container details on the
-  application's page (DD-266).
-- **Amended by the rebuild (DD-272, DD-274, DD-276):** qBittorrent is gone and applications never use the host
-  network (DD-274); the reader serves host-network containers Obhut does not manage, listed read-only in
-  Gelişmiş → Podman (DD-276).
+- **Generation 3 (DD-295, 2026-12-11):** qBittorrent is on its own bridge again (`INDIRME_BRIDGE`): its
+  interface is published on `127.0.0.1:INDIRME_WEB_PORT` and, while switched on in İndirme, its torrent port
+  on the WAN IPv4 (TCP and UDP), the one permit the guard writes.
 
 ### DD-214: Konsol checks image updates, the operator applies them; row controls before the name (v2-193)
 
@@ -2269,6 +1909,9 @@ longer applies and which entry replaced it.
   adapter, the override) and Konsol definitions are gone; an application's update pulls its own tags on the
   operator's confirmation and changes nothing when no digest moved (DD-274). The check, its cache and the
   no-automatic-update rule hold.
+- **Generation 3 (DD-295, 2026-12-11):** the one image checked is the download service's: Konsol compares the
+  pinned digest with the channel's manifest for this host's platform (`master_indirme.update_status`) and
+  pulls, pins and restarts only on the operator's confirmation, removing the previous image.
 
 ### DD-211: Main-sidebar container management with explicit ownership (v2-190)
 
@@ -2339,6 +1982,8 @@ longer applies and which entry replaced it.
   definitions, adoption and the controls for unmanaged containers are gone; applications replace them
   (DD-274). The broker (a transient root unit, operation records, locks, stale revisions refused), the managed
   bridges with their forward guard and DNS exception, and the resource rules hold.
+- **Generation 3 (DD-295, 2026-12-11):** only the container guard's table (`master_container_network.py`)
+  remains; the broker, the jobs, the ownership model and the Podman section are gone.
 
 ### DD-208: Podman is base infrastructure; Settings → Konteynerler is its read-only view (v2-185, v2-186)
 
@@ -2394,6 +2039,8 @@ longer applies and which entry replaced it.
   and its resources are read-only in Gelişmiş → Podman apart from the cleanup (DD-276).
 - **Note (DD-294):** Podman's API socket is enabled now (socket-activated; no daemon runs while nothing is
   connected) and Konsol manages every container; the auto-update timer stays off.
+- **Generation 3 (DD-295, 2026-12-11):** Podman runs one container, the download service (DD-295). The API
+  socket of DD-294 is not enabled, and the Podman section, its inventory and its cleanup are gone.
 
 ### DD-207: A package's backend write paths exist before the backend starts (v2-184)
 
@@ -2432,233 +2079,6 @@ longer applies and which entry replaced it.
   are the installer's mountinfo check and the engine's restart after `kur`. The rule holds for the base's
   WireGuard folder: stage 4 creates `WG_CONF_DIR` before the backend starts, and `master-wg` checks that its
   folder is writable before a writing command.
-
-### DD-206: Overview edit mode, a server-side layout and a network card (v2-183)
-
-- **Request (user, 2026-10-02):** "ana ekrana sol alta bir düzenle seçeneği ekleyelim … uygulama
-  simgelerinin yerini değiştirebilelim ve widgetlarda boyut ayarlaması yapabilelim", then, on the
-  assistant's plan: width only ("yükseklik sabit"), a show/hide switch, the clock card without
-  version details (time, date, uptime, Tailscale and WAN addresses), and a network card with the
-  server's download/upload every 1–2 s plus WireGuard's and qBittorrent's totals in one card.
-- **Edit mode.** A "Düzenle" pill bottom-left, below the tiles and sticky to the bottom of the
-  screen on a long page (a fixed pill covered the last row's controls on a short page — seen in the
-  live look; sticky rests below the tiles at the end), opens a draft: tiles wiggle and become non-link groups with ‹ › buttons, and can be dragged with
-  pointer events (one path for mouse and touch; listeners sit on the document because moving the
-  dragged tile in the DOM drops pointer capture — found by the browser test). Widgets get − / +
-  (1–4 of four columns) and Gizle/Göster; a hidden widget stays visible, dimmed, while editing.
-  "Bitti" saves, "Vazgeç"/Escape/leaving the page drops the draft, "Varsayılan" returns to the
-  defaults (a draft equal to the defaults deletes the record). Data refreshes do not redraw while
-  editing; numbers keep updating in place. Reduced motion stops the wiggle. The tiles (and
-  Düzenle) wait for the module list's first answer, so installed applications do not jump in
-  after the page and a draft never misses them.
-- **Layout on the server, not in the browser:** the same overview on every device. The root
-  backend stores `KONSOL_AUTH_DIR/duzen.json` through the account store's safe writer (0600,
-  atomic, no-follow, its lock), checks only the shape — keys, counts, width 1–4, boolean
-  visibility — and leaves meaning to the shell, so the backend names no tile or widget. A damaged
-  record falls back to the defaults. Widgets keep a fixed order (clock, status, network); only
-  tiles are reordered. Grid: four columns (two below 1100 px, one below 480 px), the row sets the
-  height; charts shrink inside a one-column card (container queries).
-- **Network card.** Server rates come from the WAN interface's sysfs counters: the background
-  sampler adds a point every 10 s and each `/api/konsol/ag` request one more when 1.5 s passed,
-  so the card's 2-s polling gives live rates and the chart has the last 120 s at once; no command
-  runs. Applications report through a new optional manifest key, `PAKET_TRAFIK` (a module in the
-  package folder exposing `trafik(env) → {down, up, since}`, loaded like `yayin.py`/`klasorler.py`
-  and cached 2 s), so the shell and the backend still name no application. Direction is as the
-  application's users see it. qBittorrent: its own all-time totals (AlltimeDL/AlltimeUL), read
-  from `qBittorrent-data.conf` ([Stats] AllStats, a QVariantHash that QSettings streams in the Qt
-  4.0 format behind INI escapes) with the file's time as `at` — no login, no command; qBittorrent
-  writes the file every few minutes while transferring and when it stops, so the figure can lag
-  by that much and the card says when it was saved. WireGuard: the bytes its interfaces sent to
-  (down) and received from (up) the peers, `since` the earliest running network's unit start.
-- **Rejected on the live host — systemd IP accounting.** The first version counted qBittorrent's
-  unit with `IPAccounting=yes`. On nrm (Debian 13, systemd 257) every `daemon-reload` dropped the
-  counters of units loaded from disk ("[no data]" until the service restarts; transient units kept
-  theirs), and installer runs, package installs and apt all reload systemd, so the card showed
-  "ölçülemedi" most of the time. qBittorrent's API would give live all-time figures but needs its
-  login, and a localhost bypass would open it to every local client behind Caddy.
-- **Clock card:** time, date, uptime, Tailscale and WAN IPv4; host, OS and kernel stay in
-  Ayarlar → Sistem.
-- **Not done:** widget reordering, per-device layouts, all-time application totals, per-peer or
-  per-network breakdown in the card.
-- **Amended by DD-267 (v2-250):** the edit mode, the server-side layout (`/api/konsol/duzen`; a re-run
-  deletes `duzen.json`) and the old home cards went with the old interface. The network card's data
-  stays: the WAN sampler, `GET /api/konsol/ag` (in the route table since DD-261) and the packages'
-  `PAKET_TRAFIK` modules feed Genel Bakış's Ağ card, read every 5 s while it is shown.
-- **Amended by DD-269 (v2-253):** `ag` gives the last WAN rate (none older than 120 s) instead of a
-  history, and each package's `{down, up}` only; the traffic modules no longer report `since`/`at`.
-- **Partly retired by the rebuild (DD-272, DD-276):** the packages' `PAKET_TRAFIK` modules and their totals
-  are gone; each application's live rate comes from its bridge's counters (DD-276). The WAN sampler and `GET
-  /api/konsol/ag` hold.
-
-### DD-205: No sign-in on the tailnet; the account is the public name's credential (v2-181)
-
-- **Request (user, 2026-10-02):** "Panel girişinde eğer tailscale adı ile panel erişimi varsa
-  parola sormadan açabilelim. ama https arayüzden erişim olursa kullanıcı adı ve parola ile
-  erişim sağlayalım. kullanıcı ilk kullanımı tailscale arayüz ile yapar ve https arayüz
-  kullanıcı adı ve şifresini oluşturur sonra giriş yapabilir olsun" — accepted with the
-  assistant's recommendation: passwordless tailnet, the account made in Settings, no setup
-  code, tailnet password change without the current one.
-- **Trade-off (flagged):** every device in the tailnet is a full administrator without a
-  password — a shared node, another tailnet user or an unlocked phone included. DD-194 was
-  added one day earlier against exactly that; the user now prefers the convenience on the
-  tailnet and keeps the password for the public name. Tailscale ACLs remain the only limit
-  on who reaches `panel.<domain>`; the installer does not touch them.
-- **The channel decides:** Caddy still asks the root backend before every protected request
-  (`forward_auth`); the backend answers by the channel Caddy wrote (`X-Konsol-Kanal`,
-  DD-195). `tailscale`: 204 without a cookie — `gate()` has already required another
-  Tailscale device (DD-180), so host-local programs still cannot reach Konsol or the Files
-  API through Caddy — and `/giris.html` gets 302 to `/`. `internet`, and a caller without
-  Caddy's forwarding headers: a `konsol_oturum` session as before; only `/giris.html` is
-  open without one. The sign-in page therefore moved behind `forward_auth` (its files and
-  the sign-in API stay open in Caddy), which is what lets the backend redirect it on the
-  tailnet.
-- **Account = public credential:** the one-time setup code is gone (file, CLI verb,
-  installer printout, sign-in form). `POST /api/konsol/oturum/kur` takes only user name and
-  password, is refused over the internet (403) and opens no session; Settings → Sistem →
-  Konsol hesabı offers it on the tailnet while no account exists. The Panel's internet switch
-  (DD-195) keeps requiring an existing account, so the public site cannot open before the
-  operator chose a password. `GET /api/konsol/oturum` tells the account name to the tailnet
-  without a session (`reveal`), never to an anonymous internet visitor, and names the
-  channel; the page shows the sign-out and the current-password field only on the public
-  name and never guesses the channel from the URL.
-- **Password change:** on the public name as before (current password, this session stays,
-  the others end). On the tailnet `{yeni}` alone: the device is the credential, no session
-  is needed and every session ends (`Store.set_password`). This replaces the SSH reset as
-  the recovery path; `sudo master-konsol sifirla` still deletes the account and closes the
-  public name, and `durum`, `oturum-ac`, `oturum-kapat` stay for state and scripted checks.
-- **Budgets:** unchanged for the public name (per address and shared). `kur` and the tailnet
-  password change check no secret, so they only use the bounded hash slots; the audit journal
-  records them as `hesap-kur` and `parola-degis` with the device's address.
-- **Not done:** no per-device identity on the tailnet (`tailscale whois`), no roles, no
-  second factor for the public name, no account deletion in the UI.
-
-### DD-195: Konsol over public HTTPS through the publication table (v2-167)
-
-- **Amended by DD-205:** there is no setup code any more; account creation stays
-  refused over the internet, and the tailnet site no longer asks for a sign-in.
-- **Request (user, 2026-10-01):** after creating the first Konsol account, "panel
-  sayfası için caddy adresini de https olarak açabilelim" — the Panel row of
-  Settings → Caddy gets an internet switch and a public name like qBittorrent and
-  WebDAV. The tailnet address stays the always-open management path.
-- **Trade-off (flagged):** a public Konsol is full administration (firewall,
-  WireGuard, files, App Store) behind one password and no second factor. The
-  operator chooses it explicitly; the dialog asks for the typed word `onayla` and
-  recommends a long, unique password. Tailscale-only stays the default.
-- **One set of routes:** the panel site's routes move into the Caddy snippet
-  `(konsol)`. `http://panel.<domain>` imports it as `tailscale`; the generated
-  `moduller/panel-wan.caddy` (`https://<name>:SHARE_HTTPS_PORT`, bound to the WAN
-  IPv4, TLS-ALPN, HSTS one year) imports it as `internet`. Both therefore have the
-  same `forward_auth` session check, sign-in exceptions, CSP and backends; there is
-  no other upstream. Backends always see `Host: panel.<domain>` (a local-domain
-  change rewrites those lines too), so their DNS-rebinding checks are unchanged.
-- **Channel, written only by Caddy:** the snippet sets `X-Konsol-Kanal` on
-  `forward_auth` and the root backend route, overwriting anything a client sent.
-  The root backend keeps DD-180 for `tailscale` (the client must be another
-  tailnet device). For `internet` it requires an active publication (re-read at
-  most every 5 s: enabled row, assigned global WAN IPv4, existing Konsol account)
-  and a client that is not one of the server's own addresses. A request without
-  the mark from a non-tailnet address is refused as before. Timed Settings
-  confirmations also require the `tailscale` channel, not only a 100.64.0.0/10
-  address (that range is carrier NAT space too), and the domain-change check
-  reads the browser's real name from Caddy's `X-Forwarded-Host`, because `Host`
-  is now pinned.
-- **Load from the internet:** every public request costs one `forward_auth`
-  round trip to the single Python root backend, and HTTP/2 lets one connection
-  carry many requests. Each site therefore opens at most 16 connections to the
-  backend (`max_conns_per_host`, session check and root API separately), and the
-  unit raises `LimitNOFILE`: with exhausted descriptors the own-address probe
-  fails closed and would have refused Tailscale too. Scanners can still keep the
-  public sign-in locked (20 failures per 15 minutes); that is the accepted cost.
-- **Sign-in over the internet:** the one-time setup code is refused (403); the
-  first account is created only on the tailnet address, and enabling the row
-  requires an existing account. The session cookie gets `Secure` whenever Caddy
-  reports HTTPS. Failures over the internet also count in one shared budget:
-  20 within 600 s close public sign-in for 900 s (429 + Retry-After) while
-  Tailscale sign-in stays open; existing sessions keep working. Each address may
-  run one password check at a time and at most two scrypt checks (16 MiB each)
-  run at once, because one HTTP/2 connection can carry many requests.
-- **Publication lifecycle:** a Settings transaction like qBittorrent's: DNS check
-  before mutation, listener check, certificate wait, rollback on failure. The
-  row's Tailscale switch is fixed on. Turning the internet on, or changing the
-  public name, carries `confirm: onayla`, which the server checks as well as the
-  page. Like qBittorrent it shares TCP 443 and the WebDAV socket budgets and
-  cannot run beside folders shared over legacy WebDAV HTTP right now (v2-169: the
-  live listener, not WebDAV's mode; the page says so before the dialog).
-  The 30 s share guard re-runs the projection outside a pending Settings
-  transaction, so a reset account (`master-konsol sifirla`) or a lost WAN address
-  removes the public site and, if nothing else needs it, closes TCP 443; the
-  backend refuses within 5 s before that.
-- **Unchanged:** Settings changes that need a timed confirmation (firewall, local
-  domain) are still confirmed only from a Tailscale address, so a public session
-  cannot make them permanent. No Tunnel, no DNS writes, no IPv6 listener.
-- **Amendment (v2-168, user report):** opened on its public address, Konsol
-  linked qBittorrent as `torrent.<domain>`, unreachable from the internet. The
-  module listing now carries `urls.tailscale` and `urls.internet` (the latter
-  only while the qBittorrent publication is active, DD-191); the page picks by
-  its own scheme and otherwise points to Settings → Caddy. Konsol never proxies
-  qBittorrent under its own name: the app keeps its Host/CSRF checks and login.
-- **Amended by the rebuild (DD-272, DD-275):** qBittorrent's row and `urls` are gone; Konsol's internet name
-  is its fixed row in Erişim, opened through the settings plan with the 60 s confirmation (DD-275). The
-  snippet, the channel, the budgets and the account rule hold.
-
-### DD-194: Konsol sign-in with a one-time setup code (v2-166)
-
-- **Amended by DD-195:** Konsol can also be published over HTTPS. The public site
-  shares this `forward_auth` check; there the setup code is refused, the cookie is
-  `Secure`, and public failures also count in one shared budget.
-- **Amended by DD-205:** the tailnet address asks for no sign-in any more and the
-  one-time code is gone; the account is the public name's credential, created in
-  Settings over Tailscale. The session, cookie and budget rules below now apply to
-  the public name only.
-- **Request (user, 2026-10-01):** "panel girişine kullanıcı adı ve parola" — option B
-  (Konsol's own sign-in page) with option 1 (a one-time code shown at the end of the
-  install), seven-day sessions. This reverses DD-147's "no password" for Konsol; its
-  other part (Tailscale joins by the login link only) is unchanged.
-- **Threat model:** protects Konsol from someone using one of the operator's tailnet
-  devices or a device shared into the tailnet, and is the prerequisite for any later
-  public panel (still locked, DD-191). It does not protect the server itself: Tailscale
-  SSH (`--ssh`) and the public SSH port keep their own access rules; WebDAV and
-  qBittorrent keep their own logins.
-- **Enforcement point:** Caddy's `forward_auth` on the panel site asks the root backend
-  (`GET /oturum-denetle` over its Unix socket) before every request except the sign-in
-  page, its three files and the sign-in API. Pages, Files API, archive downloads and the
-  root API are therefore covered in one place, including the Files backend, which never
-  sees sessions. A missing session answers 302 to `/giris.html` for pages and 401
-  `{giris: true}` for `/api/*`, which Konsol turns into the same redirect. The backend's
-  existing Host, `X-Konsol`, same-origin and DD-180 local-caller rules stay in front of
-  the session check, so host-local programs going through Caddy are still refused.
-- **Records:** `KONSOL_AUTH_DIR` (`/etc/master-stack/konsol`, 0700 root) holds the account
-  (`hesap.json`: user name, scrypt n=16384 hash with salt), sessions (`oturumlar.json`:
-  SHA-256 of a 256-bit token, creation and absolute expiry, at most 16) and the setup code
-  (`kurulum-kodu.json`: scrypt hash, 24-hour expiry). Files are 0600, read without
-  following links and bounded; writes are atomic under one `flock`. The root backend gets
-  write access to that folder only (`ReadWritePaths`); sessions survive service restarts.
-- **First account:** when no account exists the installer runs `master-konsol kod` at the
-  very end and prints the code with `printf` to the operator's terminal only — never through
-  `log()`, so it is not in `install.log`; the launcher keeps no local transcript. Each such
-  run replaces the previous code. The code (12 characters without 0/O/1/I/L) is single use;
-  the account name (3–32 characters) and password (10–256, no control characters) are
-  chosen on `/giris.html`. `kurulum.env` still holds no account.
-- **Sessions:** cookie `konsol_oturum`, `HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`,
-  no `Secure` because the panel is HTTP inside the tailnet (Tailscale encrypts the
-  transport). Seven days from sign-in, not renewed by use. Changing the password keeps the
-  browser that changed it and ends every other session; sign-out ends the current one.
-- **Attempt limit:** sign-in, setup-code and current-password failures share the WebDAV
-  numbers (DD-180): five per client address within 60 s block that address for 300 s
-  (429 with Retry-After); the table is bounded and fails closed. A wrong user name costs
-  the same scrypt check as a wrong password. The limit is in memory; a backend restart
-  clears it. The audit journal records only the action, address and result.
-- **Recovery and automation:** `sudo master-konsol sifirla` deletes the account and all
-  sessions and prints a new code; `durum` shows the state. `oturum-ac --sure N` (60–3600 s)
-  prints a short root-issued session token for scripted checks; live tests read it over
-  SSH, keep it in memory and close it with `oturum-kapat` (stdin). Root can already do
-  everything on the host, so this adds no new authority.
-- **Installer checks:** stage 7 loads `/giris.html` through Caddy, proves a host-local page
-  request reaches the backend and gets 403 (DD-180), and asks `/oturum-denetle` over the
-  socket for 401 (API) and 302 (page). The Files self-check now uses its loopback port.
-- **Not done:** no multi-user roles, no account in `kurulum.env`, no session list in the UI,
-  no public panel publication. Host-side test helpers use the loopback Files backend or the
-  root socket instead of Caddy.
 
 ### DD-193: Cross-review follow-ups for v2-159..v2-164 (v2-165)
 
@@ -2727,6 +2147,8 @@ longer applies and which entry replaced it.
   nothing read them after DD-267.
 - **Partly retired by the rebuild (DD-272, DD-275):** qBittorrent's listener check, the stored `https` key
   with its writer (DD-275) and the schema-3 migration (DD-272) are gone; the other fixes hold.
+- **Generation 3 (DD-295, 2026-12-11):** the publication saves' listener checks went with the internet side;
+  the startup recovery guards remain.
 
 ### DD-192: Per-connection WebDAV policies and dual-card Shares (v2-164)
 
@@ -2783,128 +2205,8 @@ longer applies and which entry replaced it.
 - **Amended by the rebuild (DD-272, DD-275):** the schema-3 conversion is gone: only schema 4 loads, and a
   share record with a key this version does not write fails closed (DD-272). The DD-191 global gate is
   Paylaşımlar' fixed row in Erişim (DD-275).
-
-### DD-191: Fixed publication table with independent private and public gates (v2-162)
-
-- **Amended by DD-252:** the operator may add addresses for a port on this server's loopback (its
-  own tailnet name and an optional public name, the application's own login as the guard). Other
-  upstreams, Tunnels and DNS API tokens stay excluded.
-- **Amended by DD-195:** the Panel row's internet switch and name are editable;
-  its Tailscale switch stays fixed on. See DD-195 for the extra backend gate.
-- **Amended (v2-169, user report):** a fresh install refused the first HTTPS
-  publication because WebDAV without a saved name is "legacy HTTP mode". The
-  real constraint is Caddy's single WAN port, so the rule now follows the live
-  listener: enabling qBittorrent or Panel HTTPS is refused only while folders
-  are actually shared over plaintext HTTP; while an HTTPS row is on, legacy HTTP
-  WebDAV internet access is unavailable (cards name the reason) until an HTTPS
-  name is saved. Folder connections are never rewritten.
-- **Amended by DD-194:** a Konsol sign-in now exists; publishing the panel on the
-  internet remains a separate, not yet taken decision, so its WAN row stays locked.
-- **Amended by DD-192:** folder gates are now per-connection policies. Cards
-  expose candidate addresses while locally off, but globally disabled routes
-  still have no advertised address and `row.urls` contains only active scopes.
-
-- **Decision:** extend DD-190 to a real Settings → Caddy table, not a general
-  proxy editor. The fixed catalogue is Panel, qBittorrent and WebDAV. Panel
-  Tailscale is on and WAN is locked in both UI and API until a separate login
-  design exists. No Cloudflare Tunnel, arbitrary upstream or DNS API token.
-- `master_publications.py` reads saved `web.<service>` rows containing `tail`,
-  `enabled` and `domain`. A disabled public name is remembered, never converted
-  to plaintext HTTP. Existing DD-190 HTTPS settings migrate on first row save;
-  the old HTTPS endpoint remains compatible. Two enabled rows cannot share a
-  hostname. qBittorrent HTTPS cannot run while folders are shared over legacy
-  WebDAV HTTP: convert that row to HTTPS or close those folders' internet
-  connections first (v2-169; earlier the mode alone blocked it).
-- Both public names use the same assigned IPv4/TCP `SHARE_HTTPS_PORT`, strict
-  SNI/Host and existing socket limits. qBittorrent upstream remains fixed to
-  loopback `TORRENT_UI_PORT`; its permanent native password, mandatory local
-  login, disabled subnet bypass, CSRF/Host checks and login-attempt ban are
-  prerequisites. An anonymous API probe must return 403. Preferences, peer
-  discovery and UPnP are not rewritten. Native application bans may cover
-  the proxy address unless the operator configures trusted reverse proxies;
-  these are not WebDAV's per-client password budgets.
-- Saving is an isolated revision-checked Settings transaction. DNS is checked
-  before mutation and certificate trust/name before commit. Private projections
-  are snapshotted too: first-row failure or process crash must restore the old
-  route even when no saved `web` row existed. No extra timed user confirmation.
-- Disabling a Tailscale publication renders an explicit 403 route (including
-  WebDAV by IP); it does not stop the app or remove shared Caddy ports. Folder
-  network/account/RO/RW/expiry remains a second gate. No folder records change,
-  and Files omits URLs for globally disabled networks. Graceful Caddy reload
-  permits in-flight transfers to finish; account edits still restart WebDAV.
-- The existing narrowly scoped publication guard and module lifecycle refresh
-  known projections; unchanged output is a no-op. Module reapply and installer
-  consume saved choices. Stopped/removed qBittorrent loses its WAN site; unsafe
-  native auth configuration also suppresses it on the next guard run. This is
-  not instantaneous monitoring of qBittorrent's in-memory preferences.
-- Unit/browser fixtures are not public reachability or native-client proof.
-  Live acceptance must separately check DNS, real TLS, both network gates,
-  private API isolation, rerun persistence and unchanged folder accounts.
-- **Partly retired by the rebuild (DD-272, DD-275):** qBittorrent's row and the manual addresses are gone; the
-  table keeps the fixed Konsol and Paylaşımlar rows (`web.panel`, `web.paylasim`), shown in Erişim beside the
-  applications' access rows (DD-275).
-
-### DD-190: Optional public WebDAV HTTPS without widening private administration (v2-161)
-
-- **Amended by DD-193:** the separate Settings card is gone; the DD-191 table is
-  the only editor. The stored `https` key and its API writer remain.
-
-- **Decision:** Settings → Caddy accepts a separate full public domain for
-  folder WebDAV. `master_https.py` interprets the saved mode, checks DNS and
-  certificates and generates the WAN site; `master_settings.py` owns the
-  existing revision/lock/pending/commit workflow, and `master_shares.py` owns
-  publication. This supersedes DD-179's HTTP-only boundary, not its per-folder
-  network selection, authentication, limits or private administration boundary.
-- **DNS and transport:** the name must resolve to exactly the host's assigned,
-  globally routable `WAN_IPV4`, with no AAAA or proxy. Caddy owns Let's Encrypt
-  keys, issuance and renewal through TLS-ALPN on TCP `SHARE_HTTPS_PORT` (443).
-  HTTP challenge is disabled and `auto_https disable_redirects` avoids a WAN
-  port-80 listener. No Cloudflare/DNS API token, DNS write, NAT discovery, new
-  certificate daemon or public IPv6 publication. Private names and Tailscale
-  HTTP on `SHARE_PORT` (61010) remain unchanged.
-- **Host/SNI boundary:** only the WAN HTTPS `servers` block enables
-  [`strict_sni_host on`](https://caddyserver.com/docs/caddyfile/options#strict_sni_host),
-  rejecting a request whose Host differs from its TLS SNI with 421. Previously,
-  an unmatched/spoofed Host could receive Caddy's empty default 200; it exposed
-  neither an API nor private content. This makes rejection explicit without
-  changing private HTTP listeners. `protocols h1 h2` permits only HTTP/1.1 and
-  HTTP/2 over TCP; HTTP/3 is disabled and no UDP 443 listener or firewall
-  permission is added.
-- **Three deliberate modes:** no `https` key preserves the existing explicitly
-  consented HTTP WAN behavior. A nonempty domain selects HTTPS; an explicitly
-  empty domain selects off, never HTTP fallback. Accounts, network selections,
-  IDs, hashes, permissions and expiry are not rewritten by this setting.
-  In HTTPS mode the listener/permission remains for renewal even with no active
-  folders, while the assigned address, valid registry and running registration
-  remain available. Every folder still authenticates and enforces its network,
-  identity, permission, pause and expiry. For the configured public Host, only
-  `/s/*` is proxied; other paths, including the administrative APIs, return 404.
-- **Save is a transaction, not a second connectivity confirmation:** reject
-  mixed/stale requests; record durable pending state before publication;
-  commit only after a trusted chain and matching hostname verify. Caddy/firewall
-  or certificate failure restores the previous saved projection. The independent
-  Settings guard recovers a pre-commit crash; the durable commit marker protects
-  a completed save. Restoring the prior mode after a failed first enablement
-  can restore its consented HTTP endpoint; a committed HTTPS setting never
-  silently downgrades when a certificate later fails. Explicit removal closes
-  new WAN connections through graceful Caddy reload; existing transfers may
-  finish. Account mutations still restart DAV and interrupt transfers.
-- **Status is narrowly evidenced:** connect locally to the assigned WAN IPv4,
-  with the domain used for SNI and chain/hostname verification, never as an
-  arbitrary connection target. Report expiry and warn at 14 days or less.
-  “Ready” proves that local certificate check, not public DNS propagation,
-  provider firewall reachability or native-client compatibility. Public access
-  requires separate external acceptance.
-- **Coverage and limits:** `test_https_settings.py`, `test_https_panel.py` and
-  `settings-https-ui.cjs` exercise transactions, rollback/recovery, mode-specific
-  URLs/ports, certificate status and the private UI/API boundary. Opt-in
-  `https-live.py` uses three temporary shares and turns their connections off,
-  removes its own fixtures and checks the original registry digest;
-  `--configure` deliberately leaves the real public domain saved. Run instructions are in `tests/README.md`;
-  execution results belong in `CHANGELOG.md`/`SESSION.md`, not inferred here.
-- **Amended by DD-275 (v2-258, the rebuild):** the `https` key and its writer are gone; WebDAV's public name
-  is its `web.paylasim` row. With no row ever saved, a folder's internet connection is the consented HTTP; a
-  saved row without an enabled name closes WAN.
+- **Generation 3 (DD-295, 2026-12-11):** one policy per folder (registry schema 5: `enabled`, `permission`,
+  `expires`); the WAN connection, its card and schema 4 are gone.
 
 ### DD-189: Audit stage 4 distinguishes unknown health and IPv4-only names (v2-160)
 
@@ -3222,37 +2524,8 @@ longer applies and which entry replaced it.
 - **Amended by DD-272 (v2-255, the rebuild):** qBittorrent is gone; the socket, peer-credential and
   relayed-host checks, the login budgets, the disk reserve, the smuggling fix and WireGuard's firewall-first
   order hold.
-
-### DD-179: Per-folder HTTP WAN opt-in with separate admission budgets (v2-153)
-
-- **Amended by DD-190/DD-192:** HTTPS is optional; connection policies are
-  independent in schema 4, both may be off, and valid schema 3 converts safely.
-  The shared-policy/schema wording below records the earlier implementation.
-
-- **Changed in v2-158:** the schema-2 registry migration is removed; only a
-  schema-3 `webdav.json` is accepted. New shares still default to Tailscale only.
-
-- **Decision:** keep HTTP as explicitly requested. A folder selects Tailscale,
-  WAN IPv4 or both; schema-2 migration/new shares are Tailscale-only. Adding WAN
-  requires explicit plaintext-risk consent; TLS and provider/NAT automation are
-  not implied. The same account, ID, permissions and expiry serve both addresses.
-- **Boundary:** Caddy binds an explicit WAN IP only when needed, proxies only
-  `/s/*` to a distinct loopback address on the same port, and overwrites the
-  real-client-IP header. Listener scope decides access before credentials/file
-  IO; forwarded headers cannot turn a WAN request into a Tailscale request.
-- **Limits:** 5 failures/60s blocks the IP for 300s; bounded 4096-entry history,
-  4 concurrent scrypt checks; 8 WAN backend connections, 4 requests/IP, 16 separate
-  tailnet slots, 30s WAN idle timeout. Edge TCP connlimit is 16/IP and 64 total,
-  before manual allows; denials remain effective. These are not bandwidth caps.
-- **Lifecycle:** locked atomic registry plus private pending snapshot; failed
-  publication rolls back. A narrow 30s expiry/recovery timer removes the last
-  expired WAN projection; unchanged projections do nothing. Immediate request
-  expiry remains in the unprivileged handler. No broad reconcile engine.
-- **Trade-offs:** HTTP reveals credentials/content on the internet; account
-  edits still interrupt all DAV streams and reset in-memory attempt blocks.
-  Conntrack can retain closing sockets temporarily. TLS and native-client/fresh
-  Ubuntu acceptance remain separate from this initial disposable-host test.
-- **Amended by DD-272 (v2-255, the rebuild):** the schema-3 conversion is gone too; only schema 4 loads.
+- **Generation 3 (DD-295, 2026-12-11):** Konsol's sign-in limits went with the account (WebDAV's stay); RAR
+  extraction is `unar` inside the Files service's sandbox (DD-296).
 
 ### DD-1: Atomic staging-chain swap for firewall rules
 
@@ -6203,6 +5476,8 @@ failure with an early, named one.
     - After a reboot the panel and both tmpfs mounts came back, with 0 failed
       units. The operator's accounts were restored and the file panel
       restarted; the test account now gets 401 on both panels.
+- **Generation 3 (DD-295, 2026-12-11):** the root view (DD-235) is gone: the file backend serves `SERVER_ROOT`
+  only, and extracts RAR archives there (DD-296).
 
 ### DD-177: Retire Local access; WireGuard is internet-only (2026-09-28)
 
@@ -6328,6 +5603,9 @@ failure with an early, named one.
   ICMP control traffic remains allowed. No package removal or listener restart is
   needed to close unnecessary *new inbound* qBittorrent peer connections.
 - **Amended by DD-275 (v2-258, the rebuild):** each application address row's Tailscale port (K5) is a configured tailnet entry, `konsol-base:tail-tcp-<port>`, read from the access rows.
+- **Generation 3 (DD-295, 2026-12-11):** the allowlist is SSH, Caddy's HTTP port, DNS, `SHARE_PORT`,
+  Tailscale's PeerAPI, WireGuard's ports and ICMP; no WAN connection budget, application port or operator rule
+  comes before it.
 
 ### DD-169: Compact trash confirmation and inline share controls (2026-09-28)
 
@@ -6410,26 +5688,6 @@ failure with an early, named one.
 - **Amended (DD-177, DD-272):** the local-access scope went with DD-177; the default DNS (and the name,
   DD-265) is saved through the typed `/api/konsol/wireguard` routes (DD-272).
 
-### DD-164: Incoming-network firewall tabs, not service buckets (2026-09-27)
-
-- **Decision (v2-134):** implement the approved Tailscale (default), Internet,
-  optional WireGuard and protected loopback categories. A service can have
-  different permissions on different incoming networks, so it must not be
-  assigned to just one global service bucket. WireGuard supports per-interface
-  selection; installed-without-networks gets an empty state, not a fictional wg0.
-- Public VPN UDP endpoints stay under Internet. Tunnel-client INPUT permissions
-  are under WireGuard; Technical rules remains an all-network read-only view
-  with original specs, order, ownership and counters, including FORWARD/NAT.
-- A socket binding is not an end-to-end reachability test. The backend annotates
-  addresses using state/network metadata and IPv6 zones, without scanning ports
-  or inferring ownership from private IP prefixes. Fix ss's bracketed link-local
-  zone parsing; keep unreadable/unknown distinct from no listener. Preserve known
-  service names when the same listener appears under another traffic category.
-- No firewall policy/worker, API write contract, dependency, bind address or
-  privilege change. Preserve drafts across tabs, keyboard navigation, protected
-  loopback and the existing apply/confirmation/rollback flow. DNS-only immediate
-  Apply (DD-163) remains unchanged. Refresh is explicit, not background polling.
-
 ### DD-163: Immediate DNS-only Apply, retaining transactional recovery (2026-09-27)
 
 - **Decision (v2-133):** remove the one-minute connection confirmation for
@@ -6448,22 +5706,6 @@ failure with an early, named one.
   for apply failures/process death. Share the existing durable commit marker
   with confirmed transactions: a post-commit crash must not undo saved DNS.
   Successful DNS changes no longer automatically revert after disconnection.
-
-### DD-162: Explicit firewall tables without changing policy authority (2026-09-27)
-
-- **Decision (v2-132):** the user requested a full table, including short
-  explanations, retaining on/off controls. Replace per-row disclosures and
-  mobile cards with semantic row/column headers and bounded table scrolling.
-  Service descriptions, source CIDR, address scope, draft/saved policy and
-  edit/remove actions are visible together. Keep family/scope filters.
-- Preserve the distinction between intended permission, an observed listener
-  and actual reachability. No port scan or Tailscale ACL claim is inferred from
-  an enabled switch. Loopback is protected; existing connections are not cut.
-- The all-rules view adds conservative explanations without replacing raw
-  specifications/order/counters. Foreign chains remain read-only. This is not
-  an iptables editor/parser; port changes use the existing validated controller.
-- No API, firewall worker, transaction deadline or privilege boundary changes.
-  Switching a row only edits the in-memory draft until reviewed and applied.
 
 ### DD-160: Model A, one admin workspace and independent resources (2026-09-27)
 
@@ -6650,57 +5892,8 @@ failure with an early, named one.
   `kilitli` fields of `/api/konsol/adlar`. Yerel adlar lists the managed names read-only with their owner and
   a link to their row; the settings file's `dns` holds `records`, `forward` and `servers` only, and any other
   key is refused. Records (with their own switch), forwarding and the local domain are unchanged.
-
-### DD-155: Konsol shows the server's settings, read-only (2026-09-19)
-
-- **Partly superseded by DD-156:** the read-only restriction is lifted by
-  transactional settings. Still current: `GET /api/konsol/ayarlar`, the
-  classification of live firewall rules and the `TORRENT_KEYS` read.
-
-- **Context:** the user wanted to see, in Konsol, the firewall rules, the
-  Caddy addresses, qBittorrent's download path and dnsmasq's names. The
-  design (`docs/archive/design/konsol-ayarlar-v07.html`, values read from `nrm`) was
-  accepted with three choices the user confirmed: read-only, raw views kept
-  in closed boxes, packet counters shown.
-- **Decision:**
-  - A new page, Ayarlar, fed by one `GET /api/konsol/ayarlar` on the root
-    backend (it already runs as root and behind the Host and `X-Konsol`
-    gates). It reads only when the page asks; a 5 s cache absorbs repeated
-    loads and "Yenile" (`?yenile=1`) skips it.
-  - **Read-only on purpose.** Every value already has one owner: the
-    installer (`kurulum.env` and the defaults), a module, or qBittorrent
-    itself (**DD-151**). Writing from Konsol would open a second source of
-    truth that the next install reverts, and move towards the reconcile
-    engine the project refuses. Each row says where its value is changed.
-  - **Firewall from the live rules, not from the intent.** The backend runs
-    `iptables`/`ip6tables -v -S` on the three project chains and classifies
-    each rule by interface using the same `state.env` and network registry
-    the ports card reads. A rule it does not recognise (added by hand, or
-    drift) is listed under "Tanımsız kurallar" instead of being hidden.
-    `master-firewall --check` gives the status. Counters show what each rule
-    caught since boot (on `nrm`: over 1600 packets dropped on the WAN within
-    hours).
-  - **Caddy and dnsmasq from their files.** A small parser reads the
-    installer's own templates as rendered (site lines, `@matcher path`,
-    `handle`, `reverse_proxy`, `file_server`, `respond`), not Caddy's full
-    grammar. Module files are attributed to their module; `Caddyfile.wg`
-    is expanded per `ui` WireGuard network. `CADDY_WG_FILE` joins
-    `state.env` for this.
-  - **qBittorrent: paths only.** Only the path and port keys of
-    `qBittorrent.conf` are read (`TORRENT_KEYS`); the password hash never is.
-    The page warns when the save or temporary path leaves `DOWNLOADS_PATH`:
-    the unit's sandbox (**DD-151**) refuses writes there, so downloads would
-    fail and never show in Dosyalar.
-- **Found on `nrm`:** the WireGuard registry writes an IPv6 subnet as
-  `…::0:0/112` while `ip6tables` prints `…::/112`; subnets are compared as
-  networks (`ipaddress`), not as text.
-- **Amended by DD-267 (v2-250):** `GET /api/konsol/ayarlar` and its Ayarlar page are gone with the old
-  interface. The same settings view (the live firewall classification, the Caddy and dnsmasq parser)
-  feeds Erişim's reads (`erisim`, `guvenlik-duvari`) and Gelişmiş (`gelismis`, DD-259, DD-265, DD-266).
-- **Amended by DD-269 (v2-253):** the old Settings page's rule groups are gone; the view keeps the
-  `master-firewall --check` result, and Erişim's technical rows come from `iptables-save`.
-- **Amended by DD-272 (v2-255, the rebuild):** the `TORRENT_KEYS` read left with qBittorrent (DD-202, DD-272);
-  the Caddy and dnsmasq parser and the firewall check behind Erişim and Gelişmiş hold.
+- **Generation 3 (DD-295, 2026-12-11):** the sections are `dns`, `domain` and `wireguard`; the firewall is
+  fixed, so there are no operator firewall rules, fixed rows or access rows to confirm.
 
 ### DD-154: One console name, one current export (2026-09-19)
 
@@ -6829,6 +6022,8 @@ failure with an early, named one.
   the owner of every module's main process until it matches (about 5 s at
   most). rclone exits with 143 on SIGTERM; `SuccessExitStatus=143` keeps a
   stopped share from showing as failed.
+- **Generation 3 (DD-295, 2026-12-11):** RAR archives open in Dosyalar again, with `unar` from the
+  distribution's own repository (DD-296); there is still no Docker.
 
 ### DD-149: Paylaşım is a module with a generated account (2026-09-18)
 
@@ -6937,6 +6132,9 @@ failure with an early, named one.
   single-owner tailnet that is the operator; for more, restrict with ACLs.
 - **Removed with it:** PBKDF2 account file, HTTP Basic, lockout, the account CLI,
   `LoadCredential` for the file backend, the auth-key file and fallback path.
+- **Generation 3 (DD-295, 2026-12-11):** Konsol has no account at all again: the tailnet is the only gate, and
+  Caddy asks the backend's device check (`/cihaz-denetle`: another Tailscale device only) before every
+  request. DD-194, DD-195 and DD-205 are archived.
 
 ### DD-145: The console uploads into the list; no separate upload area (2026-09-16)
 

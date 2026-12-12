@@ -1,9 +1,8 @@
 <!-- A settings change waiting on the server (DD-156's transaction): shown on every page until it is confirmed
-     or rolled back, named by what it changes (pending.ts: an access row, WireGuard, the local domain, the firewall
-     or the local names). While it awaits confirmation the banner counts down locally from the server's `seconds`
-     (re-sent about once a second) and offers "Onayla" and "Geri al" right here. Confirmation comes only from a
-     Tailscale device (DD-195), and a local domain change only from its new address (http://panel.<new>): the
-     banner says so instead of offering it. A rollback that failed five times ("stuck") can be retried or, with
+     or rolled back, named by what it changes (pending.ts: WireGuard, the local domain or the local names). While it
+     awaits confirmation the banner counts down locally from the server's `seconds` (re-sent about once a second)
+     and offers "Onayla" and "Geri al" right here. A local domain change is confirmed only from its new address
+     (http://panel.<new>): the banner says so instead of offering it. A rollback that failed five times ("stuck") can be retried or, with
      the typed word, discarded. The result stays as a line for a few seconds. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
@@ -11,16 +10,17 @@ import { Icon } from "./icons";
 import ConfirmWord from "./ui/ConfirmWord.vue";
 import Modal from "./ui/Modal.vue";
 import { live, setPending } from "../live";
-import { confirmChange, discardChange, rollBackChange } from "../api/erisim";
+import { confirmChange, discardChange, rollBackChange } from "../api/ayarlar";
 import { tailnetKonsol } from "../links";
 import { countdown } from "../format";
 import { pendingTitle } from "../pending";
+import { baglantiRoute } from "../sections";
 
 const now = ref(Date.now());
 let ticker: number | undefined;
 
 const change = computed(() => live.bekleyen ?? null);
-const title = computed(() => (change.value ? pendingTitle(change.value, live.erisim) : ""));
+const title = computed(() => (change.value ? pendingTitle(change.value) : ""));
 const awaiting = computed(() => change.value?.phase === "awaiting" && typeof change.value.seconds === "number" && Number.isFinite(change.value.seconds));
 
 watch(
@@ -72,19 +72,17 @@ const detail = computed(() => {
         ? `Geri alma denendi, tamamlanamadı: ${c.error || "bilinmiyor"}. ${c.retry_in ?? 0} sn sonra yeniden denenecek (${c.attempts}/5).`
         : "Önceki ayarlar geri yükleniyor…";
     case "stuck":
-      return `Geri alma tamamlanamadı (${c.attempts ?? 5} deneme). Son hata: ${c.error || "bilinmiyor"}. Sunucu kendiliğinden yeniden denemez; kurulum ve uygulama işlemleri beklemede.`;
+      return `Geri alma tamamlanamadı (${c.attempts ?? 5} deneme). Son hata: ${c.error || "bilinmiyor"}. Sunucu kendiliğinden yeniden denemez; kurulum ve paylaşım işlemleri beklemede.`;
     default:
       return "";
   }
 });
 
-// Where confirmation is possible: over Tailscale (http), and for a domain change at its new address.
-const internetChannel = location.protocol === "https:";
+// A domain change is confirmed at its new address.
 const domain = computed(() => change.value?.domain ?? null);
 const wrongAddress = computed(() => Boolean(domain.value && location.hostname !== "panel." + domain.value.new));
-const newAddress = computed(() => (domain.value ? tailnetKonsol(domain.value.new, "#/erisim?sekme=adlar") : ""));
-const oldAddress = computed(() => (domain.value ? tailnetKonsol(domain.value.old, "#/erisim?sekme=adlar") : ""));
-const tailnetAddress = computed(() => (live.kaynaklar?.domain ? tailnetKonsol(live.kaynaklar.domain) : ""));
+const newAddress = computed(() => (domain.value ? tailnetKonsol(domain.value.new, "#" + baglantiRoute("adlar")) : ""));
+const oldAddress = computed(() => (domain.value ? tailnetKonsol(domain.value.old, "#" + baglantiRoute("adlar")) : ""));
 
 const busy = ref(false);
 const error = ref("");
@@ -114,7 +112,7 @@ async function act(kind: "onayla" | "geri-al"): Promise<void> {
   }
 }
 
-const canConfirm = computed(() => awaiting.value && remaining.value > 0 && !internetChannel && !wrongAddress.value && !busy.value);
+const canConfirm = computed(() => awaiting.value && remaining.value > 0 && !wrongAddress.value && !busy.value);
 
 const discardOpen = ref(false);
 const discardWord = ref(false);
@@ -155,10 +153,7 @@ async function discard(): Promise<void> {
           <template v-else-if="awaiting">Süre doldu; önceki ayarlar geri yükleniyor…</template>
           <template v-else>{{ detail }}</template>
         </span>
-        <span v-if="awaiting && internetChannel" class="pending-note" data-testid="pending-internet">
-          Onay yalnız Tailscale'e bağlı bir cihazdan verilir: Konsol'u Tailscale adresinden açın<template v-if="tailnetAddress"> (<a :href="tailnetAddress">{{ tailnetAddress }}</a>)</template>. Buradan geri alabilir ya da sürenin dolmasını bekleyebilirsiniz.
-        </span>
-        <span v-else-if="awaiting && domain && wrongAddress" class="pending-note" data-testid="pending-domain">
+        <span v-if="awaiting && domain && wrongAddress" class="pending-note" data-testid="pending-domain">
           Alan adı {{ domain.old }} → {{ domain.new }} değişiyor; yeni adresten onaylayın:
           <a :href="newAddress" target="_blank" rel="noopener">panel.{{ domain.new }}</a>. Tailscale yönetim panelindeki split DNS kaydını da yeni ada çevirin. Geri dönüş adresi:
           <a :href="oldAddress" target="_blank" rel="noopener">panel.{{ domain.old }}</a>.
@@ -180,7 +175,7 @@ async function discard(): Promise<void> {
 
     <Modal :open="discardOpen" variant="sheet" title="Takılan geri alma bırakılsın mı?" description="Sunucu önceki ayarları beş denemede geri yükleyemedi." @close="discardOpen = false">
       <ul class="modal-list">
-        <li><Icon name="alert" :size="18" /><span>Bırakırsanız dosyalar şu anki hâlinde kalır ve bekleyen işlem silinir; kurulum ve uygulama işlemleri yeniden açılır.</span></li>
+        <li><Icon name="alert" :size="18" /><span>Bırakırsanız dosyalar şu anki hâlinde kalır ve bekleyen işlem silinir; kurulum ve paylaşım işlemleri yeniden açılır.</span></li>
         <li><Icon name="refresh" :size="18" /><span>Kaydedilmiş (onaylanmış) ayarları yeniden uygulamak için ardından kurulumu çalıştırın.</span></li>
       </ul>
       <ConfirmWord v-model:confirmed="discardWord" />

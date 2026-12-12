@@ -17,10 +17,10 @@ import test_files_upload as fixture
 fp = fixture.fp
 
 # Rebuild §2.3 and §7.4: the file backend has no route table of its own, so these are every path it answers.
-# Nothing else answers, the session check and the sign-in included (Caddy asks the root backend, DD-194).
-GET_ROUTES = {"/api/state", "/api/list", "/api/trash", "/api/text", "/api/download"}
+# Nothing else answers; the device check is the root backend's (Caddy asks it, DD-295).
+GET_ROUTES = {"/api/state", "/api/list", "/api/trash", "/api/text", "/api/download", "/api/extract"}
 POST_ROUTES = {"/api/upload", "/api/mkdir", "/api/rename", "/api/move", "/api/trash", "/api/trash/restore",
-               "/api/trash/purge", "/api/trash/empty", "/api/text/save"}
+               "/api/trash/purge", "/api/trash/empty", "/api/text/save", "/api/extract"}
 PROBES = {"/", "/api", "/api/", "/api/x", "/API/state", "/api/state/", "/api/state/x", "/api/list/x", "/api/trash/x",
           "/api/text/save/x", "/api/download/x", "/oturum-denetle", "/api/konsol/oturum/giris", "/api/konsol/kaynaklar",
           "/giris.html", "/index.html"}

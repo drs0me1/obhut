@@ -350,8 +350,8 @@ def update_status(env, arch, timeout=30):
 
 
 def guncelle(env):
-    """Konsol's job: the channel's image now, pinned; the unit restarts only when the digest changed. The
-    previous image stays in Podman's store until the next one replaces it."""
+    """Konsol's job: the channel's image now, pinned; the unit restarts only when the digest changed, and
+    the previous image is then removed."""
     report = state_dir(env) / "guncelleme.json"
     def save(durum, mesaj=""):
         master_settings.save_json(report, {"durum": durum, "mesaj": mesaj, "bitis": None if durum == "calisiyor" else int(time.time())})

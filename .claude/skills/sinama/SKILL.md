@@ -1,6 +1,6 @@
 ---
 name: sinama
-description: Runs Obhut's full local check round - static checks (bash -n, shellcheck, py_compile, the generated API files and the committed Konsol build checked against their sources, vue-tsc), bats, the Python unit tests with macOS's eight known failures told apart, every Konsol browser suite with the layout audit, and the sign-in page. Use before calling a change done or committing it, after changing the installer, the backends or Konsol.
+description: Runs Obhut's full local check round - static checks (bash -n, shellcheck, py_compile, the generated API files and the committed Konsol build checked against their sources, vue-tsc), bats, the Python unit tests with macOS's seven known failures told apart and every Konsol browser suite with the layout audit. Use before calling a change done or committing it, after changing the installer, the backends or Konsol.
 ---
 
 # sinama: the local check round

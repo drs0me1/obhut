@@ -1,9 +1,10 @@
 /* The shared components of phase 2 (DD-258 goal 5): button variants, fields, pills, chips, cards, empty
-   states, tabs, dialogs and sheets, the typed confirmation, the switch, usage bars and application tiles.
+   states, tabs, dialogs and sheets, the typed confirmation, the switch and usage bars.
    Colours only from tokens.css; nothing here needs a style attribute (the CSP allows none). */
 
-/* ---- buttons */
+/* ---- buttons; aria-disabled keeps a waiting button focusable (it holds the focus while its action runs) */
 .btn:disabled,
+.btn[aria-disabled="true"],
 .icon-btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -26,17 +27,17 @@
 }
 
 .btn-danger-quiet {
-  border-color: var(--danger-line);
-  background: var(--surface);
+  background: var(--danger-soft);
   color: var(--danger-ink);
 }
 
 .btn-danger-quiet:hover:not(:disabled) {
-  background: var(--danger-tint);
+  border-color: var(--danger-line);
   color: var(--danger-ink);
 }
 
-.btn-primary:disabled:hover {
+.btn-primary:disabled:hover,
+.btn-primary[aria-disabled="true"]:hover {
   background: var(--accent);
 }
 
@@ -74,6 +75,7 @@
   background: var(--danger-tint);
   color: var(--danger-ink);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 /* ---- fields */
@@ -175,7 +177,7 @@
 }
 
 .switch[aria-checked="true"] .switch-track {
-  background: var(--accent);
+  background: var(--ok);
 }
 
 .switch[aria-checked="true"] .switch-thumb {
@@ -215,64 +217,6 @@
 .pill-neutral {
   background: var(--neutral-soft);
   color: var(--ink-2);
-}
-
-/* ---- a reached address with its state's dot (Erişim's services table, the applications list): the dot in the
-   cell's colour, the lines beside it; a neutral line is muted, a fault's line in the fault's colour. */
-.reach {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.reach-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--line-strong);
-  transform: translateY(-1px);
-}
-
-.reach-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.reach-lines .mono {
-  font-size: 12.5px;
-}
-
-.reach-neutral .reach-lines {
-  color: var(--muted);
-}
-
-.reach-ok .reach-dot {
-  background: var(--ok);
-}
-
-.reach-warning .reach-dot {
-  background: var(--warn);
-}
-
-.reach-danger .reach-dot {
-  background: var(--danger);
-}
-
-.reach-danger .reach-lines {
-  color: var(--danger-ink);
-}
-
-.reach-accent .reach-dot {
-  background: var(--accent);
-}
-
-.reach-none .reach-dot {
-  visibility: hidden;
 }
 
 /* ---- cards */
@@ -380,22 +324,26 @@
    and a scroll bar showed beside the tabs). */
 .tablist {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--fill);
   overflow-x: auto;
   overflow-y: hidden;
-  box-shadow: inset 0 -1px 0 var(--line-strong);
   scrollbar-width: thin;
 }
 
 .tab {
   flex: none;
-  min-height: var(--tap);
-  padding: 0 16px;
+  min-height: 38px;
+  padding: 0 14px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 9px;
   background: none;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -405,8 +353,9 @@
 }
 
 .tab[aria-selected="true"] {
-  border-bottom-color: var(--accent);
-  color: var(--accent-strong);
+  background: var(--seg-on);
+  box-shadow: var(--shadow-raised);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -431,46 +380,6 @@
 
 .usage-fill {
   fill: var(--accent);
-}
-
-/* ---- application tiles */
-.app-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  color: var(--on-tile);
-}
-
-.app-icon-sm {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-}
-
-.app-icon-lg {
-  width: 56px;
-  height: 56px;
-  border-radius: 15px;
-}
-
-.tile-1 {
-  background: var(--tile-1);
-}
-
-.tile-2 {
-  background: var(--tile-2);
-}
-
-.tile-3 {
-  background: var(--tile-3);
-}
-
-.tile-4 {
-  background: var(--tile-4);
 }
 
 /* ---- definition lists */
@@ -736,12 +645,6 @@ select.input {
   min-width: 0;
 }
 
-.form-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 14px;
-}
-
 .check-row {
   display: flex;
   align-items: center;
@@ -814,13 +717,11 @@ select.input {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px 12px;
-  box-shadow: inset 0 -1px 0 var(--line-strong);
 }
 
 .tabs-bar-end > .tablist {
   flex: 0 1 auto;
   min-width: 0;
-  box-shadow: none;
 }
 
 .tabs-after,
@@ -828,7 +729,6 @@ select.input {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 8px;
 }
 
 .tabs-end {
@@ -868,7 +768,7 @@ select.input {
   align-items: flex-start;
   justify-content: center;
   gap: 1px;
-  min-height: 56px;
+  min-height: 50px;
   text-align: left;
 }
 
@@ -882,67 +782,6 @@ select.input {
   font-weight: 500;
 }
 
-/* ---- the panel in the page (InlinePanel): a sheet's parts under the row it belongs to */
-.inline-panel {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-raised);
-  scroll-margin-bottom: 16px;
-}
-
-.inline-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 48px;
-  padding: 6px 6px 0 16px;
-}
-
-.inline-panel-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.inline-panel-heading h3 {
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.inline-panel-close {
-  flex: none;
-  width: 36px;
-  height: 36px;
-}
-
-.inline-panel-desc {
-  color: var(--muted);
-  font-size: 13.5px;
-}
-
-.inline-panel-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 8px 16px 14px;
-}
-
-.inline-panel-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line-soft);
-}
-
 /* A form's own actions (a removal, another mode) at the start of the actions. */
 .foot-start {
   display: flex;
@@ -953,42 +792,6 @@ select.input {
 
 .foot-start:empty {
   display: none;
-}
-
-/* The row a panel opened under comes to the top with a gap; on a phone clear of the top and bottom bars. */
-tr:has(+ tr > td > .inline-panel) {
-  scroll-margin-top: 16px;
-}
-
-@media (max-width: 760px) {
-  .inline-panel {
-    scroll-margin-bottom: 88px;
-  }
-
-  tr:has(+ tr > td > .inline-panel) {
-    scroll-margin-top: 80px;
-  }
-
-  .inline-panel-head {
-    padding: 6px 4px 0 14px;
-  }
-
-  .inline-panel-close {
-    width: var(--tap);
-    height: var(--tap);
-  }
-
-  .inline-panel-body {
-    padding: 8px 14px 14px;
-  }
-
-  .inline-panel-foot {
-    padding: 10px 14px 12px;
-  }
-
-  .inline-panel-foot .btn {
-    flex: 1 1 auto;
-  }
 }
 
 /* ---- the data table: a table on wide containers, cards on narrow ones */
@@ -1316,51 +1119,4 @@ tr:has(+ tr > td > .inline-panel) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-/* ---- the summary card (SummaryCard.vue): its rows, one line each, and its link at the foot; the cards of a grid
-   row stretch to the tallest, so every link sits on one line */
-.summary-rows {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 0;
-  font-size: 14px;
-}
-
-.summary-rows dt {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.summary-rows dt.warn-text {
-  color: var(--warn-ink);
-}
-
-.summary-rows dd {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.summary-rows dd.mono {
-  font-size: 13px;
-}
-
-.summary-link {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 2px;
-  margin-top: auto;
-  color: var(--accent-strong);
-  font-size: 13.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.summary-link:hover {
-  text-decoration: underline;
 }

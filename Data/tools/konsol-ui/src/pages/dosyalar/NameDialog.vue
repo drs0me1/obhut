@@ -6,10 +6,10 @@
 import { computed, nextTick, ref, watch } from "vue";
 import Field from "../../components/ui/Field.vue";
 import Modal from "../../components/ui/Modal.vue";
-import { makeFolder, renameItem, type Entry, type Tree } from "../../api/dosyalar";
+import { makeFolder, renameItem, type Entry } from "../../api/dosyalar";
 import { errorText, fullPath, TYPE_TEXT } from "./files";
 
-const props = defineProps<{ open: boolean; tree: Tree; root: string; folder: string; item: Entry | null }>();
+const props = defineProps<{ open: boolean; root: string; folder: string; item: Entry | null }>();
 const emit = defineEmits<{ close: []; done: [message: string, name: string] }>();
 
 const name = ref("");
@@ -63,10 +63,10 @@ async function submit(): Promise<void> {
   sending.value = true;
   try {
     if (props.item) {
-      await renameItem(props.tree, props.folder, props.item.name, to);
+      await renameItem(props.folder, props.item.name, to);
       emit("done", `“${props.item.name}” → “${to}”`, to);
     } else {
-      await makeFolder(props.tree, props.folder, to);
+      await makeFolder(props.folder, to);
       emit("done", `“${to}” klasörü oluşturuldu.`, to);
     }
   } catch (err) {

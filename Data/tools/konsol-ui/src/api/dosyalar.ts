@@ -1,20 +1,14 @@
-// Dosyalar' file backends (phase 4b, DD-267): the user area (/srv) as its owner account at /api/* (DD-139 …
-// DD-145, DD-249) and, on the tailnet only, the whole server as root at /api/sistem/* (DD-235). These routes
-// are not in the root backend's route table (sema.ts); the shapes follow files-panel/master-files-panel. A
-// reply without its expected shape is an error, and a list item without its expected fields is left out.
-// Also the root backend's two reads Dosyalar joins with them: who uses which folder (depolama) and the
-// folder shares, for the marks in the folder list (paylasim).
+// Dosyalar' file backend (phase 4b, DD-267): the user area (/srv) as its owner account at /api/* (DD-139 …
+// DD-145, DD-249). These routes are not in the root backend's route table (sema.ts); the shapes follow
+// files-panel/master-files-panel. A reply without its expected shape is an error, and a list item without its
+// expected fields is left out. Also the root backend's two reads Dosyalar joins with them: who uses which folder
+// (depolama) and the folder shares, for the marks in the folder list (paylasim).
 import { YOLLAR, type Depolama, type Paylasim } from "./sema";
-import { ApiError, getJson, goToSignIn, postJson } from "./http";
+import { ApiError, getJson, postJson } from "./http";
 import { isObject, isText, shaped } from "./konsol";
 
-/** Which tree: the user area or, on the tailnet, the whole server as root. */
-export type Tree = "srv" | "sistem";
-
-const PREFIX: Record<Tree, string> = { srv: "/api", sistem: "/api/sistem" };
-
-function at(tree: Tree, route: string, params?: Record<string, string>): string {
-  return PREFIX[tree] + route + (params ? "?" + new URLSearchParams(params).toString() : "");
+function at(route: string, params?: Record<string, string>): string {
+  return "/api" + route + (params ? "?" + new URLSearchParams(params).toString() : "");
 }
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -25,7 +19,7 @@ export interface FilesState {
   writable: boolean;
   textLimit: number;
   disk: { total: number | null; free: number | null; used: number | null; mount: boolean };
-  /** The trash's count and size; null in the root view (it has none). */
+  /** The trash's count and size; null when the backend did not say. */
   trash: { count: number; size: number } | null;
 }
 
@@ -94,8 +88,8 @@ function entryOf(v: unknown): Entry | null {
   return { name: v.name, type: v.type as EntryType, size: numberOrNull(v.size), mtime: isNumber(v.mtime) ? v.mtime : 0, count: numberOrNull(v.count) };
 }
 
-export async function readState(tree: Tree): Promise<FilesState> {
-  const v = shaped<Record<string, unknown>>(await getJson(at(tree, "/state")), (s) => isText(s.root) && isObject(s.disk));
+export async function readState(): Promise<FilesState> {
+  const v = shaped<Record<string, unknown>>(await getJson(at("/state")), (s) => isText(s.root) && isObject(s.disk));
   const disk = v.disk as Record<string, unknown>;
   const trash = isObject(v.trash) && isNumber(v.trash.count) ? { count: v.trash.count, size: isNumber(v.trash.size) ? v.trash.size : 0 } : null;
   return {
@@ -103,21 +97,21 @@ export async function readState(tree: Tree): Promise<FilesState> {
     writable: v.writable !== false,
     textLimit: isNumber(v.textLimit) ? v.textLimit : 0,
     disk: { total: numberOrNull(disk.total), free: numberOrNull(disk.free), used: numberOrNull(disk.used), mount: disk.mount === true },
-    trash: tree === "srv" ? trash : null,
+    trash,
   };
 }
 
 /** A folder's contents; `dirsOnly` lists only its folders and skips the sizes (the move dialog). */
-export async function readListing(tree: Tree, path: string, dirsOnly = false): Promise<Listing> {
+export async function readListing(path: string, dirsOnly = false): Promise<Listing> {
   const params: Record<string, string> = { path };
   if (dirsOnly) params.dirs = "1";
-  const v = shaped<Record<string, unknown>>(await getJson(at(tree, "/list", params)), (l) => Array.isArray(l.entries));
+  const v = shaped<Record<string, unknown>>(await getJson(at("/list", params)), (l) => Array.isArray(l.entries));
   const entries = (v.entries as unknown[]).map(entryOf).filter((e): e is Entry => e !== null);
   return { path: isText(v.path) ? v.path : path, entries, skipped: isNumber(v.skipped) ? v.skipped : 0 };
 }
 
-export async function readText(tree: Tree, path: string, encoding: Encoding | "auto"): Promise<TextFile> {
-  const v = shaped<Record<string, unknown>>(await getJson(at(tree, "/text", { path, enc: encoding })), (t) => isText(t.text) && isText(t.encoding));
+export async function readText(path: string, encoding: Encoding | "auto"): Promise<TextFile> {
+  const v = shaped<Record<string, unknown>>(await getJson(at("/text", { path, enc: encoding })), (t) => isText(t.text) && isText(t.encoding));
   return {
     path: isText(v.path) ? v.path : path,
     size: isNumber(v.size) ? v.size : 0,
@@ -133,36 +127,30 @@ export async function readText(tree: Tree, path: string, encoding: Encoding | "a
   };
 }
 
-export async function saveText(tree: Tree, body: { path: string; text: string; encoding: Encoding; version: string }): Promise<SavedText> {
-  return shaped(await postJson(at(tree, "/text/save"), body), (v) => isText(v.version) && isNumber(v.size));
+export async function saveText(body: { path: string; text: string; encoding: Encoding; version: string }): Promise<SavedText> {
+  return shaped(await postJson(at("/text/save"), body), (v) => isText(v.version) && isNumber(v.size));
 }
 
-export async function makeFolder(tree: Tree, path: string, name: string): Promise<void> {
-  await postJson(at(tree, "/mkdir"), { path, name });
+export async function makeFolder(path: string, name: string): Promise<void> {
+  await postJson(at("/mkdir"), { path, name });
 }
 
-export async function renameItem(tree: Tree, path: string, name: string, to: string): Promise<void> {
-  await postJson(at(tree, "/rename"), { path, name, to });
+export async function renameItem(path: string, name: string, to: string): Promise<void> {
+  await postJson(at("/rename"), { path, name, to });
 }
 
-export async function moveItems(tree: Tree, path: string, names: string[], to: string): Promise<string[]> {
-  const v = shaped<{ moved: unknown }>(await postJson(at(tree, "/move"), { path, names, to }), (r) => Array.isArray(r.moved));
+export async function moveItems(path: string, names: string[], to: string): Promise<string[]> {
+  const v = shaped<{ moved: unknown }>(await postJson(at("/move"), { path, names, to }), (r) => Array.isArray(r.moved));
   return (v.moved as unknown[]).filter(isText);
 }
 
-/** /srv only: into the trash (DD-139); it can be restored from Çöp kutusu. */
+/** Into the trash (DD-139); it can be restored from Çöp kutusu. */
 export async function trashItems(path: string, names: string[]): Promise<void> {
-  await postJson(at("srv", "/trash"), { path, names });
-}
-
-/** The root view only (DD-235): permanent; one item is confirmed by its own name, several by "onayla". */
-export async function deleteItems(path: string, names: string[], confirm: string): Promise<string[]> {
-  const v = shaped<{ deleted: unknown }>(await postJson(at("sistem", "/delete"), { path, names, confirm }), (r) => Array.isArray(r.deleted));
-  return (v.deleted as unknown[]).filter(isText);
+  await postJson(at("/trash"), { path, names });
 }
 
 export async function readTrash(): Promise<TrashItem[]> {
-  const v = shaped<{ items: unknown }>(await getJson(at("srv", "/trash")), (r) => Array.isArray(r.items));
+  const v = shaped<{ items: unknown }>(await getJson(at("/trash")), (r) => Array.isArray(r.items));
   const out: TrashItem[] = [];
   for (const raw of v.items as unknown[]) {
     const e = entryOf(raw);
@@ -181,22 +169,48 @@ export interface Restored {
 }
 
 export async function restoreTrash(ids: string[]): Promise<Restored[]> {
-  const v = shaped<{ restored: unknown }>(await postJson(at("srv", "/trash/restore"), { ids }), (r) => Array.isArray(r.restored));
+  const v = shaped<{ restored: unknown }>(await postJson(at("/trash/restore"), { ids }), (r) => Array.isArray(r.restored));
   return (v.restored as unknown[]).filter((r): r is Restored => isObject(r) && isText(r.id) && isText(r.path) && isText(r.name));
 }
 
 export async function purgeTrash(ids: string[]): Promise<void> {
-  await postJson(at("srv", "/trash/purge"), { ids });
+  await postJson(at("/trash/purge"), { ids });
 }
 
 export async function emptyTrash(): Promise<number> {
-  const v = shaped<{ purged: unknown }>(await postJson(at("srv", "/trash/empty"), { confirm: "onayla" }), (r) => isNumber(r.purged));
+  const v = shaped<{ purged: unknown }>(await postJson(at("/trash/empty"), { confirm: "onayla" }), (r) => isNumber(r.purged));
   return v.purged as number;
 }
 
+/** The one extraction job of the server (DD-296): none yet, running, done or failed. `klasor` is the archive's folder
+    (relative to the root), `sonuc` the item created beside the archive, `mesaj` the reason of a failure. */
+export interface ExtractJob {
+  durum: "yok" | "calisiyor" | "tamam" | "hata";
+  arsiv: string;
+  klasor: string;
+  sonuc: string;
+  mesaj: string;
+}
+
+function extractJob(data: unknown): ExtractJob {
+  const v = shaped<ExtractJob>(data, (d) => d.durum === "yok" || d.durum === "calisiyor" || d.durum === "tamam" || d.durum === "hata");
+  const text = (x: unknown) => (isText(x) ? x : "");
+  return { durum: v.durum, arsiv: text(v.arsiv), klasor: text(v.klasor), sonuc: text(v.sonuc), mesaj: text(v.mesaj) };
+}
+
+/** Starts extracting a .rar archive (the first part of a multipart one) beside itself; every check is made before
+    the reply (202), the extraction itself runs on. One job at a time on the server (409). */
+export async function startExtract(path: string): Promise<ExtractJob> {
+  return extractJob(await postJson(at("/extract"), { path }));
+}
+
+export async function readExtract(): Promise<ExtractJob> {
+  return extractJob(await getJson(at("/extract")));
+}
+
 /** A file's download address: a plain link (the backend lets a download through without X-Konsol). */
-export function downloadUrl(tree: Tree, path: string): string {
-  return at(tree, "/download", { path });
+export function downloadUrl(path: string): string {
+  return at("/download", { path });
 }
 
 /** An upload the operator cancelled. */
@@ -209,10 +223,10 @@ export interface Sending {
 
 /** POST …/upload?path=&name= with the file itself as the body (DD-145), through XMLHttpRequest for its
     progress and cancel. The server writes to a temporary name and refuses an existing one (409). */
-export function sendFile(tree: Tree, folder: string, file: File, progress: (sent: number) => void): Sending {
+export function sendFile(folder: string, file: File, progress: (sent: number) => void): Sending {
   const xhr = new XMLHttpRequest();
   const done = new Promise<void>((resolve, reject) => {
-    xhr.open("POST", at(tree, "/upload", { path: folder, name: file.name }));
+    xhr.open("POST", at("/upload", { path: folder, name: file.name }));
     xhr.setRequestHeader("X-Konsol", "1");
     xhr.upload.addEventListener("progress", (e) => progress(e.loaded));
     xhr.addEventListener("load", () => {
@@ -226,11 +240,6 @@ export function sendFile(tree: Tree, folder: string, file: File, progress: (sent
       } catch {
         body = null;
       }
-      if (xhr.status === 401 && (!isObject(body) || body.giris === true)) {
-        goToSignIn();
-        reject(new ApiError(401, "Oturum gerekli; yeniden giriş yapın."));
-        return;
-      }
       reject(new ApiError(xhr.status, isObject(body) && isText(body.error) ? body.error : `Sunucu yanıtı: HTTP ${xhr.status}`));
     });
     xhr.addEventListener("error", () => reject(new ApiError(0, "bağlantı koptu")));
@@ -240,25 +249,12 @@ export function sendFile(tree: Tree, folder: string, file: File, progress: (sent
   return { done, abort: () => xhr.abort() };
 }
 
-/** Who uses which folder of the user area (applications' bind mounts and the folder shares, DD-267) and each
-    application's data folders with their sizes (K7; `fresh` measures them again instead of the server's cache). */
-export async function readStorage(fresh = false): Promise<Depolama> {
-  const v = shaped<Depolama>(await getJson(YOLLAR.depolama + (fresh ? "?yenile=1" : "")), (d) => isText(d.kok) && Array.isArray(d.kullananlar));
-  const size = (n: unknown) => (isNumber(n) && n >= 0 ? n : null);
+/** Which folder of the user area each folder share uses (DD-267). */
+export async function readStorage(): Promise<Depolama> {
+  const v = shaped<Depolama>(await getJson(YOLLAR.depolama), (d) => isText(d.kok) && Array.isArray(d.kullananlar));
   return {
     ...v,
     kullananlar: v.kullananlar.filter((u) => isObject(u) && isText(u.yol) && isText(u.id) && isText(u.ad) && isText(u.tur)),
-    uygulamalar: (Array.isArray(v.uygulamalar) ? v.uygulamalar : [])
-      .filter((a) => isObject(a) && isText(a.ad) && isText(a.yol))
-      .map((a) => ({
-        ...a,
-        boyut: size(a.boyut),
-        neden: isText(a.neden) ? a.neden : "",
-        olculdu: isNumber(a.olculdu) ? a.olculdu : null,
-        klasorler: (Array.isArray(a.klasorler) ? a.klasorler : [])
-          .filter((k) => isObject(k) && isText(k.ad))
-          .map((k) => ({ ...k, yol: isText(k.yol) ? k.yol : "", boyut: size(k.boyut), neden: isText(k.neden) ? k.neden : "", hedefler: Array.isArray(k.hedefler) ? k.hedefler.filter(isText) : [] })),
-      })),
     hatalar: Array.isArray(v.hatalar) ? v.hatalar.filter(isText) : [],
   };
 }
@@ -266,5 +262,5 @@ export async function readStorage(fresh = false): Promise<Depolama> {
 /** The folder shares (DD-192), for the marks in the folder list; their page is Paylaşımlar. */
 export async function readShares(): Promise<Paylasim[]> {
   const v = shaped<{ items: unknown }>(await getJson(YOLLAR.paylasimlar), (s) => Array.isArray(s.items));
-  return (v.items as unknown[]).filter((s): s is Paylasim => isObject(s) && isText(s.id) && isText(s.path) && isObject(s.connections));
+  return (v.items as unknown[]).filter((s): s is Paylasim => isObject(s) && isText(s.id) && isText(s.path) && typeof s.active === "boolean");
 }

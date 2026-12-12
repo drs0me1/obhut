@@ -1,20 +1,22 @@
-// Dosyalar → Paylaşımlar (phase 4b, DD-267): the folder shares (WebDAV, DD-158/179/190/192) and the user
-// area's folders for choosing one. GET /api/konsol/paylasim is the whole view; both writes answer with it.
-// A write names only what changes: a new share sends its folder, account and both connections; an edit its
-// id and the changed fields; a list control one connection's patch ({enabled}, {permission, ack_write} or
-// {days}). The share manager (panel/master_shares.py `change`) checks every rule again: read/write needs
-// `ack_write` in the same connection's patch, turning the internet connection on over plain HTTP needs
-// `ack_wan_http`, and a duration is 1, 7 or 30 days or 0 (no end), counted from now. The folders come from
-// the files backend (GET /api/list?path=&dirs=1), relative to the user area like a share's `path`.
-import { YOLLAR, type Paylasim, type PaylasimBaglantisi, type Paylasimlar } from "./sema";
+// Dosyalar → Paylaşımlar (phase 4b, DD-267): the folder shares (WebDAV over Tailscale, DD-158/192) and the user
+// area's folders for choosing one. GET /api/konsol/paylasim is the whole view; both writes answer with it. A
+// write names only what changes: a new share sends its folder, account and policy; an edit its id and the
+// changed fields; a card control one field ({enabled}, {permission, ack_write} or {days}). The share manager
+// (panel/master_shares.py `change`) checks every rule again: read/write needs `ack_write`, and a duration is 1,
+// 7 or 30 days or 0 (no end), counted from now. The folders come from the files backend (GET
+// /api/list?path=&dirs=1), relative to the user area like a share's `path`.
+import { YOLLAR, type Paylasim, type Paylasimlar } from "./sema";
 import { getJson, postJson } from "./http";
 import { isObject, isText, shaped } from "./konsol";
 
-export type ShareScope = "tailscale" | "wan";
 export type ShareDays = 0 | 1 | 7 | 30;
 
-/** One connection's change; a field left out keeps its saved value. */
-export interface ConnectionPatch {
+/** A share's change; a field left out keeps its saved value. */
+export interface ShareSave {
+  id?: string;
+  path?: string;
+  username?: string;
+  password?: string;
   enabled?: boolean;
   permission?: "ro" | "rw";
   days?: ShareDays;
@@ -22,40 +24,15 @@ export interface ConnectionPatch {
   ack_write?: true;
 }
 
-export interface ShareSave {
-  id?: string;
-  path?: string;
-  username?: string;
-  password?: string;
-  connections?: Partial<Record<ShareScope, ConnectionPatch>>;
-  /** Required when the internet connection is turned on while it is carried over plain HTTP. */
-  ack_wan_http?: true;
-}
-
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-function isConnection(v: unknown): v is PaylasimBaglantisi {
+function isShare(v: unknown): v is Paylasim {
   return (
-    isObject(v) && isBool(v.enabled) && (v.permission === "ro" || v.permission === "rw") && (v.expires === null || isNumber(v.expires)) &&
-    isBool(v.expired) && isBool(v.available) && isBool(v.active) && isText(v.reason) && isText(v.url)
+    isObject(v) && isText(v.id) && isText(v.path) && isText(v.name) && isText(v.username) && isBool(v.enabled) &&
+    (v.permission === "ro" || v.permission === "rw") && (v.expires === null || isNumber(v.expires)) && isBool(v.expired) &&
+    isBool(v.active) && isText(v.reason)
   );
-}
-
-function cleanShare(v: unknown): Paylasim | null {
-  if (!isObject(v) || !isText(v.id) || !isText(v.path) || !isText(v.name) || !isText(v.username) || !isObject(v.connections)) return null;
-  const connections: Paylasim["connections"] = {};
-  for (const scope of ["tailscale", "wan"] as const) {
-    const c = v.connections[scope];
-    if (isConnection(c)) connections[scope] = c;
-  }
-  return {
-    ...(v as unknown as Paylasim),
-    available: v.available === true,
-    connections,
-    urls: isObject(v.urls) ? (v.urls as Paylasim["urls"]) : {},
-    url: isText(v.url) ? v.url : "",
-  };
 }
 
 function cleanView(data: unknown): Paylasimlar {
@@ -63,10 +40,8 @@ function cleanView(data: unknown): Paylasimlar {
   return {
     ...v,
     host: isText(v.host) ? v.host : "",
-    items: v.items.map(cleanShare).filter((s): s is Paylasim => s !== null),
+    items: v.items.filter(isShare).map((s) => ({ ...s, available: s.available === true, url: isText(s.url) ? s.url : "" })),
     max: isNumber(v.max) ? v.max : 32,
-    wan: isObject(v.wan) ? v.wan : {},
-    tail_enabled: v.tail_enabled === true,
     limits: isObject(v.limits) ? v.limits : {},
   };
 }
@@ -80,7 +55,7 @@ export async function saveShare(body: ShareSave): Promise<Paylasimlar> {
   return cleanView(await postJson(YOLLAR.paylasim_kaydet, body));
 }
 
-/** Removes a share's two connections and its account; the folder and its files stay. */
+/** Removes a share and its account; the folder and its files stay. */
 export async function removeShare(id: string): Promise<Paylasimlar> {
   return cleanView(await postJson(YOLLAR.paylasim_kaldir, { id }));
 }

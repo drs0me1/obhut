@@ -28,9 +28,11 @@ import http.server
 import json
 import os
 import re
+import resource
 import secrets
 import socket
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -64,6 +66,14 @@ SNIFF_BYTES = 8192
 # Bir listelemede klasör boyutları için en çok bu kadar girdiye bakılır; aşılırsa boyut "—".
 WALK_BUDGET = 200000
 CONFIRM_WORD = "onayla"
+# DD-296: "Buraya çıkar". Yalnız RAR; araç unar (lsar ile önce listelenir). Bir seferde tek iş.
+ARCHIVE_RE = re.compile(r"\.rar$", re.I)
+ARCHIVE_PART_RE = re.compile(r"\.part0*([0-9]+)\.rar$", re.I)
+EXTRACT_SECONDS = 6 * 3600
+EXTRACT_LIST_SECONDS = 120
+EXTRACT_POLL_SECONDS = 2
+EXTRACT_MAX_ENTRIES = 20000
+EXTRACT_STAGING = ".cikar-"
 API_HEADER = "X-Konsol"
 # Günlükte işlemi yapan: hesap yok, istek Konsol'dan gelir (adres ayrıca yazılır).
 ACTOR = "konsol"
@@ -227,6 +237,43 @@ def trash_rmtree(cop, name, dev):
         if err.errno != errno.EXDEV:
             raise
         raise PanelError(409, "Çöpteki bir öğenin içinde bağlı bir disk var; diski ayırın, sonra yeniden deneyin")
+
+
+def archive_tool(dir_fd, argv, seconds, file_limit=None):
+    """lsar/unar, çalışma klasörü dir_fd olarak (yol dizgesi verilmez; bağlantı yarışı olmaz).
+    (çıkış kodu, stdout, stderr). Araç yoksa ya da süre dolarsa PanelError. preexec_fn yoktur: servis çok iş
+    parçacıklıdır ve çatallanan çocukta çalışan Python kilitlenebilir (Popen hiç dönmezdi)."""
+    try:
+        # Çocuk dir_fd'yi devralır; /proc/self/fd/N çocuğun kendi tanıtıcısıdır, yol yeniden çözülmez.
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             pass_fds=(dir_fd,), cwd="/proc/self/fd/%d" % dir_fd,
+                             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+    except FileNotFoundError:
+        raise PanelError(503, "arşiv aracı (unar) kurulu değil; kurulumu yeniden çalıştırın") from None
+    except (OSError, subprocess.SubprocessError):
+        raise PanelError(500, "arşiv aracı başlatılamadı") from None
+    deadline = time.monotonic() + seconds
+    try:
+        if file_limit is not None:
+            # Başladıktan hemen sonra konur; aradaki anı döngüdeki boş alan yoklaması kapatır.
+            try:
+                resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (file_limit, file_limit))
+            except ProcessLookupError:  # araç çoktan bitti; sonucu aşağıda okunur
+                pass
+        while True:
+            try:
+                out, err = p.communicate(timeout=EXTRACT_POLL_SECONDS)
+                return p.returncode, out, err
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > deadline:
+                    raise PanelError(504, "arşiv işlemi zaman aşımına uğradı") from None
+                if file_limit is not None:
+                    # RLIMIT_FSIZE tek dosyayı sınırlar; çok dosyalı bir arşiv için boş alan sürerken de yoklanır.
+                    disk_room(dir_fd)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.communicate()
 
 
 def read_json_at(dir_fd, name):
@@ -699,6 +746,87 @@ class Files:
                 done.append({"id": token, "path": "/".join(dest), "name": final})
         return done
 
+    # -- arşiv (DD-296)
+    def extract_plan(self, parts):
+        """Çıkarmadan önceki bütün denetimler; (klasör parçaları, arşiv adı, içeriğin toplam boyutu).
+        Parolalı, çok büyük ya da okunamayan arşiv burada reddedilir; hiçbir şey yazılmaz."""
+        if not parts:
+            raise PanelError(400, "geçersiz yol")
+        name = parts[-1]
+        if not ARCHIVE_RE.search(name):
+            raise PanelError(400, "yalnız .rar arşivleri çıkarılır")
+        part = ARCHIVE_PART_RE.search(name)
+        if part and int(part.group(1)) != 1:
+            raise PanelError(400, "çok parçalı arşiv ilk parçasından çıkarılır")
+        with DirFd(self.open_dir(parts[:-1])) as fd:
+            if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                raise PanelError(400, "arşiv sıradan bir dosya olmalı")
+            rc, out, err = archive_tool(fd, ["lsar", "-j", "./" + name], EXTRACT_LIST_SECONDS)
+            if b"password" in err.lower():
+                raise PanelError(422, "parola korumalı arşivler çıkarılmaz")
+            try:
+                listing = json.loads(out.decode("utf-8", "replace")) if rc == 0 else None
+                entries = listing["lsarContents"]
+                encrypted = bool(listing.get("lsarEncrypted")) or any(e.get("XADIsEncrypted") for e in entries)
+                total = sum(max(0, int(e.get("XADFileSize") or 0)) for e in entries)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise PanelError(422, "arşiv okunamadı (bozuk ya da eksik parça)") from None
+            if encrypted:
+                raise PanelError(422, "parola korumalı arşivler çıkarılmaz")
+            if not entries or len(entries) > EXTRACT_MAX_ENTRIES:
+                raise PanelError(422, "arşiv boş ya da çok fazla öge içeriyor (en çok %d)" % EXTRACT_MAX_ENTRIES)
+            disk_room(fd, total)
+        return parts[:-1], name, total
+
+    def extract(self, parts, name):
+        """Arşivi klasöründe gizli bir geçici klasöre çıkarır, bağlantıları ve özel dosyaları atar, sonra
+        tek ögeyi boş bir adla yerine koyar. Çıkarılan klasörün ya da dosyanın adı döner. Uzun sürer:
+        panel kilidi yalnız yerine koyarken tutulur."""
+        staging = EXTRACT_STAGING + secrets.token_hex(8)
+        with DirFd(self.open_dir(parts)) as fd:
+            dev = os.fstat(fd).st_dev
+            vfs = os.fstatvfs(fd)
+            # Arşivin bildirdiği boyut yalan olabilir: hiçbir dosya ayrılan boş alanı aşacak kadar büyüyemez.
+            room = vfs.f_bavail * vfs.f_frsize - min(DISK_RESERVE, vfs.f_blocks * vfs.f_frsize // DISK_RESERVE_DIVISOR)
+            os.mkdir(staging, 0o775, dir_fd=fd)
+            try:
+                rc, _out, err = archive_tool(fd, ["unar", "-q", "-o", "./" + staging, "./" + name], EXTRACT_SECONDS, max(room, 0))
+                if rc == -9:  # birimin bellek sınırı (MemoryMax, OOMPolicy=continue): yalnız araç ölür
+                    raise PanelError(422, "arşivi açmak için ayrılan bellek yetmedi (sözlüğü çok büyük)")
+                if rc != 0:
+                    raise PanelError(422, "parola korumalı arşivler çıkarılmaz" if b"password" in err.lower()
+                                     else "arşiv çıkarılamadı (bozuk, eksik parça ya da yer kalmadı)")
+                with DirFd(os.open(staging, O_DIR, dir_fd=fd)) as sfd:
+                    for _root, dirs, files, rootfd in os.fwalk(".", dir_fd=sfd, follow_symlinks=False):
+                        for child in list(dirs) + files:
+                            mode = os.stat(child, dir_fd=rootfd, follow_symlinks=False).st_mode
+                            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                                os.unlink(child, dir_fd=rootfd)
+                                if child in dirs:
+                                    dirs.remove(child)
+                            else:
+                                # Arşivin izin bitleri taşınmaz: yazılamayan bir klasör silinemez, taşınamaz.
+                                os.chmod(child, 0o775 if stat.S_ISDIR(mode) else 0o664, dir_fd=rootfd)
+                    with os.scandir(sfd) as it:
+                        items = [e.name for e in it]
+                    # unar tek ögeyi olduğu gibi, birden çok ögeyi arşivin adını taşıyan bir klasöre çıkarır.
+                    if len(items) != 1 or not valid_name(items[0]):
+                        raise PanelError(422, "arşivden çıkarılacak bir şey kalmadı")
+                    with self.lock:
+                        for i in range(1, 102):
+                            candidate = items[0] if i == 1 else "%s (%d)" % (items[0], i)
+                            if (parts or candidate != self.trash) and valid_name(candidate):
+                                try:
+                                    rename_noreplace(sfd, items[0], fd, candidate)
+                                    return candidate
+                                except FileExistsError:
+                                    pass
+                    raise PanelError(409, "çıkarılan öge için boş bir ad bulunamadı")
+            finally:
+                # shortcut: servis çıkarma sürerken yeniden başlarsa geçici klasör (.cikar-…) kalır ve
+                # Dosyalar'da görünür; operatör siler. Açılışta süpürme gerekirse buraya eklenir.
+                rmtree_onedev(fd, staging, dev)
+
     def place(self, src_fd, name, dst_fd, dest):
         candidate = name
         for i in range(2, 102):
@@ -770,6 +898,29 @@ class Panel:
         self.lock = threading.Lock()
         self.usage_cache = (0.0, None)
         self.files = Files(args.root, args.trash)
+        # DD-296: bir seferde tek çıkarma işi; durumu sayfa sorar.
+        self.extract_job = {"durum": "yok", "arsiv": "", "klasor": "", "sonuc": "", "mesaj": ""}
+
+    def extract_start(self, parts, audit):
+        with self.lock:
+            if self.extract_job["durum"] == "calisiyor":
+                raise PanelError(409, "bir arşiv zaten çıkarılıyor; bitmesini bekleyin")
+            folder, name, _total = self.files.extract_plan(parts)
+            self.extract_job = job = {"durum": "calisiyor", "arsiv": name, "klasor": "/".join(folder), "sonuc": "", "mesaj": ""}
+
+        def work():
+            try:
+                job.update(durum="tamam", sonuc=self.files.extract(folder, name))
+            except PanelError as err:
+                job.update(durum="hata", mesaj=err.message)
+            except OSError as err:
+                job.update(durum="hata", mesaj=os_message(err))
+            except Exception:  # iş "calisiyor"da kalırsa yeni iş başlatılamaz
+                job.update(durum="hata", mesaj="arşiv çıkarılamadı")
+            self.usage_cache = (0.0, None)
+            audit("%s -> %s" % ("/".join(folder + [name]), job["sonuc"] or job["mesaj"]), job["durum"] == "tamam")
+        threading.Thread(target=work, name="arsiv-cikar", daemon=True).start()
+        return dict(job)
 
     def used(self):
         """Kullanıcı alanının toplamı; ağaç yürüyüşü USAGE_CACHE_SECONDS boyunca önbellekte."""
@@ -950,6 +1101,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif route == "/api/text":
             self.run(user, None, lambda: (200, files.text(files.split(arg("path")), arg("enc") or "auto"), None),
                      lock=False)
+        elif route == "/api/extract":
+            self.run(user, None, lambda: (200, dict(self.panel.extract_job), None), lock=False)
         elif route == "/api/download":
             self.download(user, arg("path"))
         else:
@@ -1056,6 +1209,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.error(400, "istek gövdesi JSON olmalı")
             return
         files = self.panel.files
+        if route == "/api/extract":
+            # DD-296: denetimler bu istekte, çıkarma arka planda; sonucu işin kendisi günlüğe yazar.
+            client = self.client()
+            audit = lambda detail, ok: print("dosya: %s %s arsiv-cikar %s -> %s" % (
+                user, client, json.dumps(detail, ensure_ascii=False), "ok" if ok else "hata"), flush=True)
+            self.run(user, None, lambda: (202, self.panel.extract_start(files.split(data.get("path")), audit), None), lock=False)
+            return
 
         def mkdir():
             parts, name = files.split(data.get("path")), data.get("name")

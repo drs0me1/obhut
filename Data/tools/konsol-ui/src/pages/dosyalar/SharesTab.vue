@@ -1,23 +1,21 @@
-<!-- Dosyalar → Paylaşımlar (phase 4b, DD-267; DD-158, DD-179, DD-190, DD-192): every folder share with its
-     two independent connections (Tailscale, İnternet), each switched, given a permission and a duration
-     at once; turning read/write on and the internet on over plain HTTP ask first (the server needs the
-     acknowledgement), removal takes the typed word. The boundary notice (?sinir=1 opens its detail), n/max,
-     the transports and where they are published (Erişim keeps the publication and the HTTPS name). A new share opens with ?yeni=<folder> (a folder list links here),
-     a share's sheet with ?paylasim=<id>. One change at a time; every reply is the whole view. -->
+<!-- Dosyalar → Paylaşımlar (phase 4b, DD-267; DD-158, DD-192): every folder share over Tailscale, switched, given
+     a permission and a duration at once; turning read/write on asks first (the server needs the acknowledgement),
+     removal takes the typed word. The boundary notice (?sinir=1 opens its detail) and n/max. A new share opens with
+     ?yeni=<folder> (a folder list links here), a share's sheet with ?paylasim=<id>. One change at a time; every
+     reply is the whole view. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Icon } from "../../components/icons";
 import ConfirmWord from "../../components/ui/ConfirmWord.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import ShareCard from "./paylasim/ShareCard.vue";
 import ShareSheet from "./paylasim/ShareSheet.vue";
-import { readShares, removeShare, saveShare, type ConnectionPatch, type ShareDays, type ShareSave, type ShareScope } from "../../api/paylasim";
-import { live, refreshAccess } from "../../live";
+import { readShares, removeShare, saveShare, type ShareDays, type ShareSave } from "../../api/paylasim";
+import { live } from "../../live";
 import { updateQuery, useQueryFlag } from "../../query";
-import { accessRoute } from "../../sections";
-import { fullPath, scopeName, transportText, wanMode } from "./paylasim/share";
+import { fullPath } from "./paylasim/share";
 import type { Paylasim, Paylasimlar } from "../../api/sema";
 
 const route = useRoute();
@@ -53,8 +51,6 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisibility);
 });
 onBeforeUnmount(() => document.removeEventListener("visibilitychange", onVisibility));
-// The transports follow Erişim's settings (the WebDAV publication, the HTTPS name).
-watch(() => live.ayarSurumu, () => void load());
 
 const root = computed(() => live.kaynaklar?.root ?? "");
 const items = computed(() => view.value?.items ?? []);
@@ -76,8 +72,6 @@ async function write(run: () => Promise<Paylasimlar>, done: string, where: strin
     view.value = await run();
     loadError.value = "";
     note.value = done;
-    // The WebDAV row in Erişim follows the shares.
-    void refreshAccess();
     return true;
   } catch (err) {
     failure.value = { where, text: message(err) };
@@ -90,51 +84,40 @@ async function write(run: () => Promise<Paylasimlar>, done: string, where: strin
 
 const errorOf = (where: string) => (failure.value?.where === where ? failure.value.text : "");
 const save = (body: ShareSave, done: string, where: string) => write(() => saveShare(body), done, where);
-const patch = (s: Paylasim, scope: ShareScope, value: ConnectionPatch, done: string, extra: Partial<ShareSave> = {}) =>
-  save({ id: s.id, connections: { [scope]: value }, ...extra }, done, s.id);
+const patch = (s: Paylasim, value: Omit<ShareSave, "id">, done: string) => save({ id: s.id, ...value }, done, s.id);
 
 // ---- the card's controls
-type Ask = { kind: "yazma"; share: Paylasim; scope: ShareScope } | { kind: "http"; share: Paylasim } | { kind: "kaldir"; share: Paylasim };
+type Ask = { kind: "yazma"; share: Paylasim } | { kind: "kaldir"; share: Paylasim };
 const ask = ref<Ask | null>(null);
 const removeConfirmed = ref(false);
 
-function toggle(s: Paylasim, scope: ShareScope, on: boolean): void {
-  if (scope === "wan" && on && wanMode(view.value) === "http") {
-    ask.value = { kind: "http", share: s };
-    return;
-  }
-  void sendToggle(s, scope, on);
-}
-
-function sendToggle(s: Paylasim, scope: ShareScope, on: boolean, extra: Partial<ShareSave> = {}): Promise<boolean> {
-  const c = s.connections[scope];
+function toggle(s: Paylasim, on: boolean): void {
   const done = on
-    ? c?.expired
-      ? `${s.name} · ${scopeName(scope)}: seçim kaydedildi. Bağlantının süresi dolmuş; açmak için yeni bir süre seçin.`
-      : `${s.name} · ${scopeName(scope)} bağlantısı açıldı.`
-    : `${s.name} · ${scopeName(scope)} bağlantısı kapatıldı; hesap ve dosyalar korundu.`;
-  return patch(s, scope, { enabled: on }, done, extra);
+    ? s.expired
+      ? `${s.name}: seçim kaydedildi. Paylaşımın süresi dolmuş; açmak için yeni bir süre seçin.`
+      : `${s.name} paylaşımı açıldı.`
+    : `${s.name} paylaşımı kapatıldı; hesap ve dosyalar korundu.`;
+  void patch(s, { enabled: on }, done);
 }
 
-function setPermission(s: Paylasim, scope: ShareScope, value: "ro" | "rw"): void {
+function setPermission(s: Paylasim, value: "ro" | "rw"): void {
   if (value === "rw") {
-    ask.value = { kind: "yazma", share: s, scope };
+    ask.value = { kind: "yazma", share: s };
     return;
   }
-  void patch(s, scope, { permission: "ro" }, `${s.name} · ${scopeName(scope)} erişimi salt okunur.`);
+  void patch(s, { permission: "ro" }, `${s.name} erişimi salt okunur.`);
 }
 
-function setDays(s: Paylasim, scope: ShareScope, days: ShareDays): void {
-  void patch(s, scope, { days }, `${s.name} · ${scopeName(scope)} süresi kaydedildi${days ? `: ${days} gün, bugünden` : ": süresiz"}.`);
+function setDays(s: Paylasim, days: ShareDays): void {
+  void patch(s, { days }, `${s.name} süresi kaydedildi${days ? `: ${days} gün, bugünden` : ": süresiz"}.`);
 }
 
 async function confirmAsk(): Promise<void> {
   const a = ask.value;
   if (!a) return;
   let ok = false;
-  if (a.kind === "yazma") ok = await patch(a.share, a.scope, { permission: "rw", ack_write: true }, `${a.share.name} · ${scopeName(a.scope)} erişimi okuma ve yazma.`);
-  else if (a.kind === "http") ok = await sendToggle(a.share, "wan", true, { ack_wan_http: true });
-  else if (a.kind === "kaldir") {
+  if (a.kind === "yazma") ok = await patch(a.share, { permission: "rw", ack_write: true }, `${a.share.name} erişimi okuma ve yazma.`);
+  else {
     const s = a.share;
     ok = await write(() => removeShare(s.id), `${s.name} paylaşımı kaldırıldı; klasör ve dosyalar korundu.`, "kaldir");
     if (ok && editId.value === s.id) closeSheet();
@@ -157,16 +140,12 @@ function askRemove(s: Paylasim): void {
 const askTitle = computed(() => {
   const a = ask.value;
   if (!a) return "";
-  if (a.kind === "yazma") return "Yazma izni açılsın mı?";
-  if (a.kind === "http") return "İnternet erişimi şifresiz HTTP ile açılsın mı?";
-  return `“${a.share.name}” paylaşımı kaldırılsın mı?`;
+  return a.kind === "yazma" ? "Yazma izni açılsın mı?" : `“${a.share.name}” paylaşımı kaldırılsın mı?`;
 });
 const askDescription = computed(() => {
   const a = ask.value;
   if (!a) return "";
-  if (a.kind === "yazma") return `${a.share.name} · ${scopeName(a.scope)}`;
-  if (a.kind === "http") return `${a.share.name} · ${transportText("wan", view.value)}`;
-  return fullPath(root.value, a.share.path);
+  return a.kind === "yazma" ? a.share.name : fullPath(root.value, a.share.path);
 });
 
 // ---- the sheet, in the address: ?yeni=<folder> for a new share, ?paylasim=<id> for one
@@ -252,14 +231,10 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
       <Icon name="shield" class="notice-icon" />
       <div class="share-boundary-text">
         <p id="paylasim-sinir" class="notice-title">Paylaşmadan önce erişim sınırını kontrol edin</p>
-        <p class="notice-list">Alıcıya yalnız paylaşımın adresini ve hesabını verin; Konsol ve SSH yalnız yöneticide kalmalı. Konsol parolasını paylaşmayın.</p>
+        <p class="notice-list">Alıcıya yalnız paylaşımın adresini ve hesabını verin; Konsol ve SSH yalnız yöneticide kalmalı.</p>
         <div v-if="boundary" id="paylasim-sinir-ayrinti" class="notice-list share-boundary-more" data-testid="share-boundary-more">
-          <p>Konsol hesabıyla giren kişi tüm dosyaları yönetebilir. Tailscale ACL ve grants kuralları burada değişmez; alıcının cihazına yalnız WebDAV portunu açın.</p>
-          <p>
-            Tailscale bağlantısı şifreli tünelde taşınır.
-            <template v-if="wanMode(view) === 'http'">İnternet üzerinden HTTP, parola ve dosyaları şifrelemeden gönderir. </template>
-            Dosya kilidi isteyen istemciler bu adresle uyumlu olmayabilir; Infuse ve Finder uyumunu istemcide ayrıca sınayın.
-          </p>
+          <p>Tailnet'ten Konsol'a ulaşan herkes tüm dosyaları yönetebilir. Tailscale ACL ve grants kuralları burada değişmez; alıcının cihazına yalnız WebDAV portunu açın.</p>
+          <p>Paylaşım Tailscale'in şifreli tünelinde taşınır. Dosya kilidi isteyen istemciler bu adresle uyumlu olmayabilir; Infuse ve Finder uyumunu istemcide ayrıca sınayın.</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm fit" :aria-expanded="boundary" aria-controls="paylasim-sinir-ayrinti" data-testid="share-boundary-toggle" @click="boundary = !boundary">
           {{ boundary ? "Ayrıntıyı gizle" : "Ayrıntı" }}
@@ -278,12 +253,7 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
         </button>
       </div>
       <p v-if="full" id="paylasim-sinir-dolu" class="meter-note warn-text">En çok {{ view?.max }} paylaşım oluşturulabilir.</p>
-      <dl v-if="view" class="share-routes" data-testid="share-routes">
-        <div data-yol="tailscale"><dt>Tailscale</dt><dd>{{ transportText("tailscale", view) }}</dd></div>
-        <div data-yol="wan"><dt>İnternet</dt><dd>{{ view.wan.available ? transportText("wan", view) : view.wan.reason || "Kullanılamıyor" }}</dd></div>
-      </dl>
-      <p class="meter-note">Seçimler anında kaydedilir. Yeni süre bugünden başlar; bağlantıyı açmak süreyi yenilemez. Her değişiklik WebDAV hizmetini yeniler ve sürmekte olan aktarımları keser.</p>
-      <RouterLink :to="accessRoute('adresler', 'paylasim')" class="section-link fit" data-testid="share-publication">WebDAV yayını ve HTTPS adı: Erişim → Adresler</RouterLink>
+      <p class="meter-note">Seçimler anında kaydedilir. Yeni süre bugünden başlar; paylaşımı açmak süreyi yenilemez. Her değişiklik WebDAV hizmetini yeniler ve sürmekte olan aktarımları keser.</p>
     </section>
 
     <p class="sr-only" role="status">{{ busy ? "Kaydediliyor…" : note }}</p>
@@ -292,7 +262,7 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
     <p v-if="errorOf('')" class="form-error" role="alert">{{ errorOf("") }}</p>
 
     <section v-if="view && !items.length" class="card" aria-label="Paylaşım yok" data-testid="share-empty">
-      <EmptyState title="Henüz paylaşım yok" text="Bir klasörü WebDAV ile paylaşmak için Paylaşım ekle'yi seçin; her klasörün kendi hesabı ve iki ayrı bağlantısı olur." icon="share">
+      <EmptyState title="Henüz paylaşım yok" text="Bir klasörü WebDAV ile paylaşmak için Paylaşım ekle'yi seçin; her klasörün kendi hesabı olur." icon="share">
         <button type="button" class="btn btn-primary" :disabled="busy" @click="openCreate"><Icon name="plus" :size="18" />Paylaşım ekle</button>
       </EmptyState>
     </section>
@@ -301,13 +271,12 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
         v-for="s in items"
         :key="s.id"
         :share="s"
-        :view="view"
         :root="root"
         :busy="busy"
         :error="errorOf(s.id)"
-        @toggle="(scope, on) => toggle(s, scope, on)"
-        @permission="(scope, value) => setPermission(s, scope, value)"
-        @days="(scope, days) => setDays(s, scope, days)"
+        @toggle="(on) => toggle(s, on)"
+        @permission="(value) => setPermission(s, value)"
+        @days="(days) => setDays(s, days)"
         @edit="openEdit(s)"
         @remove="askRemove(s)"
       />
@@ -333,15 +302,10 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
       <ul v-if="ask?.kind === 'yazma'" class="modal-list" data-testid="ask-write">
         <li><Icon name="pencil" :size="18" /><span>Yükleme, üzerine yazma, taşıma ve kalıcı silme izni verir.</span></li>
         <li><Icon name="trash" :size="18" /><span>WebDAV ile silinenler Çöp'e gitmez.</span></li>
-        <li><Icon name="key" :size="18" /><span>Yalnız bu bağlantı değişir; öbür bağlantının izni aynı kalır.</span></li>
-      </ul>
-      <ul v-else-if="ask?.kind === 'http'" class="modal-list" data-testid="ask-http">
-        <li><Icon name="alert" :size="18" /><span>İnternet üzerinden HTTP, parola ve dosyaları şifrelemeden gönderir.</span></li>
-        <li><Icon name="lock" :size="18" /><span>Erişim → Adresler'de bir HTTPS adı tanımlarsanız bağlantı şifreli olur.</span></li>
       </ul>
       <template v-else-if="ask?.kind === 'kaldir'">
         <ul class="modal-list" data-testid="ask-remove">
-          <li><Icon name="key" :size="18" /><span>Bu klasörün iki bağlantısı ve ortak hesabı iptal edilir.</span></li>
+          <li><Icon name="key" :size="18" /><span>Bu klasörün paylaşımı ve hesabı iptal edilir.</span></li>
           <li><Icon name="folder" :size="18" /><span>Klasör ve içindeki dosyalar silinmez.</span></li>
           <li><Icon name="refresh" :size="18" /><span>WebDAV hizmeti yenilenir; diğer paylaşımların sürmekte olan aktarımları da kesilir, yeniden bağlanabilirler.</span></li>
         </ul>
@@ -360,7 +324,7 @@ const counts = computed(() => (view.value ? `${items.value.length}/${view.value.
           data-testid="ask-go"
           @click="confirmAsk"
         >
-          {{ busy ? "Kaydediliyor…" : ask?.kind === "yazma" ? "Yazma izni ver" : ask?.kind === "http" ? "Onayla ve aç" : "Paylaşımı kaldır" }}
+          {{ busy ? "Kaydediliyor…" : ask?.kind === "yazma" ? "Yazma izni ver" : "Paylaşımı kaldır" }}
         </button>
       </template>
     </Modal>

@@ -50,7 +50,10 @@ SystemCallErrorNumber=EPERM
 ProtectProc=invisible
 PrivateIPC=true
 MemoryDenyWriteExecute=true
-MemoryMax=512M
+# DD-296: arşiv aracı (unar) bu sınırı paylaşır; RAR5 sözlüğü 1 GB'a kadar bellekte durur. Sınır aşılırsa
+# yalnız araç ölür, servis sürer.
+MemoryMax=1536M
+OOMPolicy=continue
 TasksMax=64
 CPUQuota=100%
 Restart=on-failure

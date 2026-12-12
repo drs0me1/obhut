@@ -1,4 +1,4 @@
-<!-- Moving items to another folder (phase 4b): the dialog browses the tree's folders (GET …/list?dirs=1),
+<!-- Moving items to another folder (phase 4b): the dialog browses the user area's folders (GET …/list?dirs=1),
      starting where the items are, and "Buraya taşı" sends POST …/move {path, names, to}. It cannot move into
      the same folder or into one of the moved folders. On the same disk a move is a rename and nothing is
      copied; the server refuses a name the target already holds. -->
@@ -6,11 +6,11 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { Icon } from "../../components/icons";
 import Modal from "../../components/ui/Modal.vue";
-import { moveItems, readListing, type Entry, type Tree } from "../../api/dosyalar";
+import { moveItems, readListing, type Entry } from "../../api/dosyalar";
 import { bytes } from "../../format";
 import { compareNames, errorText, fullPath, joinPath } from "./files";
 
-const props = defineProps<{ open: boolean; tree: Tree; root: string; folder: string; items: Entry[] }>();
+const props = defineProps<{ open: boolean; root: string; folder: string; items: Entry[] }>();
 const emit = defineEmits<{ close: []; done: [message: string] }>();
 
 /** The destination's parts while browsing. */
@@ -39,7 +39,7 @@ async function browse(parts: string[], focus = false): Promise<void> {
   dirs.value = null;
   readError.value = "";
   try {
-    const list = await readListing(props.tree, parts.join("/"), true);
+    const list = await readListing(parts.join("/"), true);
     if (mine !== seq) return;
     dirs.value = list.entries.filter((e) => e.type === "dir").map((e) => e.name).sort(compareNames);
   } catch (err) {
@@ -71,7 +71,7 @@ async function submit(): Promise<void> {
   error.value = "";
   const target = destPath.value;
   try {
-    await moveItems(props.tree, props.folder, props.items.map((i) => i.name), target);
+    await moveItems(props.folder, props.items.map((i) => i.name), target);
     emit("done", `${label.value} taşındı → ${fullPath(props.root, target)}`);
   } catch (err) {
     error.value = errorText(err);

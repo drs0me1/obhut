@@ -17,7 +17,6 @@ export function countdown(seconds: number): string {
 }
 
 const clockFormat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
-const secondsFormat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dateTimeFormat = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const percentFormat = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 0 });
 
@@ -25,12 +24,6 @@ const percentFormat = new Intl.NumberFormat("tr-TR", { style: "percent", maximum
 export function clock(unixSeconds: number | null | undefined): string {
   if (!isNumber(unixSeconds) || unixSeconds <= 0) return UNKNOWN;
   return clockFormat.format(new Date(unixSeconds * 1000));
-}
-
-/** Unix seconds as the local hh:mm:ss (a job's log). */
-export function clockSeconds(unixSeconds: number | null | undefined): string {
-  if (!isNumber(unixSeconds) || unixSeconds <= 0) return UNKNOWN;
-  return secondsFormat.format(new Date(unixSeconds * 1000));
 }
 
 /** Unix seconds as "8 Ekim 14:02". */
@@ -47,19 +40,6 @@ export function date(unixSeconds: number | null | undefined): string {
   return dateFormat.format(new Date(unixSeconds * 1000));
 }
 
-const dayMonthFormat = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long" });
-
-/** Unix seconds as "8 Kasım" (a summary's short date). */
-export function dayMonth(unixSeconds: number | null | undefined): string {
-  if (!isNumber(unixSeconds) || unixSeconds <= 0) return UNKNOWN;
-  return dayMonthFormat.format(new Date(unixSeconds * 1000));
-}
-
-/** Whole days from `now` until a server time (negative once it has passed). */
-export function daysUntil(unixSeconds: number, now: number): number {
-  return Math.floor((unixSeconds - now) / 86400);
-}
-
 /** Turkish-aware lower case: "İ" → "i", "I" → "ı". */
 export const fold = (text: string): string => text.toLocaleLowerCase("tr-TR");
 
@@ -73,12 +53,6 @@ export function bytes(value: number | null | undefined): string {
   if (value >= 1024 ** 3) return decimal(value / 1024 ** 3, 1) + " GB";
   if (value >= 1024 ** 2) return Math.round(value / 1024 ** 2) + " MB";
   return Math.max(1, Math.round(value / 1024)) + " KB";
-}
-
-/** Bytes per second ("38 KB/s"). */
-export function rate(value: number | null | undefined): string {
-  const text = bytes(value);
-  return text === UNKNOWN ? UNKNOWN : text + "/s";
 }
 
 /** A percentage given as 0–100, Turkish style ("%2"). */

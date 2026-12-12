@@ -1,5 +1,10 @@
 # Obhut rebuild: one container model
 
+This is the record of generation 2 and is kept as it was written. Generation 3 (**DD-295**) removed the
+application engine, the internet side and the Konsol account and made qBittorrent the base's one
+container; its plan and phases are [nesil-3.md](nesil-3.md), and the current behaviour is
+[contract.md](contract.md). Generation 2 itself is `main` at 2.2.0.
+
 Status: done. Direction accepted on 2026-10-17 (**DD-271**); built on the branch `yeni-yapi`, tested on a
 clean server and merged to `main` as 2.0.0 on 2026-10-18, after the last 1.x release 1.2.0 (**DD-277**). This
 document is the plan and the place where progress is tracked: each phase below has a checklist that

@@ -1,83 +1,53 @@
-/* Konsol's new interface, phase 4b (DD-258, DD-267): Dosyalar → Paylaşımlar (folder shares over WebDAV, DD-158,
-   DD-179, DD-190, DD-192), in the committed build under Data/console/yeni with the production CSP and fixture
-   replies for every endpoint the page reads or posts to (yeni-harness.cjs): the boundary notice, n/max, the
-   transports, one card per share with its two connections (switch, permission, duration and renewal,
-   reasons, address with copy and the Infuse fields), the acknowledgements (read/write, the internet over
-   plain HTTP) with the exact request bodies, refusals in the server's words, one change at a time, the
-   create and edit sheets (folder chooser over the user area, user name rules, password rules, show/hide,
-   generator, copy), removal with the typed word, the deep links (?yeni=, ?paylasim=), Erişim's ways here,
-   the palette without the old interface, 1440/390/320 in light and dark. Fails on any console error, CSP
-   violation, page error or layout-audit finding (DD-270). Never contacts a server.
+/* Konsol's Dosyalar → Paylaşımlar (DD-258, DD-267; folder shares over WebDAV on the tailnet, DD-158, DD-192, share
+   registry schema 5), in the committed build under Data/console/yeni with the production CSP and fixture replies for
+   every endpoint the page reads or posts to (yeni-harness.cjs): the boundary notice, n/max, one card per share (state:
+   Açık, Kapalı, Klasör bulunamadı, Süresi doldu, Kullanılamıyor; the account with copy; the switch, permission and
+   duration with renewal from today; the reason; the address with copy and the Infuse fields), the read/write
+   acknowledgement with the exact request bodies, refusals in the server's words, one change at a time, the create
+   sheet (folder chooser over the user area, user name rules, password rules, show/hide, generator, copy, the share's
+   switch, permission and duration with their defaults) and the edit sheet, removal with the typed word, the deep links
+   (?yeni=, ?paylasim=), the palette, 1440/390/320 in light and dark. Fails on any console error, CSP violation, page
+   error or layout-audit finding (DD-270). Never contacts a server.
    PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node Data/tests/yeni-paylasim-ui.cjs */
 const assert = require("node:assert/strict");
 
 // ---- fixtures: documentation values only (RFC 5737/6598 addresses, example names); shapes as in api/sema.ts
 const NOW = 1791845000;
 const DAY = 86400;
-const A = "a".repeat(24), B = "b".repeat(24), C = "c".repeat(24), D = "d".repeat(24);
-const TS = "http://100.64.0.2:61010", WAN = "http://203.0.113.10:61010";
+const A = "a".repeat(24), B = "b".repeat(24), C = "c".repeat(24), D = "d".repeat(24), E = "e".repeat(24), F = "f".repeat(24);
+const TS = "http://100.64.0.2:61010";
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const conn = (o) => ({ enabled: true, permission: "ro", expires: NOW + 7 * DAY, expired: false, available: true, active: true, reason: "", url: "", ...o });
-const share = (id, path, username, connections, o = {}) => {
-  const urls = Object.fromEntries(Object.entries(connections).filter(([, c]) => c.active).map(([k, c]) => [k, c.url]));
-  return { id, path, name: path.split("/").pop(), username, created: NOW - 10 * DAY, changed: NOW - DAY, type: "dir", available: true,
-    connections, urls, url: Object.values(urls)[0] ?? "", ...o };
-};
+// As panel/master_shares.py `public` builds a row: active when there is no reason.
+const share = (id, path, username, o = {}) => ({ id, path, name: path.split("/").pop(), username, created: NOW - 10 * DAY, changed: NOW - DAY, type: "dir",
+  available: true, enabled: true, permission: "ro", expires: NOW + 7 * DAY, expired: false, active: true, reason: "", url: `${TS}/s/${id}/`, ...o });
 const SHARES = [
-  share(A, "Filmler", "aile-medya", {
-    tailscale: conn({ url: `${TS}/s/${A}/` }),
-    wan: conn({ enabled: false, active: false, reason: "Bağlantı kapalı.", url: `${WAN}/s/${A}/` }),
-  }),
-  share(B, "Belgeler/Ortak", "ofis", {
-    tailscale: conn({ expires: NOW - DAY, expired: true, active: false, reason: "Süresi doldu; yeniden süre seçin.", url: `${TS}/s/${B}/` }),
-    wan: conn({ permission: "rw", expires: null, url: `${WAN}/s/${B}/` }),
-  }),
-  share(C, "Eski", "eski-arsiv", {
-    tailscale: conn({ active: false, reason: "Klasör bulunamadı veya değiştirildi.", url: `${TS}/s/${C}/` }),
-    wan: conn({ enabled: false, active: false, reason: "Klasör bulunamadı veya değiştirildi.", url: `${WAN}/s/${C}/` }),
-  }, { available: false }),
+  share(A, "Filmler", "aile-medya"),
+  share(B, "Belgeler/Ortak", "ofis", { permission: "rw", expires: NOW - DAY, expired: true, active: false, reason: "Süresi doldu; yeniden süre seçin." }),
+  share(C, "Eski", "eski-arsiv", { available: false, active: false, reason: "Klasör bulunamadı veya değiştirildi." }),
+  share(E, "Yedek", "yedek", { enabled: false, expires: null, active: false, reason: "Paylaşım kapalı." }),
+  // Not active without a reason: the page's fallback.
+  share(F, "indirilenler/Diziler", "dizi", { active: false }),
 ];
-const LIMITS = { wan_connections: 8, wan_connections_per_ip: 4, tail_connections: 64, wan_auth_parallel: 4, tail_auth_parallel: 2, auth_failures: 5,
-  auth_window_seconds: 60, auth_block_seconds: 300, auth_entries: 4096, share_failures: 100, share_window_seconds: 3600, share_block_seconds: 3600, wan_timeout_seconds: 30 };
-const WAN_HTTP = { available: true, address: "203.0.113.10", domain: "", mode: "http", scheme: "http", port: 61010, reason: "" };
-const view = (o = {}) => ({ host: TS, items: clone(SHARES), max: 32, wan: { ...WAN_HTTP }, tail_enabled: true, limits: LIMITS, ...o });
+const LIMITS = { tail_connections: 64, tail_auth_parallel: 2, auth_failures: 5, auth_window_seconds: 60, auth_block_seconds: 300, auth_entries: 4096,
+  share_failures: 100, share_window_seconds: 3600, share_block_seconds: 3600 };
+const view = (o = {}) => ({ host: TS, items: clone(SHARES), max: 32, limits: LIMITS, ...o });
 
-/** A copy of `v` with one share's connection changed. */
-function withConn(v, id, scope, patch) {
+/** A copy of `v` with one share changed. */
+function withShare(v, id, patch) {
   const next = clone(v);
-  Object.assign(next.items.find((s) => s.id === id).connections[scope], patch);
+  Object.assign(next.items.find((s) => s.id === id), patch);
   return next;
 }
 
-const { uygulama, uygulamalar } = require("./yeni-harness.cjs").fixtures;
-const cell = (durum, adresler = [], not = "", uyari = "") => ({ durum, adresler, not, uyari });
-const row = (id, ad, tur, cells, aciklama = "") => ({ id, ad, tur, aciklama, uygulama: null, servis: null, anahtar: null, calisiyor: true, yerel: cell("yok"),
-  tailscale: cell("yok"), wireguard: cell("kapali"), internet: cell("yok"), satir: null, web: { tail: true, enabled: false, domain: "" }, ...cells });
-
-const ROWS = [
-  row("panel", "Konsol", "konsol", { tailscale: cell("acik", ["panel.ev"]), internet: cell("kapali") }, "Yönetim paneli"),
-  row("paylasim", "Paylaşımlar", "paylasim", { tailscale: cell("acik", ["paylas.ev"]), internet: cell("acik", [WAN], "", "Şifresiz HTTP") }, "WebDAV · 3 klasör"),
-];
-// One application, so the palette has its Uygulamalar group.
-const APPS = [uygulama("notlar")];
-
 const data = {
-  kaynaklar: { host: "sunucu", version: "2026.10.16-v2-250", surum: "1.1.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 432000,
+  kaynaklar: { host: "sunucu", version: "2026.12.11-v3-300", surum: "3.0.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 432000,
     cores: 4, read_at: NOW, sampled_at: NOW, cpu: 2.0, mem: { total: 8375186227, used: 696254464 },
     net: { wan: "203.0.113.10", wan6: "", iface: "eth0", tailscale: "100.64.0.2", tailscale6: "" }, root: "/srv", disk: { total: 269186688614, free: 255550000000 } },
   saglik: { status: "ok", read_at: NOW - 60, checks: [{ id: "tailscale", name: "Tailscale", status: "ok", detail: "çalışıyor" }] },
-  guncelleme: { kurulu: "2026.10.16-v2-250", kurulu_surum: "1.1.0", son: "2026.10.16-v2-250", son_surum: "1.1.0", commit: "0".repeat(40), yeni: false,
-    denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" }, baslatilabilir: true },
+  guncelleme: { kurulu: "2026.12.11-v3-300", kurulu_surum: "3.0.0", son: "2026.12.11-v3-300", son_surum: "3.0.0", commit: "0".repeat(40), yeni: false,
+    denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" } },
   bekleyen: { bekleyen: null },
   etkinlik: { items: [] },
-  erisim: { read_at: NOW, alan: "ev", revizyon: "rev-1", hatalar: [], uyarilar: [], hizmetler: ROWS,
-    ozet: { tailscale: { ipv4: "100.64.0.2", ipv6: "", durum: "bagli", anahtar_bitis: null, ad: "", surum: "", cikis_dugumu: null },
-      internet: { ipv4: "203.0.113.10", ipv6: "", acik: [] }, wireguard: { kurulu: true, durduruldu: false, aglar: [] }, sertifikalar: [] } },
-  uygulamalar: uygulamalar(APPS),
-  adlar: { revizyon: "rev-1", alan: "ev", hatalar: [], adlar: [{ ad: "panel.ev", aile: 4, hedef: "tailscale", kaynak: "base", satir: "panel" }],
-    kayitlar: [], yonlendirme: false, sunucular: [] },
-  onarim: { calisiyor: false, kurulu: true, baslatilabilir: true, rapor: null },
-  depolama: { read_at: NOW, kok: "/srv", kullananlar: [], hatalar: [] },
 };
 
 let expectedFailures = [];
@@ -111,7 +81,6 @@ const UI = "/";
 const url = (hash) => new URL(UI + hash, base).href;
 const SHARES_URL = "#/dosyalar?sekme=paylasimlar";
 const hashOf = (page) => page.evaluate(() => location.hash);
-const queryOf = async (page) => new URLSearchParams((await hashOf(page)).split("?")[1] ?? "");
 const lastPost = (key) => posts(key).at(-1);
 const dateTime = (s) => new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(s * 1000));
 /** Whether closing or reloading the tab now would ask first (the leave guard, DD-266). */
@@ -124,7 +93,7 @@ async function noStyles(page, where) {
   assert.deepEqual(await styleAttributes(page), [], "no style attributes: " + where);
 }
 const card = (page, id) => page.locator(`[data-paylasim="${id}"]`);
-const connOf = (page, id, scope) => card(page, id).locator(`[data-baglanti="${scope}"]`);
+const toggleOf = (page, id) => card(page, id).getByTestId("share-switch");
 const sheetOf = (page) => page.locator(".modal").filter({ has: page.getByTestId("share-form") });
 const noteIs = (page, text) => page.getByTestId("share-note").filter({ hasText: text }).waitFor();
 /** Waits until the focused element is the one `test` names: a data-testid, "H1", or a button's text. */
@@ -142,157 +111,169 @@ async function openShares(page, extra = "") {
   h.checkBuild();
   await h.start();
   try {
-    // ================= the page: boundary, head, transports, the cards and their connections
+    // ================= the page: boundary, head, the cards in every state
     let page = await newPage({ permissions: ["clipboard-read", "clipboard-write"] });
     await openShares(page);
     assert.equal(await page.locator("main h1").innerText(), "Dosyalar");
     assert.equal(await page.getByRole("tab", { name: "Paylaşımlar" }).getAttribute("aria-selected"), "true");
-    await card(page, C).waitFor();
-    assert.deepEqual(await page.locator(".share-card .card-title").allInnerTexts(), ["Filmler", "Ortak", "Eski"]);
-    assert.deepEqual(await page.getByTestId("share-path").allInnerTexts(), ["/srv/Filmler", "/srv/Belgeler/Ortak", "/srv/Eski"], "the folder's place under the user area");
-    assert.deepEqual(await page.getByTestId("share-state").allInnerTexts(), ["Açık", "Açık", "Klasör bulunamadı"]);
-    assert.match(await card(page, C).getByTestId("share-state").getAttribute("class"), /pill-danger/);
-    assert.equal(await page.getByTestId("share-count").innerText(), "3/32 klasör");
-    assert.deepEqual(await page.getByTestId("share-routes").locator("dd").allInnerTexts(), ["Şifreli tünel", "Şifresiz HTTP · 203.0.113.10:61010"]);
-    assert.equal(await page.getByTestId("share-publication").getAttribute("href"), "#/erisim?sekme=adresler&satir=paylasim", "the address and the internet name stay in Erişim, on their row");
+    await card(page, F).waitFor();
+    assert.deepEqual(await page.locator(".share-card .card-title").allInnerTexts(), ["Filmler", "Ortak", "Eski", "Yedek", "Diziler"]);
+    assert.deepEqual(await page.getByTestId("share-path").allInnerTexts(),
+      ["/srv/Filmler", "/srv/Belgeler/Ortak", "/srv/Eski", "/srv/Yedek", "/srv/indirilenler/Diziler"], "the folder's place under the user area");
+    assert.deepEqual(await page.getByTestId("share-state").allInnerTexts(), ["Açık", "Süresi doldu", "Klasör bulunamadı", "Kapalı", "Kullanılamıyor"]);
+    assert.deepEqual(await page.getByTestId("share-state").evaluateAll((els) => els.map((e) => e.className.match(/pill-(\w+)/)[1])),
+      ["ok", "warning", "danger", "neutral", "warning"]);
+    assert.equal(await page.getByTestId("share-count").innerText(), "5/32 klasör");
+    assert.equal(await page.getByTestId("shares").getByText(/Erişim →|İnternet|HTTPS|Şifresiz/).count(), 0, "Tailscale only: no internet transport, no way to Erişim");
     // The boundary notice: the short form always, the detail in the address.
     const boundary = page.getByTestId("share-boundary");
     assert.match(await boundary.innerText(), /Paylaşmadan önce erişim sınırını kontrol edin/);
     assert.equal(await page.getByTestId("share-boundary-more").count(), 0);
     await page.getByTestId("share-boundary-toggle").click();
     await page.waitForURL((u) => u.hash === SHARES_URL + "&sinir=1");
-    assert.match(await page.getByTestId("share-boundary-more").innerText(), /İnternet üzerinden HTTP, parola ve dosyaları şifrelemeden gönderir/, "plain HTTP is named while WAN is HTTP");
+    assert.match(await page.getByTestId("share-boundary-more").innerText(), /alıcının cihazına yalnız WebDAV portunu açın/);
     assert.equal(await page.getByTestId("share-boundary-toggle").getAttribute("aria-expanded"), "true");
     await page.reload();
     await page.getByTestId("share-boundary-more").waitFor();
     await page.getByTestId("share-boundary-toggle").click();
     await page.waitForURL((u) => u.hash === SHARES_URL);
-    // Filmler: Tailscale open, the internet off but available.
-    let ts = connOf(page, A, "tailscale");
-    assert.equal(await ts.getByTestId("conn-state").innerText(), "Erişim açık");
-    assert.equal(await ts.getByRole("switch", { name: "Filmler · Tailscale bağlantısı" }).getAttribute("aria-checked"), "true");
-    assert.equal(await ts.locator('[data-alan="izin"]').inputValue(), "ro");
-    assert.equal(await ts.locator('[data-alan="sure"]').inputValue(), "keep");
-    assert.equal(await ts.locator('[data-alan="sure"] option:checked').textContent(), "Bitiş · " + dateTime(NOW + 7 * DAY));
-    assert.deepEqual(await ts.locator('[data-alan="sure"] option').allTextContents(),
+    // Filmler: open, read-only, seven days.
+    let c = card(page, A);
+    assert.equal(await toggleOf(page, A).getAttribute("aria-checked"), "true");
+    assert.equal(await page.getByRole("switch", { name: "Filmler paylaşımı" }).count(), 1, "the switch's name");
+    assert.equal(await c.getByTestId("share-expiry").innerText(), "Bitiş · " + dateTime(NOW + 7 * DAY));
+    assert.equal(await c.locator('[data-alan="izin"]').inputValue(), "ro");
+    assert.equal(await c.locator('[data-alan="sure"]').inputValue(), "keep");
+    assert.deepEqual(await c.locator('[data-alan="sure"] option').allTextContents(),
       ["Bitiş · " + dateTime(NOW + 7 * DAY), "1 gün (bugünden)", "7 gün (bugünden)", "30 gün (bugünden)", "Süresiz"]);
-    assert.equal(await ts.getByTestId("conn-url").innerText(), `${TS}/s/${A}/`);
-    assert.deepEqual(await ts.getByTestId("conn-infuse").locator("dd").allInnerTexts(), ["WebDAV (HTTP)", "100.64.0.2", "61010", `/s/${A}/`]);
-    assert.equal(await ts.getByTestId("conn-reason").count(), 0);
-    let wan = connOf(page, A, "wan");
-    assert.equal(await wan.getByTestId("conn-state").innerText(), "Kapalı");
-    assert.equal(await wan.getByTestId("conn-reason").innerText(), "Bağlantı kapalı.");
-    assert.equal(await wan.getByTestId("conn-transport").innerText(), "Şifresiz HTTP · 203.0.113.10:61010");
-    assert.equal(await wan.getByRole("switch").isDisabled(), false, "an available transport can be turned on");
-    assert.match(await wan.innerText(), /Bağlantı kullanılabilir olunca bu adresten erişilir\./);
-    // Ortak: Tailscale expired, the internet read/write without an end.
-    ts = connOf(page, B, "tailscale");
-    assert.equal(await ts.getByTestId("conn-state").innerText(), "Süresi doldu");
-    assert.match(await ts.getByTestId("conn-state").getAttribute("class"), /pill-warning/);
-    assert.equal(await ts.getByTestId("conn-reason").innerText(), "Süresi doldu; yeniden süre seçin.");
-    assert.equal(await ts.locator('[data-alan="sure"] option:checked').textContent(), "Süresi doldu · " + dateTime(NOW - DAY));
-    wan = connOf(page, B, "wan");
-    assert.equal(await wan.locator('[data-alan="izin"]').inputValue(), "rw");
-    assert.equal(await wan.locator('[data-alan="sure"]').inputValue(), "0");
-    assert.equal(await wan.locator('[data-alan="sure"] option:checked').textContent(), "Süresiz");
-    // Eski: the folder is gone; the reasons say so.
-    assert.deepEqual(await card(page, C).getByTestId("conn-reason").allInnerTexts(), ["Klasör bulunamadı veya değiştirildi.", "Klasör bulunamadı veya değiştirildi."]);
+    assert.equal(await c.getByTestId("share-url").innerText(), `${TS}/s/${A}/`);
+    assert.deepEqual(await c.getByTestId("share-infuse").locator("dd").allInnerTexts(), ["WebDAV (HTTP)", "100.64.0.2", "61010", `/s/${A}/`]);
+    assert.equal(await c.getByTestId("share-reason").count(), 0);
+    assert.doesNotMatch(await c.innerText(), /kullanılabilir olunca/);
+    // Ortak: on but its time is up; read/write.
+    c = card(page, B);
+    assert.equal(await c.getByTestId("share-reason").innerText(), "Süresi doldu; yeniden süre seçin.");
+    assert.match(await c.getByTestId("share-reason").getAttribute("class"), /warn-text/);
+    assert.equal(await c.locator('[data-alan="sure"] option:checked').textContent(), "Süresi doldu · " + dateTime(NOW - DAY));
+    assert.equal(await c.locator('[data-alan="izin"]').inputValue(), "rw");
+    assert.match(await c.innerText(), /Paylaşım kullanılabilir olunca bu adresten erişilir\./);
+    // Eski: the folder is gone; the switch still turns it off.
+    c = card(page, C);
+    assert.equal(await c.getByTestId("share-reason").innerText(), "Klasör bulunamadı veya değiştirildi.");
+    assert.equal(await toggleOf(page, C).isDisabled(), false);
+    // Yedek: turned off, no end.
+    c = card(page, E);
+    assert.equal(await toggleOf(page, E).getAttribute("aria-checked"), "false");
+    assert.equal(await c.getByTestId("share-reason").innerText(), "Paylaşım kapalı.");
+    assert.doesNotMatch(await c.getByTestId("share-reason").getAttribute("class"), /warn-text/, "turned off by the operator is no warning");
+    assert.equal(await c.getByTestId("share-expiry").innerText(), "Süresiz");
+    assert.equal(await c.locator('[data-alan="sure"]').inputValue(), "0");
+    assert.deepEqual(await c.locator('[data-alan="sure"] option').allTextContents(), ["1 gün (bugünden)", "7 gün (bugünden)", "30 gün (bugünden)", "Süresiz"]);
     // The account and the address copy.
     assert.equal(await card(page, A).getByTestId("share-user").innerText(), "aile-medya");
     await card(page, A).getByRole("button", { name: "Filmler kullanıcı adı kopyala" }).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "aile-medya");
-    await connOf(page, A, "tailscale").getByRole("button", { name: "Filmler · Tailscale adresi kopyala" }).click();
+    await card(page, A).getByRole("button", { name: "Filmler adresi kopyala" }).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `${TS}/s/${A}/`);
-    await page.getByRole("status").filter({ hasText: "Filmler · Tailscale adresi kopyalandı." }).waitFor();
+    await page.getByRole("status").filter({ hasText: "Filmler adresi kopyalandı." }).waitFor();
     await noStyles(page, "list");
     assert(await noHorizontalScroll(page));
     await shot(page, "1440-light-paylasimlar.png", true);
 
-    // ================= instant changes: the exact bodies, the questions, refusals
-    // Turning a connection off.
-    nextSave(withConn(shares, A, "tailscale", { enabled: false, active: false, reason: "Bağlantı kapalı." }));
-    await connOf(page, A, "tailscale").getByRole("switch").click();
-    await noteIs(page, "Filmler · Tailscale bağlantısı kapatıldı; hesap ve dosyalar korundu.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { tailscale: { enabled: false } } });
-    assert.equal(await connOf(page, A, "tailscale").getByRole("switch").getAttribute("aria-checked"), "false");
-    assert.equal(await connOf(page, A, "tailscale").getByTestId("conn-state").innerText(), "Kapalı");
+    // ================= instant changes: the exact bodies, the question, refusals
+    // Turning a share off.
+    nextSave(withShare(shares, A, { enabled: false, active: false, reason: "Paylaşım kapalı." }));
+    await toggleOf(page, A).click();
+    await noteIs(page, "Filmler paylaşımı kapatıldı; hesap ve dosyalar korundu.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, enabled: false });
+    assert.equal(await toggleOf(page, A).getAttribute("aria-checked"), "false");
+    assert.equal(await card(page, A).getByTestId("share-state").innerText(), "Kapalı");
     // Turning it on again.
-    nextSave(withConn(shares, A, "tailscale", { enabled: true, active: true, reason: "" }));
-    await connOf(page, A, "tailscale").getByRole("switch").click();
-    await noteIs(page, "Filmler · Tailscale bağlantısı açıldı.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { tailscale: { enabled: true } } });
-    // The internet over plain HTTP asks first; declining sends nothing.
+    nextSave(withShare(shares, A, { enabled: true, active: true, reason: "" }));
+    await toggleOf(page, A).click();
+    await noteIs(page, "Filmler paylaşımı açıldı.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, enabled: true });
+    // Turning on a share whose time is up keeps it closed and says why.
+    nextSave(withShare(shares, B, { enabled: false }));
+    await toggleOf(page, B).click();
+    await noteIs(page, "Ortak paylaşımı kapatıldı; hesap ve dosyalar korundu.");
+    nextSave(withShare(shares, B, { enabled: true }));
+    await toggleOf(page, B).click();
+    await noteIs(page, "Ortak: seçim kaydedildi. Paylaşımın süresi dolmuş; açmak için yeni bir süre seçin.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, enabled: true });
+    // Read/write asks first; the select keeps the saved value meanwhile.
     let saves = posts("paylasim/kaydet").length;
-    await connOf(page, A, "wan").getByRole("switch").click();
-    let ask = page.getByRole("dialog", { name: "İnternet erişimi şifresiz HTTP ile açılsın mı?" });
+    await card(page, A).locator('[data-alan="izin"]').selectOption("rw");
+    let ask = page.getByRole("dialog", { name: "Yazma izni açılsın mı?" });
     await ask.waitFor();
-    assert.match(await ask.getByTestId("ask-http").innerText(), /parola ve dosyaları şifrelemeden gönderir/);
-    assert.match(await ask.locator(".modal-desc").innerText(), /^Filmler · Şifresiz HTTP · 203\.0\.113\.10:61010$/);
+    assert.equal(await ask.locator(".modal-desc").innerText(), "Filmler");
+    assert.match(await ask.getByTestId("ask-write").innerText(), /WebDAV ile silinenler Çöp'e gitmez\./);
+    assert.equal(await card(page, A).locator('[data-alan="izin"]').inputValue(), "ro");
     await focusOn(page, "Vazgeç");  // the safe answer has the focus
     await page.keyboard.press("Escape");
     await ask.waitFor({ state: "detached" });
     assert.equal(posts("paylasim/kaydet").length, saves, "declined: nothing sent");
-    assert.equal(await connOf(page, A, "wan").getByRole("switch").getAttribute("aria-checked"), "false", "the switch shows the saved state");
-    await connOf(page, A, "wan").getByRole("switch").click();
+    await card(page, A).locator('[data-alan="izin"]').selectOption("rw");
     await ask.waitFor();
-    nextSave(withConn(shares, A, "wan", { enabled: true, active: true, reason: "" }));
-    await ask.getByRole("button", { name: "Onayla ve aç" }).click();
-    await ask.waitFor({ state: "detached" });
-    await noteIs(page, "Filmler · İnternet bağlantısı açıldı.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { wan: { enabled: true } }, ack_wan_http: true });
-    // Read/write asks first; the select keeps the saved value meanwhile.
-    saves = posts("paylasim/kaydet").length;
-    await connOf(page, A, "tailscale").locator('[data-alan="izin"]').selectOption("rw");
-    ask = page.getByRole("dialog", { name: "Yazma izni açılsın mı?" });
-    await ask.waitFor();
-    assert.equal(await ask.locator(".modal-desc").innerText(), "Filmler · Tailscale");
-    assert.match(await ask.getByTestId("ask-write").innerText(), /WebDAV ile silinenler Çöp'e gitmez\./);
-    assert.equal(await connOf(page, A, "tailscale").locator('[data-alan="izin"]').inputValue(), "ro");
     await ask.getByRole("button", { name: "Vazgeç" }).click();
     await ask.waitFor({ state: "detached" });
     assert.equal(posts("paylasim/kaydet").length, saves);
-    await connOf(page, A, "tailscale").locator('[data-alan="izin"]').selectOption("rw");
+    await card(page, A).locator('[data-alan="izin"]').selectOption("rw");
     await ask.waitFor();
-    nextSave(withConn(shares, A, "tailscale", { permission: "rw" }));
+    nextSave(withShare(shares, A, { permission: "rw" }));
     await ask.getByRole("button", { name: "Yazma izni ver" }).click();
     await ask.waitFor({ state: "detached" });
-    await noteIs(page, "Filmler · Tailscale erişimi okuma ve yazma.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { tailscale: { permission: "rw", ack_write: true } } });
-    assert.equal(await connOf(page, A, "tailscale").locator('[data-alan="izin"]').inputValue(), "rw");
+    await noteIs(page, "Filmler erişimi okuma ve yazma.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, permission: "rw", ack_write: true });
+    assert.equal(await card(page, A).locator('[data-alan="izin"]').inputValue(), "rw");
     // Back to read-only: no question.
-    nextSave(withConn(shares, B, "wan", { permission: "ro" }));
-    await connOf(page, B, "wan").locator('[data-alan="izin"]').selectOption("ro");
-    await noteIs(page, "Ortak · İnternet erişimi salt okunur.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, connections: { wan: { permission: "ro" } } });
+    nextSave(withShare(shares, B, { permission: "ro" }));
+    await card(page, B).locator('[data-alan="izin"]').selectOption("ro");
+    await noteIs(page, "Ortak erişimi salt okunur.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, permission: "ro" });
     // A duration renews from today; choosing the current "Süresiz" again sends nothing.
-    nextSave(withConn(shares, B, "tailscale", { expires: NOW + 7 * DAY, expired: false, active: true, reason: "" }));
-    await connOf(page, B, "tailscale").locator('[data-alan="sure"]').selectOption("7");
-    await noteIs(page, "Ortak · Tailscale süresi kaydedildi: 7 gün, bugünden.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, connections: { tailscale: { days: 7 } } });
-    assert.equal(await connOf(page, B, "tailscale").getByTestId("conn-state").innerText(), "Erişim açık");
-    assert.equal(await connOf(page, B, "tailscale").locator('[data-alan="sure"]').inputValue(), "keep");
+    nextSave(withShare(shares, B, { expires: NOW + 7 * DAY, expired: false, active: true, reason: "" }));
+    await card(page, B).locator('[data-alan="sure"]').selectOption("7");
+    await noteIs(page, "Ortak süresi kaydedildi: 7 gün, bugünden.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, days: 7 });
+    assert.equal(await card(page, B).getByTestId("share-state").innerText(), "Açık");
+    assert.equal(await card(page, B).locator('[data-alan="sure"]').inputValue(), "keep");
     saves = posts("paylasim/kaydet").length;
-    await connOf(page, B, "wan").locator('[data-alan="sure"]').selectOption("0");
-    await connOf(page, B, "wan").locator('[data-alan="sure"]').selectOption("0");
+    await card(page, E).locator('[data-alan="sure"]').selectOption("0");
+    await card(page, E).locator('[data-alan="sure"]').selectOption("0");
     assert.equal(posts("paylasim/kaydet").length, saves, "the same unlimited duration is no change");
-    nextSave(withConn(shares, A, "wan", { expires: null }));
-    await connOf(page, A, "wan").locator('[data-alan="sure"]').selectOption("0");
-    await noteIs(page, "Filmler · İnternet süresi kaydedildi: süresiz.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { wan: { days: 0 } } });
-    nextSave(withConn(shares, A, "wan", { expires: NOW + DAY }));
-    await connOf(page, A, "wan").locator('[data-alan="sure"]').selectOption("1");
-    await noteIs(page, "Filmler · İnternet süresi kaydedildi: 1 gün, bugünden.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { wan: { days: 1 } } });
+    nextSave(withShare(shares, A, { expires: null }));
+    await card(page, A).locator('[data-alan="sure"]').selectOption("0");
+    await noteIs(page, "Filmler süresi kaydedildi: süresiz.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, days: 0 });
+    nextSave(withShare(shares, A, { expires: NOW + 30 * DAY }));
+    await card(page, A).locator('[data-alan="sure"]').selectOption("30");
+    await noteIs(page, "Filmler süresi kaydedildi: 30 gün, bugünden.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, days: 30 });
+    nextSave(withShare(shares, A, { expires: NOW + DAY }));
+    await card(page, A).locator('[data-alan="sure"]').selectOption("1");
+    await noteIs(page, "Filmler süresi kaydedildi: 1 gün, bugünden.");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, days: 1 });
     // A refusal: the server's words on the card, the switch back at the saved state, the view read again.
     expectedFailures = ["/api/konsol/paylasim/kaydet"];
     saveReplies.push({ status: 409, body: { error: "Başka bir kurulum/ayar işlemi sürüyor; yeniden deneyin." } });
-    let reads = h.calls["/api/konsol/paylasim"];
-    await connOf(page, A, "wan").getByRole("switch").click();
+    const reads = h.calls["/api/konsol/paylasim"];
+    await toggleOf(page, A).click();
     await card(page, A).getByTestId("share-error").filter({ hasText: "Başka bir kurulum/ayar işlemi sürüyor; yeniden deneyin." }).waitFor();
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { wan: { enabled: false } } });
-    assert.equal(await connOf(page, A, "wan").getByRole("switch").getAttribute("aria-checked"), "true");
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, enabled: false });
+    assert.equal(await toggleOf(page, A).getAttribute("aria-checked"), "true");
     await waitFor(() => h.calls["/api/konsol/paylasim"] > reads, "the view read again after a refusal");
     assert.equal(await card(page, B).getByTestId("share-error").count(), 0, "only the card it concerned");
+    // A refused read/write: the server's words in the question and on the card; the question stays.
+    saveReplies.push({ status: 400, body: { error: "Yazma izninin silmeyi de kapsadığını onaylayın." } });
+    await card(page, B).locator('[data-alan="izin"]').selectOption("rw");
+    await ask.waitFor();
+    await ask.getByRole("button", { name: "Yazma izni ver" }).click();
+    await ask.getByTestId("ask-error").filter({ hasText: "Yazma izninin silmeyi de kapsadığını onaylayın." }).waitFor();
+    assert.deepEqual(lastPost("paylasim/kaydet"), { id: B, permission: "rw", ack_write: true });
+    await ask.getByRole("button", { name: "Vazgeç" }).click();
+    await ask.waitFor({ state: "detached" });
+    assert.equal(await card(page, B).locator('[data-alan="izin"]').inputValue(), "ro");
     expectedFailures = [];
     // One change at a time: every control waits while a change is under way.
     let release;
@@ -301,17 +282,19 @@ async function openShares(page, extra = "") {
       await gate;
       return h.answer(route);
     });
-    nextSave(withConn(shares, C, "tailscale", { enabled: false, reason: "Klasör bulunamadı veya değiştirildi." }));
-    await connOf(page, C, "tailscale").getByRole("switch").click();
+    nextSave(withShare(shares, C, { enabled: false }));
+    await toggleOf(page, C).click();
     await page.locator('[data-testid="share-list"][aria-busy="true"]').waitFor();
     assert.equal(await page.locator('.share-list :is([role="switch"], select, button[data-eylem="duzenle"], button[data-eylem="kaldir"]):not([disabled])').count(), 0,
       "every control is off meanwhile");
     assert(await page.getByTestId("share-add").isDisabled());
     await page.getByRole("status").filter({ hasText: "Kaydediliyor…" }).waitFor();
     release();
-    await noteIs(page, "Eski · Tailscale bağlantısı kapatıldı; hesap ve dosyalar korundu.");
+    await noteIs(page, "Eski paylaşımı kapatıldı; hesap ve dosyalar korundu.");
     await page.unroute("**/api/konsol/paylasim/kaydet");
     assert.equal(await page.locator('[data-testid="share-list"][aria-busy="false"]').count(), 1);
+    // Off and its folder gone: it cannot be turned on from here.
+    assert(await toggleOf(page, C).isDisabled());
     await noStyles(page, "after changes");
 
     // ================= removal: the typed word, a refusal, the card gone
@@ -320,7 +303,7 @@ async function openShares(page, extra = "") {
     await ask.waitFor();
     assert.equal(await ask.locator(".modal-desc").innerText(), "/srv/Eski");
     assert.deepEqual(await ask.getByTestId("ask-remove").locator("li").allInnerTexts(), [
-      "Bu klasörün iki bağlantısı ve ortak hesabı iptal edilir.",
+      "Bu klasörün paylaşımı ve hesabı iptal edilir.",
       "Klasör ve içindeki dosyalar silinmez.",
       "WebDAV hizmeti yenilenir; diğer paylaşımların sürmekte olan aktarımları da kesilir, yeniden bağlanabilirler."]);
     const go = ask.getByTestId("ask-go");
@@ -345,11 +328,11 @@ async function openShares(page, extra = "") {
     await ask.waitFor({ state: "detached" });
     await noteIs(page, "Eski paylaşımı kaldırıldı; klasör ve dosyalar korundu.");
     assert.equal(await card(page, C).count(), 0);
-    assert.equal(await page.getByTestId("share-count").innerText(), "2/32 klasör");
+    assert.equal(await page.getByTestId("share-count").innerText(), "4/32 klasör");
     await focusOn(page, "H1");  // the button is gone: the heading has the focus
     await page.context().close();
 
-    // ================= a new share: rules, the folder chooser, the password, both connections, the body
+    // ================= a new share: rules, the folder chooser, the password, its switch, permission and duration
     shares = view();
     page = await newPage({ permissions: ["clipboard-read", "clipboard-write"] });
     await openShares(page);
@@ -359,11 +342,13 @@ async function openShares(page, extra = "") {
     let sheet = sheetOf(page);
     await sheet.waitFor();
     assert.equal(await sheet.locator("h2").innerText(), "Klasör paylaş");
-    assert.equal(await sheet.getByTestId("draft-switch-tailscale").getAttribute("aria-checked"), "true", "Tailscale starts on while it is published");
-    assert.equal(await sheet.getByTestId("draft-switch-wan").getAttribute("aria-checked"), "false", "the internet starts off");
-    assert.deepEqual(await sheet.locator('fieldset [data-alan="izin"]').evaluateAll((els) => els.map((e) => e.value)), ["ro", "ro"]);
-    assert.deepEqual(await sheet.locator('fieldset [data-alan="sure"]').evaluateAll((els) => els.map((e) => e.value)), ["7", "7"]);
-    assert.match(await sheet.innerText(), /İnternet sınırları: 60 saniyede 5 hatalı giriş → 5 dakika engel; IP başına 4, toplam 8 eşzamanlı istek\./);
+    assert.equal(await sheet.locator(".modal-desc").innerText(), "Klasör ve hesap · Tailscale üzerinden WebDAV");
+    const draft = sheet.getByTestId("share-draft");
+    assert.equal(await draft.getByTestId("draft-switch").getAttribute("aria-checked"), "true", "a new share starts on");
+    assert.equal(await draft.locator('[data-alan="izin"]').inputValue(), "ro");
+    assert.equal(await draft.locator('[data-alan="sure"]').inputValue(), "7");
+    assert.deepEqual(await draft.locator('[data-alan="sure"] option').allTextContents(), ["1 gün", "7 gün", "30 gün", "Süresiz"]);
+    assert.match(await sheet.innerText(), /Sınırlar: 60 saniyede 5 hatalı giriş → 5 dakika engel; en çok 64 eşzamanlı bağlantı\./);
     assert.equal(await guarded(page), false, "an empty form is no draft");
     // Nothing typed: the rules, no request, the first field focused.
     saves = posts("paylasim/kaydet").length;
@@ -430,35 +415,29 @@ async function openShares(page, extra = "") {
     const password = await pass.inputValue();
     await sheet.getByRole("button", { name: "Parola kopyala" }).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), password);
-    // Read/write needs its acknowledgement; so does the internet over plain HTTP.
-    const wanDraft = sheet.locator('fieldset[data-baglanti="wan"]');
-    await wanDraft.locator('[data-alan="izin"]').selectOption("rw");
-    await wanDraft.locator('[data-onay="yazma-wan"]').waitFor();
-    await sheet.getByTestId("draft-switch-wan").click();
-    await wanDraft.locator('[data-onay="http"]').waitFor();
-    await sheet.locator('fieldset[data-baglanti="tailscale"] [data-alan="sure"]').selectOption("30");
+    // Read/write needs its acknowledgement; the share can start off; another duration.
+    await draft.locator('[data-alan="izin"]').selectOption("rw");
+    await draft.locator('[data-onay="yazma"]').waitFor();
+    await draft.getByTestId("draft-switch").click();
+    assert.equal(await draft.getByTestId("draft-switch").getAttribute("aria-checked"), "false");
+    await draft.locator('[data-alan="sure"]').selectOption("30");
     await sheet.getByTestId("share-form-go").click();
-    assert.deepEqual(await wanDraft.locator(".field-error").allInnerTexts(), ["Yazma iznini bu bağlantı için onaylayın.", "Şifresiz HTTP'yi onaylayın."]);
+    assert.deepEqual(await draft.locator(".field-error").allInnerTexts(), ["Yazma iznini onaylayın."]);
     assert.equal(posts("paylasim/kaydet").length, saves);
-    await wanDraft.locator('[data-onay="yazma-wan"] input').check();
-    await wanDraft.locator('[data-onay="http"] input').check();
+    await draft.locator('[data-onay="yazma"] input').check();
     await shot(page, "1440-light-yeni.png");
     // A refusal stays in the sheet with what was typed.
     expectedFailures = ["/api/konsol/paylasim/kaydet"];
     saveReplies.push({ status: 400, body: { error: "Bu klasör iç/geçici alan “indirilenler” ile çakışıyor. Bu alanı içermeyen bir klasör seçin." } });
     await sheet.getByTestId("share-form-go").click();
     await sheet.getByTestId("share-form-error").filter({ hasText: "“indirilenler” ile çakışıyor" }).waitFor();
-    const body = { path: "Belgeler/Faturalar", username: "muhasebe", password,
-      connections: { tailscale: { enabled: true, permission: "ro", days: 30 }, wan: { enabled: true, permission: "rw", days: 7, ack_write: true } }, ack_wan_http: true };
+    const body = { path: "Belgeler/Faturalar", username: "muhasebe", password, enabled: false, permission: "rw", days: 30, ack_write: true };
     assert.deepEqual(lastPost("paylasim/kaydet"), body, "the whole new share in one request");
     assert.equal(await user.inputValue(), "muhasebe");
     assert.equal(await pass.inputValue(), password);
     expectedFailures = [];
     const created = view();
-    created.items.push(share(D, "Belgeler/Faturalar", "muhasebe", {
-      tailscale: conn({ expires: NOW + 30 * DAY, url: `${TS}/s/${D}/` }),
-      wan: conn({ permission: "rw", url: `${WAN}/s/${D}/` }),
-    }));
+    created.items.push(share(D, "Belgeler/Faturalar", "muhasebe", { enabled: false, permission: "rw", expires: NOW + 30 * DAY, active: false, reason: "Paylaşım kapalı." }));
     nextSave(created);
     await sheet.getByTestId("share-form-go").click();
     await sheet.waitFor({ state: "detached" });
@@ -466,13 +445,16 @@ async function openShares(page, extra = "") {
     assert.deepEqual(lastPost("paylasim/kaydet"), body);
     assert.equal(await hashOf(page), SHARES_URL, "closing removes the sheet from the address");
     await card(page, D).waitFor();
-    assert.equal(await page.getByTestId("share-count").innerText(), "4/32 klasör");
+    assert.equal(await card(page, D).getByTestId("share-state").innerText(), "Kapalı");
+    assert.equal(await page.getByTestId("share-count").innerText(), "6/32 klasör");
     assert.equal(await guarded(page), false, "no draft once saved");
     await focusOn(page, "share-add");
-    // Opening again starts empty; the password is gone.
+    // Opening again starts empty with the defaults; the password is gone.
     await page.getByTestId("share-add").click();
     await sheet.waitFor();
     assert.deepEqual([await sheet.locator('[data-alan="kullanici"]').inputValue(), await sheet.locator('[data-alan="parola"]').inputValue()], ["", ""]);
+    assert.deepEqual([await draft.getByTestId("draft-switch").getAttribute("aria-checked"), await draft.locator('[data-alan="izin"]').inputValue(),
+      await draft.locator('[data-alan="sure"]').inputValue()], ["true", "ro", "7"]);
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
     assert.equal(await hashOf(page), SHARES_URL);
@@ -498,12 +480,13 @@ async function openShares(page, extra = "") {
     sheet = sheetOf(page);
     await sheet.waitFor();
     assert.equal(await sheet.locator("h2").innerText(), "Filmler · paylaşımı düzenle");
-    assert.equal(await sheet.locator(".modal-desc").innerText(), "/srv/Filmler · ortak klasör ve hesap");
+    assert.equal(await sheet.locator(".modal-desc").innerText(), "/srv/Filmler · klasör ve hesap");
     assert.equal(await sheet.getByTestId("share-folder-value").inputValue(), "/srv/Filmler");
     assert.equal(await sheet.locator('[data-alan="kullanici"]').inputValue(), "aile-medya");
     assert.equal(await sheet.locator('[data-alan="parola"]').inputValue(), "");
     assert.equal(await sheet.locator('[data-alan="parola"]').getAttribute("placeholder"), "Boş bırakın: mevcut parola korunur");
-    assert.equal(await sheet.locator("fieldset[data-baglanti]").count(), 0, "the connections stay on the card");
+    assert.equal(await sheet.getByTestId("share-draft").count(), 0, "the switch, permission and duration stay on the card");
+    assert.match(await sheet.innerText(), /Erişim \(açık ya da kapalı, izin, süre\) paylaşımın kartında değişir\./);
     assert(await sheet.getByTestId("share-form-go").isDisabled(), "nothing changed yet");
     assert.equal(await guarded(page), false);
     await sheet.locator('[data-alan="kullanici"]').fill("aile");
@@ -563,7 +546,7 @@ async function openShares(page, extra = "") {
     await openShares(page, "&paylasim=" + A);
     await sheet.locator("h2").filter({ hasText: "Filmler · paylaşımı düzenle" }).waitFor();
     await page.goto("about:blank");
-    await openShares(page, "&paylasim=" + "e".repeat(24));
+    await openShares(page, "&paylasim=" + "9".repeat(24));
     await noteIs(page, "Bu paylaşım bulunamadı; kaldırılmış olabilir.");
     assert.equal(await hashOf(page), SHARES_URL);
     assert.equal(await sheet.count(), 0);
@@ -579,7 +562,7 @@ async function openShares(page, extra = "") {
     await page.keyboard.press("Escape");
     await page.context().close();
 
-    // ================= other states: empty, full, unreadable, HTTPS, no internet
+    // ================= other states: empty, full, unreadable, no address
     page = await newPage();
     shares = view({ items: [] });
     await openShares(page);
@@ -602,76 +585,25 @@ async function openShares(page, extra = "") {
     await page.getByTestId("share-load-error").filter({ hasText: "Paylaşımlar okunamadı: fixture" }).waitFor();
     delete h.status["/api/konsol/paylasim"];
     expectedFailures = [];
-    // The internet over HTTPS: no question, the Infuse fields with 443.
-    const httpsWan = { available: true, address: "203.0.113.10", domain: "paylas.example.org", mode: "https", scheme: "https", port: 443, reason: "" };
-    shares = view({ wan: httpsWan, items: view().items.map((s) => (s.id === A ? { ...s, connections: { ...s.connections, wan: { ...s.connections.wan, url: `https://paylas.example.org/s/${A}/` } } } : s)) });
+    // No usable address (the server could not name its Tailscale address): no Infuse fields.
+    shares = withShare(view(), A, { url: "" });
     await page.reload();
     await card(page, A).waitFor();
-    assert.deepEqual(await page.getByTestId("share-routes").locator("dd").allInnerTexts(), ["Şifreli tünel", "HTTPS · paylas.example.org"]);
-    assert.deepEqual(await connOf(page, A, "wan").getByTestId("conn-infuse").locator("dd").allInnerTexts(), ["WebDAV (HTTPS)", "paylas.example.org", "443", `/s/${A}/`]);
-    nextSave(withConn(shares, A, "wan", { enabled: true, active: true, reason: "" }));
-    await connOf(page, A, "wan").getByRole("switch").click();
-    await noteIs(page, "Filmler · İnternet bağlantısı açıldı.");
-    assert.deepEqual(lastPost("paylasim/kaydet"), { id: A, connections: { wan: { enabled: true } } }, "no acknowledgement over HTTPS");
-    await page.getByTestId("share-boundary-toggle").click();
-    assert.doesNotMatch(await page.getByTestId("share-boundary-more").innerText(), /şifrelemeden/);
-    // The transports not published: the switches of closed connections wait; the way to Erişim.
-    const closedWan = { available: false, address: "", domain: "", mode: "off", scheme: "", port: 443, reason: "İnternet paylaşımı kapalı. Erişim → Adresler bölümünde HTTPS alan adı kaydedin." };
-    shares = view({ wan: closedWan, tail_enabled: false, items: view().items.map((s) => (s.id === A ? { ...s, connections: {
-      tailscale: conn({ enabled: false, active: false, available: false, reason: "Erişim → Adresler bölümünde Tailscale erişimi kapalı.", url: "" }),
-      wan: conn({ enabled: false, active: false, available: false, reason: closedWan.reason, url: "" }) } } : s)) });
-    await page.reload();
-    await card(page, A).waitFor();
-    assert.deepEqual(await page.getByTestId("share-routes").locator("dd").allInnerTexts(), ["Tailscale yayını kapalı", closedWan.reason]);
-    for (const scope of ["tailscale", "wan"]) {
-      const c = connOf(page, A, scope);
-      assert(await c.getByRole("switch").isDisabled(), scope + ": a closed transport cannot be turned on here");
-      assert.equal(await c.getByTestId("conn-publish").getAttribute("href"), "#/erisim?sekme=adresler&satir=paylasim");
-      assert.equal(await c.getByTestId("conn-no-url").innerText(), "Bağlantı adresi kullanılamıyor.");
-    }
-    assert.equal(await connOf(page, A, "wan").getByTestId("conn-reason").innerText(), closedWan.reason);
-    await page.getByTestId("share-add").click();
-    sheet = sheetOf(page);
-    await sheet.waitFor();
-    assert.equal(await sheet.getByTestId("draft-switch-tailscale").getAttribute("aria-checked"), "false", "not on while Tailscale is not published");
-    assert(await sheet.getByTestId("draft-switch-tailscale").isDisabled());
-    assert(await sheet.getByTestId("draft-switch-wan").isDisabled());
-    assert.equal(await sheet.getByTestId("draft-wan-reason").innerText(), closedWan.reason);
-    await shot(page, "1440-light-yeni-kapali.png");
-    await page.keyboard.press("Escape");
+    assert.equal(await card(page, A).getByTestId("share-no-url").innerText(), "Paylaşım adresi kullanılamıyor.");
+    assert.equal(await card(page, A).getByTestId("share-infuse").count(), 0);
     await page.context().close();
 
-    // ================= the ways here: Erişim's WebDAV row in Adresler, the palette
+    // ================= the palette leads here
     shares = view();
     page = await newPage();
-    await page.goto(url("#/erisim?sekme=adresler"));
-    const pubLink = page.getByTestId("access-rows").locator('tr[data-satir="paylasim"]').getByTestId("share-folders");
-    await pubLink.waitFor();
-    assert.equal(await pubLink.innerText(), "Klasör izinleri ve süreler: Dosyalar → Paylaşımlar");
-    assert.equal(await page.getByTestId("access-rows").locator('tr[data-satir="panel"]').getByTestId("share-folders").count(), 0, "only WebDAV's row");
-    // Dosyalar' way to the address opens WebDAV's row panel under its row, which leads back to the folders.
-    await page.goto(url("#/dosyalar?sekme=paylasimlar"));
-    await page.getByTestId("share-publication").click();
-    await page.waitForURL((u) => u.hash === "#/erisim?sekme=adresler&satir=paylasim");
-    const rowSheet = page.locator('tr[data-satir="paylasim"] + tr.row-detail').getByRole("region", { name: "Paylaşımlar" });
-    await rowSheet.getByTestId("row-form").waitFor();
-    assert.equal(await rowSheet.getByRole("switch", { name: "Tailscale adı" }).getAttribute("aria-checked"), "true");
-    assert.equal(await rowSheet.getByTestId("row-shares").getAttribute("href"), "#/dosyalar?sekme=paylasimlar");
-    await rowSheet.getByRole("button", { name: "Vazgeç" }).click();
-    await rowSheet.waitFor({ state: "detached" });
-    await pubLink.click();
-    await page.waitForURL((u) => u.hash === SHARES_URL);
-    await card(page, A).waitFor();
-    await page.goto(url("#/uygulamalar"));
-    await page.locator('tr[data-uygulama="notlar"]').waitFor();
-    // The palette: no "Eski arayüz"; Paylaşımlar is a Dosyalar tab.
+    await page.goto(url("#/baglanti"));
+    await page.locator("main h1").filter({ hasText: "Bağlantı" }).waitFor();
     await page.keyboard.press("Control+K");
     const palette = page.getByRole("dialog", { name: "Komut paleti" });
     await palette.waitFor();
-    assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Uygulamalar", "Adresler", "Eylemler"]);
+    assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Eylemler"]);
     await palette.getByRole("combobox").fill("paylaşım");
-    assert.deepEqual(await palette.locator(".palette-option .palette-label").allInnerTexts(), ["Dosyalar", "Dosyalar → Paylaşımlar", "paylas.ev"],
-      "the folders' tab, and Paylaşımlar' access row in Adresler");
+    assert.deepEqual(await palette.locator(".palette-option .palette-label").allInnerTexts(), ["Dosyalar", "Dosyalar → Paylaşımlar"]);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await page.waitForURL((u) => u.hash === SHARES_URL);
@@ -711,8 +643,6 @@ async function openShares(page, extra = "") {
         await noStyles(page, `${width} ${colorScheme} kaldir`);
         await shot(page, `${width}-${colorScheme}-kaldir.png`);
         await page.keyboard.press("Escape");
-        const columns = await card(page, A).locator(".share-conns").evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-        assert.equal(columns, width === 1440 ? 2 : 1, `${width}: the connections ${width === 1440 ? "side by side" : "stacked"}`);
         if (width === 390) {
           await page.goto(url(SHARES_URL + "&paylasim=" + A));
           const box = await page.getByRole("dialog", { name: "Filmler · paylaşımı düzenle" }).boundingBox();
@@ -723,16 +653,17 @@ async function openShares(page, extra = "") {
     }
 
     assert.deepEqual(h.errors, []);
-    console.log("PASS: Konsol phase 4b Paylaşımlar under the production CSP — the boundary notice (detail in the address), n/max, the transports " +
-      "(Tailscale, plain HTTP, HTTPS, closed), one card per share (state, folder, account copy) with its two connections (switch, permission, " +
-      "duration and renewal from today, expiry, reasons, address copy, Infuse fields, the way to Erişim when not published), the exact bodies " +
-      "(enabled, permission with ack_write, days, ack_wan_http only over HTTP), the questions and declining them, refusals in the server's " +
-      "words with a fresh read, one change at a time, removal with the typed word and a refusal, the create sheet (folder chooser over the " +
-      "user area with /api/list, hidden folders left out, shared ones marked, the user name and password rules, show/hide, the generator, " +
-      "copy, the acknowledgements, the whole body, a refusal keeping the form, the password gone after closing, an already shared folder), " +
-      "the edit sheet (only changed fields, moving the folder, removal from it), deep links (?yeni=, ?paylasim=, an unknown share, a hidden " +
-      "folder), empty / full / unreadable, Erişim's WebDAV row in Adresler leading here, the palette without the old interface, " +
-      "1440/390/320 in light and dark. Screenshots: " + h.shots);
+    console.log("PASS: Konsol Paylaşımlar under the production CSP — the boundary notice (detail in the address), n/max, one card per share " +
+      "in each state (Açık, Süresi doldu, Klasör bulunamadı, Kapalı, Kullanılamıyor) with the folder, the account copy, the switch, " +
+      "permission and duration with renewal from today, expiry, reasons, the address copy and the Infuse fields, no address; the exact " +
+      "flat bodies (enabled, permission with ack_write, days), the read/write question and declining it, a refused read/write, turning on " +
+      "a share whose time is up, refusals in the server's words with a fresh read, one change at a time, a share off with its folder gone " +
+      "that cannot be turned on, removal with the typed word and a refusal, the create sheet (folder chooser over the user area with " +
+      "/api/list, hidden folders left out, shared ones marked, the user name and password rules, show/hide, the generator, copy, the " +
+      "defaults on, read-only, seven days, the acknowledgement, the whole body, a refusal keeping the form, the password gone after " +
+      "closing, an already shared folder), the edit sheet (only changed fields, moving the folder, removal from it), deep links (?yeni=, " +
+      "?paylasim=, an unknown share, a hidden folder), empty / full / unreadable, the palette, 1440/390/320 in light and dark. " +
+      "Screenshots: " + h.shots);
   } finally {
     await h.stop();
   }

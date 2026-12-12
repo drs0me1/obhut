@@ -419,7 +419,7 @@ stage_0() {
     fi
 
     # DD-228: alan adının varsayılanı yoktur. Sıra: Konsol'da onaylanmış ad (DD-157), önceki
-    # kurulumun adı (config.env); ikisi de yoksa (ilk kurulum) sorulur. Sonradan Konsol → Erişim →
+    # kurulumun adı (config.env); ikisi de yoksa (ilk kurulum) sorulur. Sonradan Konsol → VPN →
     # Yerel adlar'dan değişir. İlk kurulumda ayar dosyası yoktur; henüz Python gerekmez.
     local saved_domain="" domain_re='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
     if [[ -f "$SETTINGS_FILE" ]]; then
@@ -430,7 +430,7 @@ stage_0() {
         LOCAL_DOMAIN="$saved_domain"
         log INFO "alan adı Konsol'daki kayıttan: $LOCAL_DOMAIN"
     elif [[ -n "$LOCAL_DOMAIN" ]]; then
-        log INFO "alan adı önceki kurulumdan: $LOCAL_DOMAIN (değiştirmek için Konsol → Erişim → Yerel adlar)"
+        log INFO "alan adı önceki kurulumdan: $LOCAL_DOMAIN (değiştirmek için Konsol → Bağlantı → Yerel adlar)"
     elif [[ "$UPDATE_MODE" == 1 ]]; then
         die "Konsol'dan güncelleme ilk kurulumu yapmaz (alan adı kaydı yok); kurulumu terminalden çalıştırın"
     else
@@ -471,7 +471,7 @@ stage_0() {
 Kurulum girdileri:
   Alan adı:      $LOCAL_DOMAIN
   Kullanıcı alanı: $SERVER_ROOT (sabit; indirmeler $DOWNLOADS_PATH)
-  Yerleşik:     Dosyalar, klasör WebDAV paylaşımları, WireGuard (kapalı; ilk ağı Konsol → WireGuard → Aç kurar) ve Podman (konteyner ortamı)
+  Yerleşik:     İndirme (qBittorrent), Dosyalar, klasör WebDAV paylaşımları, WireGuard (kapalı; ilk ağı Konsol → Bağlantı → WireGuard → Aç kurar) ve Podman (konteyner ortamı)
   Konsol:        yalnız Tailscale'den, girişsiz (cihazı Tailscale doğrular)
   Tailscale:     $ts_note
   full-upgrade:  evet
@@ -584,7 +584,7 @@ stage_1() {
     check_nft_iptables required
     # DD-208: konteyner çalışma ortamı, önerileri olmadan (buildah, criu, slirp4netns gelmez).
     # Netavark köprü/NAT kurallarını, master-firewall yalnız kendi giriş korumasını yönetir.
-    # DD-274: catatonit Pod'ların altyapı konteyneri (yerel pause imajı) ve init: true (RunInit) içindir.
+    # catatonit Podman'ın init yardımcısıdır.
     retry "apt-podman" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
         podman netavark aardvark-dns catatonit
     check_podman
@@ -592,6 +592,8 @@ stage_1() {
     # çekirdeğindir). Ağ kurulmaz; aşama 4 birim ekini ve çekirdek modülünü hazırlar.
     retry "apt-wireguard" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
         wireguard-tools qrencode
+    # DD-296: Dosyalar'ın "Buraya çıkar"ı RAR arşivlerini unar ile açar (Debian ve Ubuntu'nun kendi deposundan).
+    retry "apt-unar" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends unar
     timedatectl set-timezone "$TIMEZONE" || log WARN "saat dilimi ayarlanamadı"
     apply_unattended_upgrades
 }
@@ -621,7 +623,7 @@ EOF
 }
 
 # TCP tıkanıklık denetimi (DD-111). Yalnız bu host'ta SONLANAN TCP'yi etkiler:
-# Caddy'nin Infuse'a WebDAV akışı, uygulamaların indirmeleri, arayüzler.
+# Caddy'nin Infuse'a WebDAV akışı, qBittorrent'in indirmeleri, arayüzler.
 # Exit-node üzerinden yönlendirilen akışların denetimi uç noktalardadır;
 # router'ın ayarı onlara dokunmaz. tcp_bbr Ubuntu 26.04 çekirdeğinde modül
 # olarak doğrulandı; Debian 13 için beklenir ama doğrulanmadı. Yüklenemezse
@@ -726,7 +728,7 @@ PANEL_HELPERS_CHANGED=0
 SHARE_HELPERS_CHANGED=0
 
 # DD-271 (K6): WireGuard tabanın parçasıdır ve kurulumdan sonra kapalıdır: kurulum hiçbir ağ
-# oluşturmaz, ilk ağı Konsol'un WireGuard bölümü kurar. Araç SBIN_DIR'de; wg-quick@ birim eki bir ağı
+# oluşturmaz, ilk ağı Konsol'un Bağlantı → WireGuard sekmesi kurar. Araç SBIN_DIR'de; wg-quick@ birim eki bir ağı
 # güvenlik duvarı denetimi geçmeden açmaz (DD-180); ağların klasörü yalnız root'a açıktır ve çekirdek
 # modülü her açılışta yüklenir.
 ensure_wireguard() {
@@ -752,7 +754,7 @@ wireguard_networks_up() {
         [[ "$iface" =~ ^wg[0-9]$ ]] || continue
         systemctl is-enabled --quiet "wg-quick@$iface.service" 2>/dev/null || continue
         systemctl start --quiet "wg-quick@$iface.service" >/dev/null 2>&1 ||
-            log WARN "WireGuard: $iface açılamadı; Konsol → WireGuard'dan bakın"
+            log WARN "WireGuard: $iface açılamadı; Konsol → Bağlantı → WireGuard'dan bakın"
     done <"$WG_NETWORKS_FILE"
 }
 
@@ -1183,7 +1185,7 @@ ensure_console_pages() {
         atomic_write "$CONSOLE_WEB_DIR/$rel" 0644 <"$f"
         keep[$rel]=1
     done < <(find "$V2_ROOT/console/yeni" -type f ! -name '.*' \( -name '*.html' -o -name '*.js' -o -name '*.css' \
-        -o -name '*.woff2' -o -name '*.svg' -o -name '*.png' -o -name '*.txt' -o -name 'manifest.json' \) -print0)
+        -o -name '*.svg' -o -name '*.png' -o -name 'manifest.json' \) -print0)
     while IFS= read -r -d '' f; do
         rel="${f#"$CONSOLE_WEB_DIR/"}"
         [[ -n "${keep[$rel]:-}" ]] || rm -f -- "$f"
@@ -1511,7 +1513,7 @@ summary_wireguard() {
     if [[ -e "$WG_STOPPED_FILE" ]]; then
         printf 'durduruldu (%s ağ)' "$nets"
     elif [[ "$nets" -eq 0 ]]; then
-        printf 'ağ yok; ilk ağı Konsol → WireGuard → Aç kurar'
+        printf 'ağ yok; ilk ağı Konsol → Bağlantı → WireGuard → Aç kurar'
     else
         printf '%s ağ, %s peer' "$nets" "$peers"
     fi
@@ -1537,12 +1539,12 @@ Konsol: http://panel.${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)
   Sağlık ve güncellemeler Sistem'de.
 Podman:       ${PODMAN_VERSION:-?} (konteyner ortamı)
 Yerleşikler:
-  İndirme: http://indir.${LOCAL_DOMAIN} (qBittorrent; torrent portu kapalı, Konsol → İndirme'den açılır)
+  İndirme: http://indir.${LOCAL_DOMAIN} (qBittorrent; torrent portu Konsol → İndirme'den açılıp kapatılır)
   Dosyalar: $SERVER_ROOT
   Paylaşım: Dosyalar → Paylaşımlar: klasör başına adres, kullanıcı ve erişim izni
   WireGuard: $(summary_wireguard)
   WireGuard cihazları yalnız internete çıkar; sunucu servisleri ve diğer ağlara erişemez.
-  Cihazlar ve QR: Konsol → WireGuard ya da Mac'te wireguard.command.
+  Cihazlar ve QR: Konsol → Bağlantı → WireGuard ya da Mac'te wireguard.command.
 Tailscale IP: refresh-tailnet-config → Caddy
 EOF
 }

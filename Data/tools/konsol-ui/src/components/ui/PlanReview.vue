@@ -13,10 +13,8 @@ import { countdown } from "../../format";
 const props = withDefaults(defineProps<{ plan: AyarPlani; heading?: 2 | 3 }>(), { heading: 3 });
 
 const AREAS: Record<PlanDegisikligi["alan"], string> = {
-  "guvenlik-duvari": "Güvenlik duvarı",
   dns: "Yerel adlar (DNS)",
   "alan-adi": "Yerel alan adı",
-  erisim: "Adresler",
   wireguard: "WireGuard",
 };
 const ACTIONS: Record<PlanDegisikligi["islem"], { text: string; tone: Tone }> = {

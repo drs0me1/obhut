@@ -1,26 +1,26 @@
-<!-- Erişim → Yerel adlar (rebuild phase 5, A7; GET /api/konsol/adlar): the names the server's DNS answers under the
+<!-- Bağlantı → Yerel adlar (rebuild phase 5, A7; GET /api/konsol/adlar): the names the server's DNS answers under the
      local domain with who owns each, the operator's records, the forwarding of other names and the local domain.
-     The managed names are read-only here: Konsol's, Paylaşımlar' and every application's name change in their own
-     row in Adresler (linked from here). Records and forwarding are collected as a draft and saved through the plan
+     The managed names (Konsol's, İndirme's and Paylaşımlar') are read-only. Records and forwarding are collected as a draft and saved through the plan
      review (they commit at once). The local domain change: plan, apply, then a 300 s confirmation from the new
      address. -->
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { Icon } from "../../components/icons";
 import Card from "../../components/ui/Card.vue";
 import Field from "../../components/ui/Field.vue";
 import Modal from "../../components/ui/Modal.vue";
 import Switch from "../../components/ui/Switch.vue";
 import SettingsPlanSheet from "./SettingsPlanSheet.vue";
-import { readNames } from "../../api/erisim";
-import { DOMAIN_RE } from "../../access";
-import { accessRoute } from "../../sections";
+import { readNames } from "../../api/ayarlar";
 import { live } from "../../live";
 import { useLeaveGuard } from "../../leave";
 import { tailnetKonsol, tailscaleAdmin } from "../../links";
 import { UNKNOWN } from "../../format";
+import { baglantiRoute } from "../../sections";
 import type { Adlar, AyarIstegi, DnsKaydi, DnsTaslagi } from "../../api/sema";
+
+/** A label of the local domain: lower-case letters, digits and hyphens, not at either end (the server checks again). */
+const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const names = ref<Adlar | null>(null);
 const namesError = ref("");
@@ -38,8 +38,8 @@ onMounted(() => void loadNames());
 watch(() => live.ayarSurumu, () => void loadNames());
 
 const locked = computed(() => Boolean(live.bekleyen));
-const domain = computed(() => names.value?.alan || live.erisim?.alan || live.kaynaklar?.domain || "");
-const tailscaleV4 = computed(() => live.erisim?.ozet.tailscale.ipv4 || live.kaynaklar?.net?.tailscale || "");
+const domain = computed(() => names.value?.alan || live.kaynaklar?.domain || "");
+const tailscaleV4 = computed(() => live.kaynaklar?.net?.tailscale || "");
 
 // ---- the plan sheet (DNS draft, the local domain)
 interface Sheet {
@@ -66,33 +66,28 @@ function applied(): void {
 }
 
 // ---- the names, one row per name (its IPv4 and IPv6 answers together)
-/** Who a name belongs to: Konsol, Paylaşımlar, an application (by its access row), the base, or its source. */
-function ownerOf(name: string, kaynak: string, satir: string | null): string {
-  if (satir === "panel") return "Konsol";
-  if (name === `paylas.${domain.value}`) return "Paylaşımlar";
-  const row = satir ? live.erisim?.hizmetler.find((h) => h.id === satir) : undefined;
-  if (row?.uygulama) return row.uygulama;
+/** Who a managed name belongs to, by the file it comes from (panel/master_settings.py dns_names). */
+function ownerOf(name: string, kaynak: string): string {
+  if (name === `panel.${domain.value}`) return "Konsol";
+  if (kaynak === "indirme") return "İndirme";
+  if (kaynak === "paylasim") return "Paylaşımlar";
   if (kaynak === "base") return "Temel";
-  if (kaynak === "uygulama") return "Uygulama";
   return kaynak;
 }
 
 const nameRows = computed(() => {
-  const out: { ad: string; hedef: string; sahibi: string; satir: string | null }[] = [];
+  const out: { ad: string; hedef: string; sahibi: string }[] = [];
   for (const a of names.value?.adlar ?? []) {
     let row = out.find((r) => r.ad === a.ad);
     if (!row) {
-      row = { ad: a.ad, hedef: "", sahibi: ownerOf(a.ad, a.kaynak, a.satir), satir: a.satir };
+      row = { ad: a.ad, hedef: "", sahibi: ownerOf(a.ad, a.kaynak) };
       out.push(row);
     }
     const target = a.hedef === "tailscale" ? `Tailscale adresi${tailscaleV4.value ? " · " + tailscaleV4.value : ""}` : a.hedef;
     if (target && !row.hedef.includes(target)) row.hedef = row.hedef ? `${row.hedef} · ${target}` : target;
-    row.satir ??= a.satir;
   }
   return out;
 });
-/** A managed name's own row in Adresler (Paylaşımlar' or an application's), or "" for Konsol's (always on). */
-const nameRow = (r: { satir: string | null }) => (r.satir && r.satir !== "panel" ? r.satir : "");
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const savedDns = computed<DnsTaslagi | null>(() => {
@@ -242,7 +237,7 @@ function chooseProvider(id: string): void {
   if (!p) customServers.value = "";
 }
 function setCustomServers(): void {
-  const list = customServers.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 4);
+  const list = customServers.value.split(",").map((x) => x.trim()).filter(Boolean);
   editDraft((d) => {
     d.servers = list;
   });
@@ -250,8 +245,8 @@ function setCustomServers(): void {
 const serversError = computed(() => {
   const d = dns.value;
   if (!d?.forward) return "";
+  if (d.servers.length > 4 || customServers.value.split(",").filter((x) => x.trim()).length > 4) return "En çok dört sunucu yazılabilir.";
   if (!d.servers.length) return "Yönlendirme için en az bir DNS sunucusu seçin.";
-  if (customServers.value.split(",").filter((x) => x.trim()).length > 4) return "En çok dört sunucu yazılabilir.";
   return "";
 });
 
@@ -281,7 +276,7 @@ function reviewDomain(): void {
 useLeaveGuard(() => dirty.value || newDomain.value !== "");
 const pendingDomain = computed(() => live.bekleyen?.domain ?? null);
 const dnsAdmin = tailscaleAdmin("dns");
-const pendingDomainNew = computed(() => (pendingDomain.value ? tailnetKonsol(pendingDomain.value.new, "#/erisim?sekme=adlar") : ""));
+const pendingDomainNew = computed(() => (pendingDomain.value ? tailnetKonsol(pendingDomain.value.new, "#" + baglantiRoute("adlar")) : ""));
 const sheetDomain = computed(() => (sheet.value?.kind === "alan" ? newDomain.value : ""));
 const panelAddress = (d: string) => tailnetKonsol(d);
 </script>
@@ -302,7 +297,7 @@ const panelAddress = (d: string) => tailnetKonsol(d);
           <Icon name="plus" :size="16" />Kayıt ekle
         </button>
       </div>
-      <p class="meter-note">.{{ domain || UNKNOWN }} altındaki adları sunucunun DNS'i yanıtlar. Konsol'un, Paylaşımlar'ın ve uygulamaların adları burada değişmez; kendi kayıtlarınızı ekleyip kapatabilirsiniz.</p>
+      <p class="meter-note">.{{ domain || UNKNOWN }} altındaki adları sunucunun DNS'i yanıtlar. Konsol'un, İndirme'nin ve Paylaşımlar'ın adları burada değişmez; kendi kayıtlarınızı ekleyip kapatabilirsiniz.</p>
       <p v-if="namesError" class="form-error" role="alert">{{ namesError }}</p>
       <ul v-if="names?.hatalar.length" class="notice-list">
         <li v-for="(x, i) in names.hatalar" :key="i" class="warn-text">{{ x }}</li>
@@ -324,12 +319,7 @@ const panelAddress = (d: string) => tailnetKonsol(d);
               <td data-label="Yanıt">{{ r.hedef || UNKNOWN }}</td>
               <td data-label="Sahibi">{{ r.sahibi }}</td>
               <td data-label="Açık">
-                <span v-if="r.satir === 'panel'" class="lock-line" data-testid="name-locked"><Icon name="lock" :size="14" />Konsol'un adı</span>
-                <span v-else-if="nameRow(r)" class="cell-stack">
-                  <span class="lock-line"><Icon name="lock" :size="14" />Adresiyle açık</span>
-                  <RouterLink :to="accessRoute('adresler', nameRow(r))" class="cell-note" data-testid="name-row">Adresler'de değişir</RouterLink>
-                </span>
-                <span v-else class="lock-line" data-testid="name-locked"><Icon name="lock" :size="14" />Salt okunur</span>
+                <span class="lock-line" data-testid="name-locked"><Icon name="lock" :size="14" />Salt okunur</span>
               </td>
               <td class="col-act"></td>
             </tr>
@@ -388,7 +378,7 @@ const panelAddress = (d: string) => tailnetKonsol(d);
       </section>
 
       <Card title="Yerel alan adı" data-testid="domain">
-        <p class="card-text">Geçerli: <span class="mono">panel.{{ domain || UNKNOWN }}</span>. Değişince bütün yerel adlar birlikte değişir; onay yeni adresten verilir. İnternet adları değişmez.</p>
+        <p class="card-text">Geçerli: <span class="mono">panel.{{ domain || UNKNOWN }}</span>. Değişince bütün yerel adlar birlikte değişir; onay yeni adresten verilir.</p>
         <div v-if="pendingDomain" class="notice" role="note" data-testid="domain-pending">
           <Icon name="clock" class="notice-icon" />
           <span>

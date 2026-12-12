@@ -2,7 +2,7 @@
      server) as one line of counts, the ones with a problem listed under it; "Tüm denetimler" shows every check
      in a table, problems first. Then "Denetle ve onar" (DD-239): the last report in one line (which mode, when,
      who ran it) with its state, the steps with a problem or a repair listed; "Tüm adımlar" shows every step with
-     the run's facts. "Denetle" starts at once and "Onar" after a confirmation, both only from the tailnet. While
+     the run's facts. "Denetle" starts at once and "Onar" after a confirmation. While
      a run goes on its report is read every 2 s (the run may restart Caddy or Konsol: a failed read just waits)
      and the line says how far it got. "Onarım kaydı" (A7) opens master-onar's log (?kayit=72s|7g). -->
 <script setup lang="ts">
@@ -96,7 +96,6 @@ watch(() => (repairJob.value ? `${repairJob.value.durum}:${repairJob.value.bitis
 const lock = computed(() => {
   const r = repair.value;
   if (!r) return repairFailed.value ? "Onarım durumu okunamadı." : "";
-  if (!r.baslatilabilir) return "Onarım yalnız Tailscale adresinden başlatılır.";
   if (!r.kurulu) return "Onarım aracı kurulu değil; kurulumu bir kez yeniden çalıştırın.";
   return "";
 });

@@ -1,17 +1,22 @@
-/* Konsol's interface (DD-258): the WireGuard section (#/wireguard, DD-291) in the committed build under
-   Data/console/yeni, with the production CSP and a fixture of WireGuard's built-in routes (/api/konsol/wireguard,
-   DD-271; panel/master_wireguard.py) and of the settings transaction (DD-275) that change as the page asks
-   (yeni-harness.cjs). Networks as tabs, devices (on/off, QR, profile, DNS and keepalive, delete), adding a
-   device (numbers sent as integers), the network's name and default DNS with its revision: immediate as
-   before. Starting and stopping WireGuard, adding, opening, closing, removing and regenerating a network go
-   through the settings plan with the state's revizyon and their exact bodies: an opening waits for the 60 s
-   confirmation in the pending banner, a closing commits at once, removing and regenerating need the typed
-   word (sent as onay). WireGuard off after install ("Aç" creates the first network), turned off ("Aç"),
-   a pending change holding the planned actions, master-wg not answering (Sistem → Sağlık); polling only
-   while visible. QR codes and profiles are fetched only on a click, with cache "no-store", and their object
-   URLs are revoked. Fails on any console error, CSP violation or page error. Never contacts a server.
-   The layout follows the phase 5 prototype: the chosen network's card (state, switch, port, addresses, DNS, "Ağ
-   ayarları") above its devices' card ("Cihaz ekle"); "WireGuard'ı kapat" and "Aç" for WireGuard as a whole.
+/* Konsol's Bağlantı section (generation 3, docs/nesil-3.md; DD-258) in the committed build under Data/console/yeni, with
+   the production CSP and fixtures of WireGuard's built-in routes (/api/konsol/wireguard, DD-271;
+   panel/master_wireguard.py), the local names (/api/konsol/adlar) and the settings transaction (DD-275) that change
+   as the page asks (yeni-harness.cjs). The tabs (Tailscale first, WireGuard, Yerel adlar; ?sekme= in the address).
+   Tailscale: the node's state from Sistem → Sağlık's "tailscale" check in words, its tailnet addresses, Konsol's and
+   qBittorrent's names, the admin console's links opening outside. WireGuard (#/baglanti?sekme=wireguard, its networks as
+   ?ag=): networks as tabs, devices (on/off, QR, profile, DNS and keepalive, delete), adding a device (numbers sent
+   as integers), the network's name and default DNS with its revision: immediate as before. Starting and stopping
+   WireGuard, adding, opening, closing, removing and regenerating a network go through the settings plan with the
+   state's revizyon and their exact bodies: an opening waits for the 60 s confirmation in the pending banner, a
+   closing commits at once, removing and regenerating need the typed word (sent as onay). WireGuard off after
+   install ("Aç" creates the first network), turned off ("Aç"), a pending change holding the planned actions,
+   master-wg not answering (Sistem → Sağlık); polling only while shown and visible. QR codes and profiles are
+   fetched only on a click, with cache "no-store", and their object URLs are revoked. The chosen network's card
+   (state, switch, port, addresses, DNS, "Ağ ayarları") sits above its devices' card ("Cihaz ekle"). Yerel adlar:
+   the managed names read-only with their owner, the operator's records added, edited, switched and deleted as a
+   draft → plan → apply (committed at once) with their exact bodies, forwarding to a provider or the operator's
+   servers, a refused plan, the local domain through the plan with the 300 s confirmation only from the new
+   address. Fails on any console error, CSP violation or page error. Never contacts a server.
    PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node Data/tests/yeni-wireguard-ui.cjs */
 const assert = require("node:assert/strict");
 
@@ -38,6 +43,18 @@ function networks() {
   ];
 }
 const wg = { state: null };
+// Sistem → Sağlık's Tailscale check, the one the Tailscale tab shows.
+const TS_CHECK = { id: "tailscale", name: "Tailscale", status: "ok", detail: "çalışıyor · çevrimiçi · anahtar 120 gün sonra doluyor" };
+// The local names (GET /api/konsol/adlar): Konsol's (IPv4 and IPv6), the download service's, the shares', a base name
+// other than Konsol's, and one record of the operator's.
+const names = () => ({ revizyon: "rev-1", alan: "ev", hatalar: [],
+  adlar: [
+    { ad: "panel.ev", aile: 4, hedef: "tailscale", kaynak: "base" },
+    { ad: "panel.ev", aile: 6, hedef: "fd7a:115c:a1e0::2", kaynak: "base" },
+    { ad: "indir.ev", aile: 4, hedef: "tailscale", kaynak: "indirme" },
+    { ad: "paylas.ev", aile: 4, hedef: "tailscale", kaynak: "paylasim" },
+    { ad: "sunucu.ev", aile: 4, hedef: "tailscale", kaynak: "base" }],
+  kayitlar: [{ name: "yazici.ev", target: "192.0.2.40", enabled: true }], yonlendirme: true, sunucular: ["1.1.1.1", "1.0.0.1"] });
 function reset(o = {}) {
   // The server's offer for a new network (master_wireguard.suggest_port): the default port for the first one,
   // else the first free port from 61020 (wg1 holds 61020 in the fixture).
@@ -51,22 +68,19 @@ reset();
 const data = {
   kaynaklar: { host: "sunucu", version: "2026.08.06-v2-248", surum: "1.1.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 432000,
     cores: 4, read_at: NOW, sampled_at: NOW, cpu: 2.0, mem: { total: 8375186227, used: 696254464 },
-    net: { wan: "203.0.113.10", wan6: "", iface: "eth0", tailscale: "100.64.0.2", tailscale6: "" }, root: "/srv", disk: { total: 269186688614, free: 255550000000 } },
-  saglik: { status: "ok", read_at: NOW - 60, checks: [{ id: "tailscale", name: "Tailscale", status: "ok", detail: "çalışıyor" }] },
+    net: { wan: "203.0.113.10", wan6: "", iface: "eth0", tailscale: "100.64.0.2", tailscale6: "fd7a:115c:a1e0::2" }, root: "/srv", disk: { total: 269186688614, free: 255550000000 } },
+  saglik: { status: "ok", read_at: NOW - 60, checks: [TS_CHECK] },
   guncelleme: { kurulu: "2026.08.06-v2-248", kurulu_surum: "1.1.0", son: "2026.08.06-v2-248", son_surum: "1.1.0", commit: "0".repeat(40), yeni: false,
     denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" }, baslatilabilir: true },
   bekleyen: { bekleyen: null },
   etkinlik: { items: [] },
-  erisim: { read_at: NOW, alan: "ev", revizyon: "rev-1", hizmetler: [], uyarilar: [], hatalar: [],
-    ozet: { tailscale: { ipv4: "100.64.0.2", ipv6: "", durum: "bagli", anahtar_bitis: null, ad: "", surum: "", cikis_dugumu: null },
-      internet: { ipv4: "203.0.113.10", ipv6: "", acik: [] }, wireguard: { kurulu: true, durduruldu: false, aglar: [] }, sertifikalar: [] } },
-  uygulamalar: { read_at: NOW, hatalar: [], items: [] },
+  adlar: names(),
 };
 
 let expectedFailures = [];
 const h = require("./yeni-harness.cjs").create({ name: "konsol-yeni-wireguard-ui", url: process.env.KONSOL_URL || "http://127.0.0.1:8772", data,
   expected: () => expectedFailures });
-const { base, waitFor, newPage, noHorizontalScroll, styleAttributes, shot } = h;
+const { base, waitFor, newPage, push, count, noHorizontalScroll, styleAttributes, shot } = h;
 
 // ---- WireGuard's routes, changing as asked. Like the route table, a number sent as text is refused.
 const BASE = "/api/konsol/wireguard";
@@ -133,15 +147,44 @@ function wgApply(w) {
       return null;
   }
 }
+// The local names and the local domain (master_settings.py: dns, domain); the plan's items as the server words them.
+const dnsItem = (islem, nesne, once, sonra) => ({ alan: "dns", islem, nesne, once, sonra });
+const answer = (r) => (r.target === "tailscale" ? "Tailscale adresi" : r.target) + (r.enabled ? "" : " · kapalı");
+const forwarding = (on, servers) => (on ? "Üst DNS: " + servers.join(", ") : "Yanıtlanmaz");
+function namesPlan(body) {
+  if (body.domain) {
+    return plan({ revizyon: data.adlar.revizyon, onay_sn: 300, degisiklikler: [{ alan: "alan-adi", islem: "degistir", nesne: "Yerel alan adı", once: "ev", sonra: body.domain }],
+      etkiler: ["dnsmasq yeniden başlar; yerel adlar birkaç saniye yanıt vermeyebilir.", "Caddy ve dosya servisleri yeni adla yeniden başlar."],
+      uyarilar: [{ seviye: "warn", metin: `Değişikliği 5 dakika içinde yeni adresten onaylayın: panel.${body.domain}.` }] });
+  }
+  const was = data.adlar.kayitlar, now = body.dns.records;
+  const items = now.map((r) => {
+    const old = was.find((x) => x.name === r.name);
+    if (!old) return dnsItem("ekle", r.name, null, answer(r));
+    return JSON.stringify(old) === JSON.stringify(r) ? null : dnsItem("degistir", r.name, answer(old), answer(r));
+  }).filter(Boolean);
+  for (const old of was.filter((x) => !now.some((r) => r.name === x.name))) items.push(dnsItem("kaldir", old.name, answer(old), null));
+  const before = forwarding(data.adlar.yonlendirme, data.adlar.sunucular), after = forwarding(body.dns.forward, body.dns.servers);
+  if (before !== after) items.push(dnsItem("degistir", "Dış adlar", before, after));
+  return plan({ revizyon: data.adlar.revizyon, degisiklikler: items, etkiler: ["dnsmasq yeniden başlar; yerel adlar birkaç saniye yanıt vermeyebilir."] });
+}
+function namesApply(body) {
+  if (body.domain) return { body: { pending: { id: "p-alan", phase: "awaiting", seconds: 300, domain: { old: "ev", new: body.domain } } } };
+  Object.assign(data.adlar, { revizyon: "rev-" + (h.requests.length + 1), kayitlar: body.dns.records, yonlendirme: body.dns.forward, sunucular: body.dns.servers });
+  return { body: { pending: null, committed: true } };
+}
+const isNames = (body) => Boolean(body.dns || body.domain);
 h.handlers["/api/konsol/ayarlar/plan"] = ({ method, body }) => {
   if (method !== "POST") return undefined;
   if (forced.length) return forced.shift();
+  if (isNames(body)) return body.revision === data.adlar.revizyon ? { body: namesPlan(body) } : stale();
   if (!body.wireguard) return { status: 400, body: { error: "fixture" } };
   return body.revision === wg.state.revizyon ? { body: wgPlan(body.wireguard) } : stale();
 };
 h.handlers["/api/konsol/ayarlar/uygula"] = ({ method, body }) => {
   if (method !== "POST") return undefined;
   if (forced.length) return forced.shift();
+  if (isNames(body)) return body.revision === data.adlar.revizyon ? namesApply(body) : stale();
   if (body.revision !== wg.state.revizyon) return stale();
   const w = body.wireguard;
   if (TYPED.includes(w.eylem) && w.onay !== "onayla") return { status: 400, body: { error: TYPED_TEXT } };
@@ -199,6 +242,7 @@ h.dynamic.push([/^\/api\/konsol\/wireguard\/nets\/(wg\d)\/peers\/([^/]+)\/(remov
 
 // ---- helpers
 const url = (hash) => new URL("/" + hash, base).href;
+const WG = "#/baglanti?sekme=wireguard";
 const queryOf = async (page) => new URLSearchParams((await page.evaluate(() => location.hash)).split("?")[1] ?? "");
 const wgPosts = (suffix) => h.requests.filter((r) => r.method === "POST" && r.path === BASE + suffix).map((r) => r.body);
 const wgGets = (suffix) => h.requests.filter((r) => r.method === "GET" && r.path.startsWith(BASE) && r.path.endsWith(suffix)).length;
@@ -214,6 +258,12 @@ async function planned(sheet) {
 async function noStyles(page, where) {
   assert.deepEqual(await styleAttributes(page), [], "no style attributes: " + where);
 }
+/** Whether leaving the page now would ask first (the leave guard's beforeunload handler). */
+const guarded = (page) => page.evaluate(() => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+});
 // Records the secret downloads' fetch options and the object URLs made and revoked (an init script, outside the CSP).
 async function spy(page) {
   await page.addInitScript(() => {
@@ -252,12 +302,12 @@ const panel = (page) => page.locator(".modal-sheet");
   try {
     // ================= networks as tabs, the network card and its devices
     let page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     const tab = page.getByTestId("wireguard");
-    // A section of its own (DD-291): the head names it and its sidebar entry is the current page.
-    assert.equal(await page.locator("main h1").innerText(), "WireGuard");
-    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale kurulamayan cihazlar için ağlar ve cihazlar.");
-    assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["WireGuard"]);
+    // Bağlantı's second tab (generation 3): the head names the section and its sidebar entry is the current page.
+    assert.equal(await page.locator("main h1").innerText(), "Bağlantı");
+    assert.equal(await page.getByRole("tab", { selected: true }).first().innerText(), "WireGuard");
+    assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Bağlantı"]);
     const netTabs = tab.getByRole("tablist", { name: "WireGuard ağları" }).getByRole("tab");
     await netTabs.first().waitFor();
     assert.deepEqual(await netTabs.evaluateAll((ts) => ts.map((t) => [t.querySelector(".tab-label").textContent, t.querySelector(".tab-hint").textContent])),
@@ -298,7 +348,7 @@ const panel = (page) => page.locator(".modal-sheet");
     await shot(page, "1440-light-wireguard.png", true);
     // The selected network is in the address and survives a reload.
     await netTabs.nth(1).click();
-    await page.waitForURL((u) => u.hash === "#/wireguard?ag=wg1");
+    await page.waitForURL((u) => u.hash === WG + "&ag=wg1");
     await card.locator("h2").filter({ hasText: "wg1 · Misafir" }).waitFor();
     await card.getByTestId("wg-off").waitFor();
     assert.equal(await card.getByTestId("wg-net-state").innerText(), "Kapalı");
@@ -558,7 +608,7 @@ const panel = (page) => page.locator(".modal-sheet");
     await sheet.getByTestId("apply").click();
     await sheet.waitFor({ state: "detached" });
     assert.deepEqual(lastSettings("uygula"), body);
-    await page.waitForURL((u) => u.hash === "#/wireguard?ag=wg2");
+    await page.waitForURL((u) => u.hash === WG + "&ag=wg2");
     await card.locator("h2").filter({ hasText: "wg2 · İş" }).waitFor();
     await tab.getByTestId("wg-note").filter({ hasText: "wg2 oluşturuldu: UDP 61030 açık; 60 saniye içinde yukarıdaki banttan onaylayın." }).waitFor();
     await page.locator(".pending").getByTestId("pending-confirm").click();
@@ -579,7 +629,7 @@ const panel = (page) => page.locator(".modal-sheet");
     await sheet.getByTestId("apply").click();
     await sheet.waitFor({ state: "detached" });
     assert.deepEqual(lastSettings("uygula"), body);
-    await page.waitForURL((u) => u.hash === "#/wireguard");
+    await page.waitForURL((u) => u.hash === WG);
     await tab.getByTestId("wg-note").filter({ hasText: "wg2 kaldırıldı: 0 cihaz silindi, UDP 61030 kapandı." }).waitFor();
     assert.deepEqual(await netTabs.evaluateAll((ts) => ts.map((t) => t.dataset.sekme)), ["wg0", "wg1"]);
     // The last network: the removal says what follows.
@@ -597,7 +647,7 @@ const panel = (page) => page.locator(".modal-sheet");
     // ================= the limit, no network yet, a refused write
     reset({ max: 2 });
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     await page.getByTestId("wg-add-net").waitFor();
     assert(await page.getByTestId("wg-add-net").isDisabled(), "at the limit");
     assert.equal(await page.locator("#wg-sinir").innerText(), "En çok 2 ağ");
@@ -616,7 +666,7 @@ const panel = (page) => page.locator(".modal-sheet");
     // ================= off after install (K6): no network; "Aç" plans the first one, which turns WireGuard on
     reset({ networks: [] });
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     const empty = page.getByTestId("wg-empty");
     await empty.getByText("WireGuard kapalı", { exact: true }).waitFor();
     assert.equal(await empty.locator(".empty-text").innerText(),
@@ -648,7 +698,7 @@ const panel = (page) => page.locator(".modal-sheet");
     // Turned off with no network: its own Aç first; the first network waits for it.
     reset({ networks: [], durduruldu: true });
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     await page.getByTestId("wg-stopped").getByTestId("wg-start").waitFor();
     assert(await page.getByTestId("wg-setup").isDisabled(), "a stopped WireGuard adds no network");
     await page.context().close();
@@ -656,7 +706,7 @@ const panel = (page) => page.locator(".modal-sheet");
     // ================= running: "WireGuard'ı kapat" through the plan, at once; every network goes down
     reset();
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     await page.locator('tr[data-cihaz="iphone"]').waitFor();
     await page.getByTestId("wg-stop").click();
     assert.equal(await page.getByTestId("wg-stop").innerText(), "WireGuard'ı kapat");
@@ -716,14 +766,14 @@ const panel = (page) => page.locator(".modal-sheet");
     // A stopped server read on a fresh page shows the banner at once.
     reset({ durduruldu: true });
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     await page.getByTestId("wg-stopped").getByTestId("wg-start").waitFor();
     await page.context().close();
 
     // ================= master-wg does not answer: no networks to show, a way to the repair
     reset({ kurulu: false, networks: [] });
     page = await open();
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     const broken = page.getByTestId("wg-broken");
     await broken.getByText("WireGuard aracı yanıt vermiyor").waitFor();
     assert.equal(await broken.getByTestId("wg-health").getAttribute("href"), "#/sistem");
@@ -734,7 +784,7 @@ const panel = (page) => page.locator(".modal-sheet");
     // ================= polling: every 10 s while the tab is shown and the browser tab visible
     reset();
     page = await open({}, true);
-    await page.goto(url("#/wireguard"));
+    await page.goto(url(WG));
     await page.locator('tr[data-cihaz="iphone"]').waitFor();
     await page.waitForTimeout(100);
     const s0 = states();
@@ -766,29 +816,281 @@ const panel = (page) => page.locator(".modal-sheet");
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await waitFor(() => states() === s1 + 1, "read when visible again");
-    await page.locator('.sidebar [data-nav="erisim"]').click();
-    await page.waitForURL((u) => u.hash === "#/erisim");
+    await page.getByRole("tablist", { name: "Bağlantı bölümleri" }).getByRole("tab", { name: "Tailscale" }).click();
+    await page.waitForURL((u) => u.hash === "#/baglanti");
     const s2 = states();
     await page.clock.runFor(30000);
     await page.waitForTimeout(150);
-    assert.equal(states(), s2, "no reads once another page is shown");
+    assert.equal(states(), s2, "no reads once another tab is shown");
     await page.context().close();
+
+    // ================= Bağlantı: the tabs, Tailscale first
+    reset();
+    const statesBefore = states();
+    page = await open();
+    await page.goto(url("#/baglanti"));
+    assert.equal(await page.locator("main h1").innerText(), "Bağlantı");
+    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale, WireGuard ve yerel adlar.");
+    assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Bağlantı"]);
+    const vpnTabs = page.getByRole("tablist", { name: "Bağlantı bölümleri" }).getByRole("tab");
+    assert.deepEqual(await vpnTabs.allInnerTexts(), ["Tailscale", "WireGuard", "Yerel adlar"]);
+    assert.equal(await page.getByRole("tab", { selected: true }).innerText(), "Tailscale");
+    // Tailscale: the check's state in words, its detail, the addresses and the two names, read-only.
+    const ts = page.getByTestId("tailscale-tab");
+    assert.equal(await ts.getByTestId("ts-pill").innerText(), "Bağlı");
+    assert.equal(await ts.getByTestId("ts-detail").innerText(), TS_CHECK.detail);
+    assert.deepEqual(await ts.getByTestId("ts-state").locator("dt").allInnerTexts(), ["IPv4", "IPv6", "Konsol", "qBittorrent"]);
+    assert.deepEqual(await ts.getByTestId("ts-state").locator("dd").allInnerTexts(), ["100.64.0.2", "fd7a:115c:a1e0::2", "panel.ev", "indir.ev"]);
+    assert.equal(await ts.getByRole("link", { name: "Sistem → Sağlık" }).count(), 0, "all well: no way to the repair");
+    assert.equal(await ts.getByRole("link", { name: "Yerel adlar" }).getAttribute("href"), "#/baglanti?sekme=adlar");
+    // The admin console's two pages open outside Konsol.
+    for (const [id, page_] of [["ts-machines", "machines"], ["ts-dns", "dns"]]) {
+      const link = ts.getByTestId(id);
+      assert.equal(await link.getAttribute("href"), "https://login.tailscale.com/admin/" + page_);
+      assert.equal(await link.getAttribute("target"), "_blank");
+      assert.equal(await link.getAttribute("rel"), "noopener");
+    }
+    assert.deepEqual(await ts.getByTestId("ts-admin").locator("a").allInnerTexts(), ["Cihazlar ve çıkış düğümü", "DNS"]);
+    assert.equal(states(), statesBefore, "the WireGuard tab reads nothing until shown");
+    await noStyles(page, "tailscale");
+    await shot(page, "1440-light-tailscale.png", true);
+    // The check changes over the stream: a warning, then a problem, each with the way to Sistem → Sağlık.
+    push("saglik", { status: "warn", read_at: NOW, checks: [{ ...TS_CHECK, status: "warn", detail: "çalışıyor · anahtar 5 gün sonra doluyor" }] });
+    await ts.getByTestId("ts-pill").filter({ hasText: "Dikkat" }).waitFor();
+    assert.equal(await ts.getByTestId("ts-detail").innerText(), "çalışıyor · anahtar 5 gün sonra doluyor");
+    assert.equal(await ts.getByRole("link", { name: "Sistem → Sağlık" }).getAttribute("href"), "#/sistem");
+    push("saglik", { status: "bad", read_at: NOW, checks: [{ ...TS_CHECK, status: "bad", detail: "Durum: NeedsLogin" }] });
+    await ts.getByTestId("ts-pill").filter({ hasText: "Sorun var" }).waitFor();
+    await shot(page, "1440-light-tailscale-sorun.png", true);
+    // No Tailscale check in the read: no state is invented.
+    push("saglik", { status: "ok", read_at: NOW, checks: [] });
+    await ts.getByTestId("ts-detail").filter({ hasText: "Tailscale denetimi okunamadı." }).waitFor();
+    assert.equal(await ts.getByTestId("ts-pill").count(), 0);
+    push("saglik", data.saglik);
+    await ts.getByTestId("ts-pill").filter({ hasText: "Bağlı" }).waitFor();
+    // The tabs move with the arrows and the choice is in the address.
+    await vpnTabs.filter({ hasText: "Tailscale" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForURL((u) => u.hash === WG);
+    await page.locator('tr[data-cihaz="iphone"]').waitFor();
+    await page.keyboard.press("End");
+    await page.waitForURL((u) => u.hash === "#/baglanti?sekme=adlar");
+    await page.getByTestId("local-names").waitFor();
+    await page.keyboard.press("Home");
+    await page.waitForURL((u) => u.hash === "#/baglanti");
+    await page.context().close();
+
+    // ================= Yerel adlar: the managed names read-only, the records (draft → plan → apply), forwarding
+    page = await open();
+    await page.goto(url("#/baglanti?sekme=adlar"));
+    const namesCard = page.getByTestId("names");
+    await namesCard.locator('tr[data-kayit="yazici.ev"]').waitFor();
+    assert.deepEqual(await namesCard.locator("tbody tr").evaluateAll((trs) => trs.map((t) => t.dataset.ad || "k:" + t.dataset.kayit)),
+      ["panel.ev", "indir.ev", "paylas.ev", "sunucu.ev", "k:yazici.ev"], "one row per name, its IPv4 and IPv6 answers together");
+    assert.equal(await namesCard.locator('tr[data-ad="panel.ev"] td[data-label="Yanıt"]').innerText(), "Tailscale adresi · 100.64.0.2 · fd7a:115c:a1e0::2");
+    assert.deepEqual(await namesCard.locator('td[data-label="Sahibi"]').allInnerTexts(), ["Konsol", "İndirme", "Paylaşımlar", "Temel", "Elle"]);
+    assert.deepEqual(await namesCard.locator("tr[data-ad]").getByTestId("name-locked").allInnerTexts(), ["Salt okunur", "Salt okunur", "Salt okunur", "Salt okunur"]);
+    assert.equal(await namesCard.locator("tr[data-ad]").getByRole("switch").count() + await namesCard.locator("tr[data-ad]").getByRole("button").count(), 0,
+      "no managed name is switched, edited or deleted here");
+    assert.equal(await namesCard.getByRole("switch", { name: "yazici.ev açık" }).getAttribute("aria-checked"), "true");
+    assert.equal(await namesCard.locator('tr[data-kayit="yazici.ev"] td[data-label="Yanıt"]').innerText(), "Sabit adres · 192.0.2.40");
+    assert.equal(await page.getByTestId("forward").locator(".meter-note.mono").innerText(), "1.1.1.1, 1.0.0.1");
+    assert.equal(await page.getByTestId("forward").getByRole("radio", { name: "Cloudflare" }).isChecked(), true);
+    // The Tailscale admin guide names this server's tailnet address and the local domain.
+    const guide = page.getByTestId("domain").locator("details.guide");
+    await guide.locator("summary").click();
+    assert.equal(await guide.getByRole("link", { name: "Tailscale Admin → DNS" }).getAttribute("href"), "https://login.tailscale.com/admin/dns");
+    assert.deepEqual(await guide.locator(".mono").allInnerTexts(), ["100.64.0.2", "ev"]);
+    await noStyles(page, "adlar");
+    await shot(page, "1440-light-adlar.png", true);
+    // The draft: a record off, a record added, forwarding to Quad9.
+    assert.equal(await page.getByTestId("dns-draft").count(), 0);
+    assert.equal(await guarded(page), false, "no draft, no question");
+    await namesCard.getByRole("switch", { name: "yazici.ev açık" }).click();
+    await page.getByTestId("dns-draft").filter({ hasText: "1 değişiklik kaydedilmedi" }).waitFor();
+    assert.equal(await guarded(page), true, "a DNS draft asks before the tab closes");
+    await page.getByTestId("add-record").click();
+    let record = page.getByRole("dialog", { name: "Kayıt ekle" });
+    await record.waitFor();
+    assert.equal(await record.locator(".modal-desc").innerText(), ".ev altında bir ad; sunucunun DNS'i yanıtlar.");
+    await record.getByRole("button", { name: "Taslağa ekle" }).click();
+    await record.getByText("Adı yazın (ör. yazici).").waitFor();
+    for (const taken of ["yazici", "indir", "panel.ev"]) {
+      await record.getByLabel("Ad", { exact: true }).fill(taken);
+      await record.getByText("Bu ad zaten kullanılıyor.").waitFor();
+    }
+    await record.getByLabel("Ad", { exact: true }).fill("Nas_1");
+    await record.getByText("Küçük harf, rakam ve tire; noktayla ayrılmış parçalar.").waitFor();
+    await record.getByLabel("Ad", { exact: true }).fill("nas");
+    await record.getByLabel("Sabit bir IP adresi").check();
+    await record.getByRole("button", { name: "Taslağa ekle" }).click();
+    await record.getByText("IPv4 ya da IPv6 adresini yazın.").waitFor();
+    await record.getByRole("textbox", { name: "IP adresi" }).fill("192.0.2");
+    await record.getByText("Geçerli bir IPv4 ya da IPv6 adresi yazın.").waitFor();
+    await record.getByRole("textbox", { name: "IP adresi" }).fill("192.0.2.50");
+    await record.getByRole("button", { name: "Taslağa ekle" }).click();
+    await record.waitFor({ state: "detached" });
+    await namesCard.locator('tr[data-kayit="nas.ev"]').waitFor();
+    await page.getByTestId("forward").getByText("Quad9").click();
+    await page.getByTestId("dns-draft").filter({ hasText: "3 değişiklik kaydedilmedi" }).waitFor();
+    assert(await page.getByTestId("review-domain").isDisabled() && await page.getByTestId("domain-input").isDisabled(), "no domain change over a draft");
+    await shot(page, "1440-light-adlar-taslak.png", true);
+    await page.getByTestId("review-dns").click();
+    let namesSheet = page.getByRole("dialog", { name: "Yerel ad değişiklikleri" });
+    await namesSheet.getByTestId("plan").waitFor();
+    const DNS_BODY = { revision: "rev-1", dns: { records: [{ name: "yazici.ev", target: "192.0.2.40", enabled: false },
+      { name: "nas.ev", target: "192.0.2.50", enabled: true }], forward: true, servers: ["9.9.9.9", "149.112.112.112"] } };
+    assert.deepEqual(lastSettings("plan"), DNS_BODY, "the plan asks for exactly the draft");
+    assert.equal(await namesSheet.locator(".modal-desc").innerText(), "Uygulayınca hemen kaydedilir; dnsmasq yeniden başlar.");
+    assert.equal(await namesSheet.getByTestId("plan-window").innerText(), "Hemen kaydedilir; onay beklenmez.");
+    assert.deepEqual(await namesSheet.locator(".plan-group[data-alan] .plan-title").allInnerTexts(), ["Yerel adlar (DNS)"]);
+    assert.deepEqual(await namesSheet.locator(".plan-item .plan-object").allInnerTexts(), ["yazici.ev", "nas.ev", "Dış adlar"]);
+    assert.equal(await namesSheet.getByTestId("apply").innerText(), "Uygula");
+    await shot(page, "1440-light-adlar-plan.png");
+    let reads = count("adlar");
+    await namesSheet.getByTestId("apply").click();
+    await namesSheet.waitFor({ state: "detached" });
+    assert.deepEqual(lastSettings("uygula"), DNS_BODY, "apply sends the planned body unchanged");
+    await page.getByTestId("names-note").filter({ hasText: "Yerel adlar kaydedildi." }).waitFor();
+    await waitFor(() => count("adlar") > reads, "names read again");
+    await page.getByTestId("dns-draft").waitFor({ state: "detached" });
+    assert.equal(await namesCard.getByRole("switch", { name: "yazici.ev açık" }).getAttribute("aria-checked"), "false");
+    assert.equal(await guarded(page), false, "a saved draft no longer asks");
+    assert.equal(await page.locator(".pending").count(), 0, "the names commit at once");
+    // Edit a record to the Tailscale address, delete the other, forward to the operator's own servers.
+    await namesCard.getByRole("button", { name: "nas.ev kaydını düzenle" }).click();
+    record = page.getByRole("dialog", { name: "Kaydı düzenle" });
+    assert.equal(await record.getByLabel("Ad", { exact: true }).inputValue(), "nas");
+    assert.equal(await record.getByRole("textbox", { name: "IP adresi" }).inputValue(), "192.0.2.50");
+    await record.getByLabel("Sunucunun Tailscale adresi (değişse de izler)").check();
+    await record.getByRole("button", { name: "Taslağa yaz" }).click();
+    await record.waitFor({ state: "detached" });
+    assert.equal(await namesCard.locator('tr[data-kayit="nas.ev"] td[data-label="Yanıt"]').innerText(), "Tailscale adresi · 100.64.0.2");
+    await namesCard.getByRole("button", { name: "yazici.ev kaydını sil" }).click();
+    await namesCard.locator('tr[data-kayit="yazici.ev"]').waitFor({ state: "detached" });
+    const forward = page.getByTestId("forward");
+    await forward.getByText("Özel").click();
+    const custom = forward.getByRole("textbox", { name: "DNS sunucuları" });
+    assert.equal(await custom.inputValue(), "");
+    await forward.getByText("Yönlendirme için en az bir DNS sunucusu seçin.").waitFor();
+    assert(await page.getByTestId("review-dns").isDisabled(), "no forwarding without a server");
+    await custom.fill("192.0.2.53, 198.51.100.53");
+    await custom.press("Tab");
+    // A fifth server is refused while it is typed.
+    await custom.fill("192.0.2.53, 198.51.100.53, 192.0.2.54, 192.0.2.55, 192.0.2.56");
+    await forward.getByText("En çok dört sunucu yazılabilir.").waitFor();
+    await custom.fill("192.0.2.53, 198.51.100.53");
+    await custom.press("Tab");
+    await page.getByTestId("dns-draft").filter({ hasText: "3 değişiklik kaydedilmedi" }).waitFor();
+    await page.getByTestId("review-dns").click();
+    namesSheet = page.getByRole("dialog", { name: "Yerel ad değişiklikleri" });
+    await namesSheet.getByTestId("plan").waitFor();
+    const DNS_BODY2 = { revision: data.adlar.revizyon, dns: { records: [{ name: "nas.ev", target: "tailscale", enabled: true }], forward: true,
+      servers: ["192.0.2.53", "198.51.100.53"] } };
+    assert.deepEqual(lastSettings("plan"), DNS_BODY2);
+    assert.deepEqual(await namesSheet.locator(".plan-item").evaluateAll((items) => items.map((i) => i.dataset.islem)), ["degistir", "kaldir", "degistir"]);
+    await namesSheet.getByTestId("apply").click();
+    await namesSheet.waitFor({ state: "detached" });
+    assert.deepEqual(lastSettings("uygula"), DNS_BODY2);
+    await page.getByTestId("dns-draft").waitFor({ state: "detached" });
+    assert.equal(await custom.inputValue(), "192.0.2.53, 198.51.100.53", "the saved servers stay in the field");
+    // A refused plan shows the backend's words and can be asked again; Vazgeç drops the draft.
+    await forward.getByRole("switch", { name: "Üst DNS'e gönder" }).click();
+    await forward.getByText("yanıtlanmaz").waitFor();
+    expectedFailures = ["/api/konsol/ayarlar/plan"];
+    forced.push({ status: 409, body: { error: "Ayarlar değişmiş. Yenileyip yeniden inceleyin." } });
+    await page.getByTestId("review-dns").click();
+    namesSheet = page.getByRole("dialog", { name: "Yerel ad değişiklikleri" });
+    await namesSheet.getByTestId("plan-error").filter({ hasText: "Ayarlar değişmiş. Yenileyip yeniden inceleyin." }).waitFor();
+    assert(await namesSheet.getByTestId("apply").isDisabled());
+    await namesSheet.getByRole("button", { name: "Yeniden denetle" }).click();
+    await namesSheet.getByTestId("plan").waitFor();
+    assert.deepEqual(lastSettings("plan"), { revision: data.adlar.revizyon, dns: { ...DNS_BODY2.dns, forward: false } }, "forwarding off keeps the servers");
+    await namesSheet.getByRole("button", { name: "Vazgeç" }).click();
+    await namesSheet.waitFor({ state: "detached" });
+    await page.getByTestId("dns-draft").getByRole("button", { name: "Vazgeç" }).click();
+    await page.getByTestId("dns-draft").waitFor({ state: "detached" });
+    assert.equal(await guarded(page), false, "the dropped draft no longer asks");
+    expectedFailures = [];
+
+    // The local domain: plan (300 s), apply, then the confirmation only from the new address.
+    const domainCard = page.getByTestId("domain");
+    assert.equal(await domainCard.locator(".card-text").innerText(), "Geçerli: panel.ev. Değişince bütün yerel adlar birlikte değişir; onay yeni adresten verilir.");
+    await page.getByTestId("review-domain").click();
+    await domainCard.getByText("Yeni yerel alan adını yazın (ör. ev).").waitFor();
+    await page.getByTestId("domain-input").fill("Ev");
+    assert.equal(await guarded(page), true, "a typed domain asks before the tab closes");
+    await page.getByTestId("review-domain").click();
+    await domainCard.getByText("Yerel alan adı zaten bu değerde.").waitFor();
+    await page.getByTestId("domain-input").fill("-ofis");
+    await page.getByTestId("review-domain").click();
+    await domainCard.getByText("Küçük harf, rakam ve tire; en çok 63 karakter, tireyle başlamaz ya da bitmez.").waitFor();
+    assert.equal(settingsPosts("plan").filter((b) => b.domain).length, 0, "nothing asked while the name is wrong");
+    await page.getByTestId("domain-input").fill("ofis");
+    await page.getByTestId("review-domain").click();
+    const domainSheet = page.getByRole("dialog", { name: "Yerel alan adı değişsin mi?" });
+    await domainSheet.getByTestId("plan").waitFor();
+    assert.equal(await domainSheet.locator(".modal-desc").innerText(), "ev → ofis");
+    assert.deepEqual(lastSettings("plan"), { revision: data.adlar.revizyon, domain: "ofis" });
+    assert.match(await domainSheet.getByTestId("plan-window").innerText(), /5:00 içinde onaylamazsanız/);
+    assert.match(await domainSheet.locator(".modal-list").innerText(), /100\.64\.0\.2 sunucusuna “Restrict to domain” ile ofis alanını ekleyin/);
+    assert.equal(await domainSheet.locator(".plan-address").innerText(), "http://panel.ofis/");
+    assert.deepEqual(await domainSheet.locator(".plan-group[data-alan] .plan-title").allInnerTexts(), ["Yerel alan adı"]);
+    assert.equal(await domainSheet.getByTestId("apply").innerText(), "Yerel alan adını değiştir");
+    await shot(page, "1440-light-alan-plan.png");
+    await domainSheet.getByTestId("apply").click();
+    await domainSheet.waitFor({ state: "detached" });
+    assert.deepEqual(lastSettings("uygula"), { revision: data.adlar.revizyon, domain: "ofis" });
+    await page.getByTestId("names-note").filter({ hasText: "Alan adı değişikliği uygulandı; yeni adresten 5 dakika içinde onaylayın." }).waitFor();
+    assert.equal(await guarded(page), false, "the applied domain is no draft");
+    const domainBanner = page.locator(".pending");
+    await domainBanner.waitFor();
+    await page.getByTestId("countdown").filter({ hasText: /^(5:00|4:59)$/ }).waitFor();
+    assert.equal(await domainBanner.getByTestId("pending-title").innerText(), "Bekleyen değişiklik: Yerel alan adı · ev → ofis");
+    const domainNote = domainBanner.getByTestId("pending-domain");
+    assert.match(await domainNote.innerText(), /ev → ofis değişiyor; yeni adresten onaylayın/);
+    assert.equal(await domainNote.getByRole("link", { name: "panel.ofis" }).getAttribute("href"), "http://panel.ofis/#/baglanti?sekme=adlar");
+    assert.equal(await domainNote.getByRole("link", { name: "panel.ev" }).getAttribute("href"), "http://panel.ev/#/baglanti?sekme=adlar");
+    assert(await domainBanner.getByTestId("pending-confirm").isDisabled(), "a domain change is confirmed only from the new address");
+    assert.equal(await page.getByTestId("domain-pending").getByRole("link").getAttribute("href"), "http://panel.ofis/#/baglanti?sekme=adlar");
+    await page.getByTestId("names-locked").waitFor();
+    for (const id of ["review-domain", "add-record"]) assert(await page.getByTestId(id).isDisabled(), "no new change while one is pending: " + id);
+    assert(await namesCard.getByRole("switch", { name: "nas.ev açık" }).isDisabled());
+    await shot(page, "1440-light-alan-bekliyor.png");
+    await domainBanner.getByTestId("pending-rollback").click();
+    await domainBanner.waitFor({ state: "detached" });
+    assert.deepEqual(lastSettings("geri-al"), { id: "p-alan" });
+    await page.getByTestId("pending-result").filter({ hasText: "Önceki ayarlar geri yüklendi." }).waitFor();
+    await page.getByTestId("domain-pending").waitFor({ state: "detached" });
+    await page.getByTestId("names-locked").waitFor({ state: "detached" });
+    await page.context().close();
+    // A names read that failed says so; nothing can be added.
+    expectedFailures = ["/api/konsol/adlar"];
+    h.status["/api/konsol/adlar"] = 502;
+    page = await open();
+    await page.goto(url("#/baglanti?sekme=adlar"));
+    await page.getByTestId("names").getByRole("alert").filter({ hasText: "fixture" }).waitFor();
+    assert(await page.getByTestId("add-record").isDisabled() && await page.getByTestId("review-domain").isDisabled());
+    await page.context().close();
+    delete h.status["/api/konsol/adlar"];
+    expectedFailures = [];
+    data.adlar = names();
 
     // ================= 1440, 390 and 320 in both themes
     for (const colorScheme of ["light", "dark"]) {
       reset();
       page = await open({ colorScheme });
-      await page.goto(url("#/wireguard"));
+      await page.goto(url(WG));
       await page.locator('tr[data-cihaz="iphone"]').waitFor();
       await noStyles(page, `1440 ${colorScheme}`);
       assert(await noHorizontalScroll(page), `1440 ${colorScheme}`);
       await shot(page, `1440-${colorScheme}-wireguard.png`, true);
       await page.context().close();
       page = await open({ colorScheme, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
-      await page.goto(url("#/wireguard"));
+      await page.goto(url(WG));
       await page.locator('tr[data-cihaz="iphone"]').waitFor();
       assert.equal(await page.locator('tr[data-cihaz="iphone"]').evaluate((el) => getComputedStyle(el).display), "grid", "devices as cards");
-      assert.match(await page.locator(".bottom-bar").getByRole("button", { name: "Daha fazla" }).getAttribute("class"), /is-active/, "Daha fazla marks WireGuard");
+      assert.equal(await page.locator('.bottom-bar [data-nav="baglanti"]').getAttribute("aria-current"), "page", "the bar marks Bağlantı");
       await noStyles(page, `390 ${colorScheme}`);
       assert(await noHorizontalScroll(page), `390 ${colorScheme}`);
       await shot(page, `390-${colorScheme}-wireguard.png`, true);
@@ -806,19 +1108,41 @@ const panel = (page) => page.locator(".modal-sheet");
       await page.context().close();
     }
 
+    // Tailscale and Yerel adlar at every width in both themes.
+    for (const colorScheme of ["light", "dark"]) {
+      for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true], [320, 640, true]]) {
+        page = await open({ colorScheme, viewport: { width, height }, ...(mobile ? { isMobile: true, hasTouch: true, reducedMotion: "reduce" } : {}) });
+        for (const [name, hash, ready] of [["tailscale", "#/baglanti", "[data-ad=indir]"], ["adlar", "#/baglanti?sekme=adlar", '[data-kayit="yazici.ev"]']]) {
+          await page.goto(url(hash));
+          await page.locator(ready).waitFor();
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          await noStyles(page, `${width} ${colorScheme} ${name}`);
+          assert(await noHorizontalScroll(page), `${width} ${colorScheme} ${name}`);
+          await shot(page, `${width}-${colorScheme}-${name}.png`, true);
+        }
+        await page.context().close();
+      }
+    }
+
     assert.deepEqual(h.errors, []);
-    console.log("PASS: Konsol WireGuard (built-in, /api/konsol/wireguard; planned actions through the settings transaction, DD-275) under the " +
-      "production CSP — networks as tabs (label, port, x/y bağlı, Kapalı, ?ag= across a reload), the network's card (state, port, addresses, " +
-      "DNS, devices) above its devices' card, a network opened through the plan (60 s, the " +
-      "pending banner holding the planned actions, Onayla) and closed at once (asked in the plan sheet, Vazgeç sends nothing), a stale revision " +
-      "refused, devices (state, DNS provider and keepalive, addresses, last seen, traffic, on/off at once), QR and profile only on a click with " +
-      "cache no-store and revoked object URLs (QR on load, profile after 10 s), add device (duplicate and name checks, DNS presets, keepalive " +
-      "chips, integer MTU, the QR afterwards), DNS and keepalive (custom DNS, invalid custom refused, the new QR offered), delete, the " +
-      "network's name and default DNS with its revision (409 on a stale one), regenerate and remove with the typed word sent as onay (devices " +
-      "listed, Geri asks the word again, last network warned, at once), add network through the plan (next wgN, port checks, integer port, " +
-      "name, 60 s), off after install with Aç (no label, rolled back), turned off with no network, WireGuard'ı kapat at once without a typed " +
-      "word, Aç planned with 60 s, master-wg not answering, polling every 10 s only while shown and visible, no request to the removed routes, " +
-      "1440/390/320 in light and dark. Screenshots: " + h.shots);
+    console.log("PASS: Konsol Bağlantı under the production CSP — the tabs (Tailscale first, ?sekme= in the address, the arrows), Tailscale (the check's " +
+      "state in words: Bağlı, Dikkat, Sorun var with the way to Sağlık, no check no state; its detail, IPv4 and IPv6, Konsol's and qBittorrent's " +
+      "names, the admin console's links opening outside with noopener), WireGuard (built-in, /api/konsol/wireguard; planned actions through " +
+      "the settings transaction, DD-275): networks as tabs (label, port, x/y bağlı, Kapalı, ?ag= across a reload), the network's card (state, " +
+      "port, addresses, DNS, devices) above its devices' card, a network opened through the plan (60 s, the pending banner holding the planned " +
+      "actions, Onayla) and closed at once (asked in the plan sheet, Vazgeç sends nothing), a stale revision refused, devices (state, DNS " +
+      "provider and keepalive, addresses, last seen, traffic, on/off at once), QR and profile only on a click with cache no-store and revoked " +
+      "object URLs (QR on load, profile after 10 s), add device (duplicate and name checks, DNS presets, keepalive chips, integer MTU, the QR " +
+      "afterwards), DNS and keepalive (custom DNS, invalid custom refused, the new QR offered), delete, the network's name and default DNS with " +
+      "its revision (409 on a stale one), regenerate and remove with the typed word sent as onay (devices listed, Geri asks the word again, " +
+      "last network warned, at once), add network through the plan (next wgN, port checks, integer port, name, 60 s), off after install with Aç " +
+      "(no label, rolled back), turned off with no network, WireGuard'ı kapat at once without a typed word, Aç planned with 60 s, master-wg not " +
+      "answering, polling every 10 s only while shown and visible, no request to the removed routes; Yerel adlar (the managed names read-only " +
+      "with their owners Konsol, İndirme, Paylaşımlar and Temel, IPv4 and IPv6 in one row, the operator's records added with their checks, " +
+      "edited, switched and deleted as a draft with the leave guard, forwarding to a provider or up to four own servers, the exact plan and " +
+      "apply bodies committed at once, a refused plan asked again, the local domain's checks, its plan with 300 s, the banner's links to the " +
+      "new and old addresses, confirmation only from the new address, everything held while it waits, Geri al; a failed read), 1440/390/320 " +
+      "in light and dark. Screenshots: " + h.shots);
   } finally {
     await h.stop();
   }

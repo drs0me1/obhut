@@ -1,10 +1,10 @@
-// Which modal surface is open: the command palette, the activity drawer, the phone menu sheet or a page's
+// Which modal surface is open: the command palette, the activity drawer or a page's
 // dialog (a confirmation or a sheet). Only one at a time; the rest of the page is inert meanwhile, and
 // closing returns focus to the control that opened it (unless the user went somewhere else, e.g. chose a
 // page in the palette). When that control is gone (an action replaced it), focus goes to the page heading.
 import { computed, nextTick, reactive } from "vue";
 
-export type Surface = "palette" | "drawer" | "sheet" | "dialog";
+export type Surface = "palette" | "drawer" | "dialog";
 
 export const ui = reactive({ open: null as Surface | null });
 

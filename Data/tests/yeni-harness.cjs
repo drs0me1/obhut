@@ -19,13 +19,7 @@
      h.unsigned(path) => true for GET paths a plain link opens without X-Konsol (a file's download);
                Playwright does not route a download, so the static server answers such a path from its
                exact handler (logged like the routed requests);
-     expected  URL fragments whose failed loads (4xx/5xx) are part of the current scenario.
-
-   const { uygulama, servis, uygulamalar, ayrinti, soru, inceleme } = require("./yeni-harness.cjs").fixtures;
-     builders of the application shapes (api/sema.ts: Uygulama, UygulamaServisi, Uygulamalar, UygulamaAyrinti)
-     with neutral defaults (registry.example images), and of the inspector's (Soru*, Inceleme: `inceleme`
-     derives the line marks from the refusals, questions and notes as master_inspector.py does); every field can
-     be overridden. */
+     expected  URL fragments whose failed loads (4xx/5xx) are part of the current scenario. */
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
@@ -36,14 +30,14 @@ const root = path.join(__dirname, "../console");
 const DUZEN_GENISLIKLER = [320, 360, 390, 768, 1024, 1280, 1920];
 const tools = path.join(__dirname, "../tools/konsol-ui");
 const csp = fs.readFileSync(path.join(__dirname, "../templates/Caddyfile"), "utf8").match(/Content-Security-Policy "([^"]+)"/)[1];
-assert.match(csp, /font-src 'self'/, "the console CSP allows the local Outfit font");
+assert.doesNotMatch(csp, /font-src/, "the console loads no font (DD-297)");
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".sha256": "text/plain; charset=utf-8",
   ".json": "application/json" };
 
 /** The file for a request path as the installer lays the console out (DD-267): the build in console/yeni
-    at the root, the sign-in page and the editor bundle beside it; "" when it would leave those folders. */
+    at the root, the editor bundle and the marks beside it; "" when it would leave those folders. */
 function staticFile(pathname) {
   let rel = "";
   try {
@@ -152,10 +146,7 @@ function create({ name, url, data, expected = () => [] }) {
     }
     h.requests.push({ method: request.method(), path: p, query: u.search, body });
     const reply = (status, value) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
-    if (h.status[p]) {
-      const code = h.status[p];
-      return reply(code, code === 401 ? { error: "Oturum gerekli; yeniden giriş yapın.", giris: true } : { error: "fixture" });
-    }
+    if (h.status[p]) return reply(h.status[p], { error: "fixture" });
     const handler = h.handlers[p];
     const req = { method: request.method(), path: p, query: u.searchParams, body };
     let handled = handler && handler(req);
@@ -173,11 +164,6 @@ function create({ name, url, data, expected = () => [] }) {
     };
     // A held reply's request may have been cancelled by the page meanwhile (an upload's "İptal").
     if (handled) return held ? respond().catch(() => undefined) : respond();
-    if (p === "/api/konsol/oturum") return reply(200, { durum: "giris", kanal: "internet" });
-    if (p === "/api/konsol/oturum/giris") {
-      delete h.status["/api/konsol/kaynaklar"];  // signed in: the session works again
-      return reply(200, { durum: "acik" });
-    }
     const key = p.replace(/^\/api\/konsol\//, "");
     if (request.method() !== "GET" || !(key in h.data)) {
       h.errors.push(`unexpected request: ${request.method()} ${p}`);
@@ -206,26 +192,6 @@ function create({ name, url, data, expected = () => [] }) {
     if (clock) await page.clock.install();
     await h.watch(page);
     await page.route("**/api/**", h.answer);
-    return page;
-  };
-
-  /** A page whose origin is https://<host> (no real server or TLS: Playwright answers every request from
-      console/ and the fixtures). The event stream answers 404 there, so the page polls. */
-  h.newHttpsPage = async (host, options = {}) => {
-    const context = await h.browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light", ...options });
-    const page = await context.newPage();
-    await h.watch(page);
-    await page.route(`https://${host}/**`, async (route) => {
-      const u = new URL(route.request().url());
-      if (u.pathname === "/api/konsol/olaylar") {
-        h.stream.connections += 1;
-        return route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"fixture"}' });
-      }
-      if (u.pathname.startsWith("/api/")) return h.answer(route);
-      const file = staticFile(u.pathname);
-      if (!file || !fs.existsSync(file)) return route.fulfill({ status: 404, body: "bulunamadı" });
-      return route.fulfill({ status: 200, headers: staticHeaders(file), body: fs.readFileSync(file) });
-    });
     return page;
   };
 
@@ -285,63 +251,4 @@ function create({ name, url, data, expected = () => [] }) {
   return h;
 }
 
-// ---- application fixtures (DD-271, phase 3)
-const servis = (ad, o = {}) => ({ ad, durum: "calisiyor", imaj: `registry.example/${ad}:1`, guncelleme: "sabit", ...o });
-
-const uygulama = (ad, o = {}) => ({ ad, durum: "calisiyor", bicim: "compose", servisler: [servis("web")], kaynak: { cpu: null, bellek: null },
-  guncelleme: "sabit", eylemler: ["durdur", "yeniden-baslat"], revizyon: "rev-" + ad, is: null, koken: "dosya", durduruldu: false, uyari: 0, ag: null,
-  adres: null, ...o });
-
-const uygulamalar = (items, o = {}) => ({ read_at: 1791845000, items, hatalar: [], ...o });
-
-/** An application's detail from its list item; `servisler` overrides each service's detail by name. */
-function ayrinti(item, o = {}, servisler = {}) {
-  const svc = (s) => ({ ad: s.ad, durum: s.durum, baslangic: "direct", kullanici: null, imaj: s.imaj, ozet: null, kanal: s.imaj, guncelleme: s.guncelleme,
-    konteyner: `${item.ad}_${s.ad}`, birim: `konsol-${item.ad}_${s.ad}.service`, calisma: null, saglik: "", yeniden_baslama: 0, portlar: [], baglamalar: [],
-    gizliler: [], surecler: null, ...(servisler[s.ad] || {}) });
-  return { uygulama: item, servisler: item.servisler.map(svc), gizliler: [], uyarilar: [],
-    koken: { tur: item.koken, adres: null, imaj: null, alindi: 1791700000, sha256: "0".repeat(64) },
-    metin: "services:\n" + item.servisler.map((s) => `  ${s.ad}:\n    image: ${s.imaj}\n`).join(""), yanitlar: { name: item.ad, answers: {} },
-    birimler: [`konsol-${item.ad}.network`, ...item.servisler.map((s) => `konsol-${item.ad}_${s.ad}.container`)].sort(),
-    veri: `/var/lib/master-stack/uygulamalar/${item.ad}`, ag: `ksl-${item.ad}`, pod: null, guncelleme_denetlendi: null, ...o };
-}
-
-// ---- the inspector's shapes (rebuild phase 2; api/sema.ts: Soru*, Inceleme)
-const soru = {
-  ad: (suggest, o = {}) => ({ id: "name", kind: "name", line: 2, title: "Uygulamanın adı",
-    why: "Birimlerin, ağın ve verilerin klasörünün adı olur: küçük harf, rakam ve '-', en çok 30 karakter.", suggest, ...o }),
-  port: (service, port, o = {}) => {
-    const protocol = o.protocol || "tcp";
-    const udp = protocol === "udp";
-    return { id: `port:${service}:${port}/${protocol}`, kind: "port", line: 4, title: `${service}: ${port}/${protocol.toUpperCase()}`,
-      why: udp ? "UDP doğrudan port olarak eklenir ve kapalı gelir; kapsamı (Tailscale ya da internet) Erişim'den seçilir."
-        : "Web arayüzü olabilir: bir adres (Caddy satırı, Tailscale adı) ya da doğrudan port olarak eklenir. Seçim sizin; dosyadaki sunucu portu kullanılmaz.",
-      service, port, protocol, guess: udp ? "raw" : "web", choices: udp ? ["raw"] : ["caddy", "raw"], suggest: null, host_port: null, ...o };
-  },
-  degisken: (name, o = {}) => ({ id: "var:" + name, kind: "var", line: 6, title: `Değişken: \${${name}}`,
-    why: o.secret ? "Gizli bir değer gibi görünüyor; Podman secret olarak verilir, diske ve tarayıcıya açık yazılmaz." : "Dosya bu değeri dışarıdan (.env) bekliyor.",
-    name, secret: false, generate: false, default: null, required: false, services: ["web"], ...o }),
-  gizli: (service, env, o = {}) => ({ id: `secret:${service}:${env}`, kind: "secret", line: 7, title: `${service}: ${env} (gizli değer)`,
-    why: "Dosyada boş; değerini siz verirsiniz, Podman secret olur.", service, env, generate: false, services: [service], uses: [{ service, env }], ...o }),
-  klasor: (service, target, o = {}) => ({ id: `mount:${service}:${target}`, kind: "mount", line: 5, title: `${service}: ${target}`,
-    why: "Uygulamanın klasörüne ya da /srv altından bir klasöre bağlanır; başka bir sunucu yolu kullanılmaz.", service, target, source: "veri",
-    source_kind: "named", read_only: false, suggest: "app", folder: "veri", srv_path: null, ...o }),
-  baslangic: (service, o = {}) => ({ id: "start:" + service, kind: "start", line: 2, title: `${service}: nasıl başlasın?`,
-    why: "Dosya kullanıcı belirtmiyor: imaj büyük olasılıkla root başlayıp kendi kullanıcısına geçiyor. Doğrudan başlatılırsa 1000:1000 ile başlar ve açılmayabilir.",
-    service, suggest: "root", user: null, direct_user: "1000:1000", caps_add: [],
-    open_caps: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETPCAP", "SETUID"], ...o }),
-};
-
-/** An inspection; without `marks` they are derived as the inspector does (refusals, questions, notes by line). */
-function inceleme(o = {}) {
-  const value = { format: "compose", name: "ornek", pod: false, services: [], variables: [], refusals: [], notes: [], questions: [], ...o };
-  if (!o.marks) {
-    const order = { refuse: 0, question: 1, note: 2 };
-    value.marks = [...value.refusals.map((r) => ({ line: r.line, kind: "refuse", text: r.text })),
-      ...value.questions.map((q) => ({ line: q.line, kind: "question", text: q.title })),
-      ...value.notes.map((n) => ({ line: n.line, kind: "note", text: n.text }))].sort((a, b) => a.line - b.line || order[a.kind] - order[b.kind]);
-  }
-  return value;
-}
-
-module.exports = { create, fixtures: { servis, uygulama, uygulamalar, ayrinti, soru, inceleme } };
+module.exports = { create };

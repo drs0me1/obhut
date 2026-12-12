@@ -189,7 +189,7 @@ def read_env(path):
 
 
 
-# ------------------------------------------------------- ayarlar (DD-155)
+# ------------------------------------------------------- ayarlar (DD-156)
 def read_text(path):
     """Yapılandırma dosyası: yalnız metin, sınırlı boy; okunamazsa None."""
     if not path:
@@ -772,7 +772,7 @@ class Panel:
 
     def adlar(self):
         """GET /api/konsol/adlar: the local names (the base's and the built-ins', read-only), the operator's own
-        records and the forwarding of other names, as VPN → Yerel adlar shows them."""
+        records and the forwarding of other names, as Bağlantı → Yerel adlar shows them."""
         env = read_env(self.args.state)
         try:
             m = master_settings.Manager(self.args.state)

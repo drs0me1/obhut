@@ -1,10 +1,10 @@
-<!-- The text editor (DD-249, phase 4b) in a wide sheet, for both trees. GET …/text?path=&enc= gives the
+<!-- The text editor (DD-249, phase 4b) in a wide sheet. GET …/text?path=&enc= gives the
      text, its encoding and line ends and, when the server lets it be saved, its version; the CodeMirror
      bundle (editor.ts) loads beside it. A file the server will not have saved (too big, not lossless in the
      encoding, another account's, a hard link) and any file while the bundle cannot load is shown read-only
      with the reason. "Kaydet" (or Ctrl+S in the text) sends POST …/text/save {path, text, encoding, version}
      and the next save sends the version it returned; a file changed since it was opened is refused (409)
-     and can be opened again. In Sistem dosyaları the sheet says the save is made as root. Closing, another
+     and can be opened again. Closing, another
      encoding, opening again or the browser's Back with unsaved changes asks first, inside the sheet; closing
      the browser tab asks too. The open file is in the address (dosya=). -->
 <script setup lang="ts">
@@ -14,13 +14,13 @@ import { Icon } from "../../components/icons";
 import Modal from "../../components/ui/Modal.vue";
 import StatusPill from "../../components/ui/StatusPill.vue";
 import { ApiError } from "../../api/http";
-import { downloadUrl, readText, saveText, type Encoding, type TextFile, type Tree } from "../../api/dosyalar";
+import { downloadUrl, readText, saveText, type Encoding, type TextFile } from "../../api/dosyalar";
 import { useLeaveGuard } from "../../leave";
 import { bytes } from "../../format";
 import { loadEditor, type EditorHandle } from "./editor";
 import { errorText, fullPath, joinPath } from "./files";
 
-const props = defineProps<{ tree: Tree; root: string; folder: string; name: string | null }>();
+const props = defineProps<{ root: string; folder: string; name: string | null }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 
 const ENCODINGS: readonly { id: Encoding | "auto"; label: string }[] = [
@@ -100,7 +100,7 @@ async function load(enc: Encoding | "auto"): Promise<void> {
   readError.value = "";
   bundleFailed.value = false;
   const name = props.name ?? "";
-  const [text, KE] = await Promise.all([readText(props.tree, path.value, enc).catch((err: unknown) => (err instanceof Error ? err : new Error(String(err)))), loadEditor().catch(() => null)]);
+  const [text, KE] = await Promise.all([readText(path.value, enc).catch((err: unknown) => (err instanceof Error ? err : new Error(String(err)))), loadEditor().catch(() => null)]);
   if (mine !== seq) return;
   if (text instanceof Error) {
     readError.value = text.message;
@@ -127,7 +127,7 @@ async function load(enc: Encoding | "auto"): Promise<void> {
 }
 
 watch(
-  () => [open.value, props.tree, path.value] as const,
+  () => [open.value, path.value] as const,
   ([isOpen]) => {
     if (isOpen) void load("auto");
     else teardown();
@@ -183,7 +183,7 @@ async function save(): Promise<void> {
   savedNote.value = "";
   const mine = seq;
   try {
-    const r = await saveText(props.tree, { path: path.value, text: editor.text(), encoding: f.encoding, version: f.version });
+    const r = await saveText({ path: path.value, text: editor.text(), encoding: f.encoding, version: f.version });
     if (mine !== seq) return;
     file.value = { ...f, version: r.version, size: r.size, mtime: r.mtime };
     editor.markSaved();
@@ -210,9 +210,6 @@ function onBoxKeydown(event: KeyboardEvent): void {
 <template>
   <Modal :open="open" variant="sheet" :title="name ?? ''" :description="facts" @close="requestClose">
     <div class="files-editor" data-testid="editor">
-      <p v-if="tree === 'sistem' && editable" class="notice notice-warning" data-testid="root-save">
-        <Icon name="alert" class="notice-icon" /><span><strong>Root olarak kaydedilir.</strong> Dosyanın sahibi ve izinleri korunur; önceki içerik geri alınamaz.</span>
-      </p>
       <p v-if="readError" class="form-error" role="alert" data-testid="editor-error">{{ readError }}</p>
       <p v-else-if="!file" class="meter-note" role="status">Dosya okunuyor…</p>
       <template v-else>
@@ -246,7 +243,7 @@ function onBoxKeydown(event: KeyboardEvent): void {
       <template v-else>
         <span v-if="editable" class="files-hint">Ctrl+S kaydeder · Ara: Ctrl+F</span>
         <span v-if="savedNote" class="files-saved" aria-hidden="true" data-testid="saved">{{ savedNote }}</span>
-        <a v-if="file" class="btn btn-secondary" :href="downloadUrl(tree, path)" download data-testid="editor-download"><Icon name="download" :size="18" />İndir</a>
+        <a v-if="file" class="btn btn-secondary" :href="downloadUrl(path)" download data-testid="editor-download"><Icon name="download" :size="18" />İndir</a>
         <button type="button" class="btn btn-secondary" data-testid="editor-close" @click="requestClose">Kapat</button>
         <button v-if="editable" type="button" class="btn btn-primary" :disabled="!dirty || saving" data-testid="save" @click="save">{{ saving ? "Kaydediliyor…" : "Kaydet" }}</button>
       </template>

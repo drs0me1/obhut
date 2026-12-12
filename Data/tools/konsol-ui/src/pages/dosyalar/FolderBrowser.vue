@@ -1,20 +1,23 @@
-<!-- The folder browser of Dosyalar (phase 4b, DD-267) for both trees: the user area ("srv": /api/*, the
-     owner account) and, on the tailnet only, the whole server as root ("sistem": /api/sistem/*, DD-235).
-     The folder is in the address (yol=, relative to the root; opening one is a history entry, so Back goes
+<!-- The folder browser of Dosyalar (phase 4b, DD-267): the user area (/api/*, the owner account). The folder is in the address (yol=, relative to the root; opening one is a history entry, so Back goes
      to the previous folder), as are the filter (ara=) and the file open in the editor (dosya=). Folders come
      first, in Turkish order, with their item count and size (DD-247) and the time they changed. Ticked items
-     are downloaded (files), moved, put in the trash (srv) or deleted for good (sistem, the typed word). Each
+     are downloaded (files), moved or put in the trash. Each
      row has its own actions; a text file opens in the editor (EditorSheet). Uploads come from the picker or
      a drop on the browser, one at a time (uploads.ts). A shared folder carries its mark and "Paylaşımı
-     yönet", another eligible folder "Paylaş" (both lead to Paylaşımlar). A folder that cannot be opened
-     leaves the browser where it was, with the reason. -->
+     yönet", another eligible folder "Paylaş" (both lead to Paylaşımlar). A .rar file offers "Buraya çıkar"
+     (DD-296): the server extracts one archive at a time beside itself; the job is read when the browser opens and
+     every 2 s while it runs, its end refreshes the folder and is announced, and its hidden working folder (.cikar-…)
+     is left out of that folder's list only while the job runs. A folder that cannot be opened leaves the browser
+     where it was, with the reason. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 import { Icon } from "../../components/icons";
 import EmptyState from "../../components/ui/EmptyState.vue";
+import {
+  downloadUrl, readExtract, readListing, readShares, readState, startExtract, type Entry, type ExtractJob, type FilesState, type Listing,
+} from "../../api/dosyalar";
 import { ApiError } from "../../api/http";
-import { downloadUrl, readListing, readShares, readState, type Entry, type FilesState, type Listing, type Tree } from "../../api/dosyalar";
 import type { Paylasim } from "../../api/sema";
 import { useLeaveGuard } from "../../leave";
 import { useQueryParam } from "../../query";
@@ -43,36 +46,25 @@ import NameDialog from "./NameDialog.vue";
 import RemoveDialog from "./RemoveDialog.vue";
 import UploadQueue from "./UploadQueue.vue";
 
-const props = defineProps<{ tree: Tree }>();
 const route = useRoute();
 const router = useRouter();
-const system = computed(() => props.tree === "sistem");
 
-// ---- the tree: its root, disk and text limit
+// ---- the user area: its root, disk and text limit (a failed read keeps the last one)
 const state = ref<FilesState | null>(null);
-const stateError = ref<{ status: number; text: string } | null>(null);
 
 async function loadState(): Promise<void> {
   try {
-    state.value = await readState(props.tree);
-    stateError.value = null;
-  } catch (err) {
-    stateError.value = { status: err instanceof ApiError ? err.status : 0, text: errorText(err) };
+    state.value = await readState();
+  } catch {
+    // the list's own error says what is wrong
   }
 }
 
-/** The root view answers only on the tailnet, from another Tailscale device (DD-235). */
-const refused = computed(() => system.value && !state.value && stateError.value !== null && [403, 404].includes(stateError.value.status));
-const refusedText = computed(() => {
-  const reason = stateError.value?.text.replace(/\.$/, "");
-  return `${reason ? reason + ". " : ""}Bu görünüm sunucunun bütün dosyalarını root olarak açar; yalnız başka bir Tailscale cihazından, Konsol'un tailnet adresiyle kullanılır.`;
-});
-const root = computed(() => state.value?.root ?? (system.value ? "/" : "/srv"));
+const root = computed(() => state.value?.root ?? "/srv");
 
-// ---- the folder shares (srv): the marks and the links to Paylaşımlar; unknown when they cannot be read
+// ---- the folder shares: the marks and the links to Paylaşımlar; unknown when they cannot be read
 const shares = ref<Paylasim[] | null>(null);
 async function loadShares(): Promise<void> {
-  if (system.value) return;
   try {
     shares.value = await readShares();
   } catch {
@@ -120,7 +112,7 @@ async function loadList(): Promise<void> {
   keepError = false;
   loading.value = true;
   try {
-    const list = await readListing(props.tree, at);
+    const list = await readListing(at);
     if (mine !== seq) return;
     listing.value = list;
   } catch (err) {
@@ -142,6 +134,7 @@ async function loadList(): Promise<void> {
 
 watch(here, async () => {
   selected.clear();
+  offer.value = "";
   naming.open = moving.open = removing.open = false;
   void loadList();
   await nextTick();
@@ -181,22 +174,34 @@ interface Row {
   /** A click on the name opens the editor. */
   text: boolean;
   edit: boolean;
+  rar: boolean;
 }
+
+// The running job's working folder, left out of its folder while it runs; afterwards (a restart mid-job leaves
+// it behind) it is listed like any folder, so it can be deleted.
+const STAGING = ".cikar-";
+const entries = computed<Entry[]>(() => {
+  const l = listing.value;
+  if (!l) return [];
+  const hide = job.value?.durum === "calisiyor" && job.value.klasor === l.path;
+  return hide ? l.entries.filter((e) => !e.name.startsWith(STAGING)) : l.entries;
+});
 
 const textLimit = computed(() => state.value?.textLimit ?? 0);
 const allRows = computed<Row[]>(() => {
   const l = listing.value;
   if (!l) return [];
-  return sortEntries(l.entries).map((e) => {
+  return sortEntries(entries.value).map((e) => {
     const rel = joinPath(l.path, e.name);
-    const share = !system.value && e.type === "dir" ? shareByPath.value.get(rel) ?? null : null;
+    const share = e.type === "dir" ? shareByPath.value.get(rel) ?? null : null;
     return {
       e,
       rel,
       share,
-      canShare: !system.value && e.type === "dir" && shares.value !== null && !share && shareable(rel),
+      canShare: e.type === "dir" && shares.value !== null && !share && shareable(rel),
       text: e.type === "file" && isTextName(e.name),
       edit: canEdit(e, textLimit.value),
+      rar: e.type === "file" && RAR_RE.test(e.name),
     };
   });
 });
@@ -205,7 +210,7 @@ const rows = computed(() => {
   return q ? allRows.value.filter((r) => fold(r.e.name).includes(q)) : allRows.value;
 });
 const switching = computed(() => loading.value && listing.value !== null && listing.value.path !== here.value);
-const total = computed(() => (listing.value?.entries ?? []).reduce((sum, e) => sum + (e.size ?? 0), 0));
+const total = computed(() => entries.value.reduce((sum, e) => sum + (e.size ?? 0), 0));
 const title = computed(() => crumbs.value.at(-1) ?? root.value);
 
 // ---- selection: only what is shown
@@ -231,6 +236,11 @@ function toggleAll(): void {
 // ---- results
 const note = ref("");
 const failure = ref("");
+const failureEl = ref<HTMLElement | null>(null);
+// A refusal of a row's action far down the list is brought into view (it shows above the list).
+watch(failure, (text) => {
+  if (text) void nextTick(() => failureEl.value?.scrollIntoView({ block: "nearest" }));
+});
 function done(message: string): void {
   naming.open = moving.open = removing.open = false;
   failure.value = "";
@@ -261,6 +271,83 @@ function remove(items: Entry[]): void {
   Object.assign(removing, { open: true, items });
 }
 
+// ---- "Buraya çıkar" (DD-296): one job on the server at a time
+const RAR_RE = /\.rar$/i;
+const job = ref<ExtractJob | null>(null);
+const extracting = computed(() => job.value?.durum === "calisiyor");
+const starting = ref(false);
+/** A folder the last extraction made, offered to open. */
+const offer = ref("");
+let jobTimer: number | undefined;
+
+async function readJob(): Promise<void> {
+  try {
+    await setJob(await readExtract());
+  } catch {
+    // A failed read while the job runs is tried again; otherwise the job is read again on the next load.
+    clearTimeout(jobTimer);
+    if (extracting.value) jobTimer = window.setTimeout(() => void readJob(), 2000);
+  }
+}
+
+async function setJob(next: ExtractJob): Promise<void> {
+  const before = job.value;
+  job.value = next;
+  clearTimeout(jobTimer);
+  if (next.durum === "calisiyor") jobTimer = window.setTimeout(() => void readJob(), 2000);
+  else if (before?.durum === "calisiyor") await jobEnded(next, before);
+}
+
+async function jobEnded(j: ExtractJob, was: ExtractJob): Promise<void> {
+  if (j.durum === "yok") {
+    // The files service restarted mid-job: its half-made folder stays in the listing for the operator to delete.
+    failure.value = `“${was.arsiv}” çıkarılması yarıda kesildi; yarım kalan klasörü silebilirsiniz.`;
+    if (was.klasor === here.value) void loadList();
+    return;
+  }
+  if (j.durum === "hata") {
+    failure.value = `“${j.arsiv}” çıkarılamadı: ${j.mesaj || "sunucu bir neden bildirmedi"}`;
+    if (j.klasor === here.value) void loadList();
+    return;
+  }
+  if (j.durum !== "tamam" || !j.sonuc) return;
+  // The listing says whether the result is a folder (to offer opening it) or a file.
+  let list: Listing | null = null;
+  try {
+    if (j.klasor === here.value) {
+      await loadList();
+      list = listing.value;
+    } else list = await readListing(j.klasor);
+  } catch {
+    list = null;
+  }
+  void loadState();
+  const made = list?.entries.find((e) => e.name === j.sonuc);
+  failure.value = "";
+  note.value = made?.type === "dir" ? `${j.sonuc} klasörüne çıkarıldı.` : `${j.sonuc} çıkarıldı.`;
+  offer.value = made?.type === "dir" ? joinPath(j.klasor, j.sonuc) : "";
+}
+
+async function extract(r: Row): Promise<void> {
+  if (extracting.value || starting.value) return;
+  starting.value = true;
+  failure.value = "";
+  note.value = "";
+  offer.value = "";
+  try {
+    await setJob(await startExtract(r.rel));
+  } catch (err) {
+    failure.value = `“${r.e.name}” çıkarılamadı: ${errorText(err)}`;
+    // Another job is running (started elsewhere): show it.
+    if (err instanceof ApiError && err.status === 409) void readJob();
+  } finally {
+    starting.value = false;
+  }
+}
+
+const extractBlock = computed(() => (extracting.value ? "Bir arşiv çıkarılıyor; bitmesini bekleyin." : ""));
+const live = computed(() => [note.value, extracting.value && job.value ? `${job.value.arsiv} çıkarılıyor.` : ""].filter(Boolean).join(" "));
+
 // ---- the editor (dosya=)
 const fileParam = useQueryParam<string>("dosya", null, "");
 function openEditor(name: string): void {
@@ -275,7 +362,7 @@ function downloadAll(list: Row[]): void {
   for (const r of list) {
     if (r.e.type !== "file") continue;
     const a = document.createElement("a");
-    a.href = downloadUrl(props.tree, r.rel);
+    a.href = downloadUrl(r.rel);
     a.download = r.e.name;
     document.body.append(a);
     a.click();
@@ -295,7 +382,7 @@ function addFiles(files: File[], skipped: { name: string; reason: string }[] = [
   }
   const l = listing.value;
   const taken = l && l.path === here.value ? l.entries.map((e) => e.name) : [];
-  const skips = queueFiles(props.tree, here.value, files, taken, skipped);
+  const skips = queueFiles(here.value, files, taken, skipped);
   const queued = files.length + skipped.length - skips;
   failure.value = "";
   note.value = [queued ? `${queued} dosya yükleme sırasına alındı.` : "", skips ? `${skips} öge atlandı; nedeni Yüklemeler'de.` : ""].filter(Boolean).join(" ");
@@ -343,27 +430,23 @@ const holdDrop = (e: DragEvent) => {
   if (hasFiles(e)) e.preventDefault();
 };
 
-useLeaveGuard(() => uploads.items.some((u) => u.tree === props.tree && (u.state === "sirada" || u.state === "yukleniyor")));
+useLeaveGuard(() => uploads.items.some((u) => u.state === "sirada" || u.state === "yukleniyor"));
 
 let stopUploads: (() => void) | null = null;
-onMounted(async () => {
+onMounted(() => {
   document.addEventListener("dragover", holdDrop);
   document.addEventListener("drop", holdDrop);
   stopUploads = onUploaded((u) => {
-    if (u.tree !== props.tree) return;
     note.value = `“${u.name}” yüklendi.`;
     if (u.folder === here.value) void loadList();
   });
   void loadShares();
-  if (system.value) {
-    await loadState();
-    if (!refused.value) void loadList();
-  } else {
-    void loadState();
-    void loadList();
-  }
+  void loadState();
+  void loadList();
+  void readJob();
 });
 onBeforeUnmount(() => {
+  clearTimeout(jobTimer);
   document.removeEventListener("dragover", holdDrop);
   document.removeEventListener("drop", holdDrop);
   stopUploads?.();
@@ -371,26 +454,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="refused" class="card" aria-label="Sistem dosyaları" data-testid="system-refused">
-    <EmptyState title="Sistem dosyaları yalnız Tailscale'den açılır" :text="refusedText" icon="lock" />
-  </section>
   <section
-    v-else
     class="card files-browser"
     :class="{ 'files-dropping': dragDepth > 0 }"
-    :aria-label="system ? 'Sistem dosyaları' : 'Sunucu klasörleri'"
-    :data-agac="tree"
+    aria-label="Sunucu klasörleri"
     data-testid="browser"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <p v-if="system" class="notice notice-warning" data-testid="root-warning">
-      <Icon name="alert" class="notice-icon" />
-      <span><strong>Root olarak çalışır.</strong> Sunucunun bütün dosyaları burada değiştirilebilir ve silinebilir; çöp kutusu yoktur, silinen geri gelmez.</span>
-    </p>
-
     <nav v-if="crumbs.length" class="files-crumbs" aria-label="Konum" data-testid="crumbs">
       <ol>
         <li><button type="button" class="files-crumb" @click="go('')">{{ root }}</button></li>
@@ -405,7 +478,7 @@ onBeforeUnmount(() => {
       <div class="files-heading-text">
         <h2 ref="heading" class="card-title files-title wrap" tabindex="-1" data-testid="folder-title">{{ title }}</h2>
         <p v-if="listing && !switching" class="meter-note" data-testid="folder-summary">
-          {{ filter.trim() ? `${rows.length} / ${listing.entries.length} öge gösteriliyor` : `${listing.entries.length} öge` }} · {{ bytes(total) }}
+          {{ filter.trim() ? `${rows.length} / ${entries.length} öge gösteriliyor` : `${entries.length} öge` }} · {{ bytes(total) }}
         </p>
       </div>
       <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" data-testid="refresh" @click="reload"><Icon name="refresh" :size="16" />Yenile</button>
@@ -413,9 +486,9 @@ onBeforeUnmount(() => {
 
     <div class="toolbar files-tools">
       <div class="search-box">
-        <label :for="`suz-${tree}`" class="sr-only">Bu klasörde süz</label>
+        <label for="suz-srv" class="sr-only">Bu klasörde süz</label>
         <Icon name="search" :size="18" class="search-icon" />
-        <input :id="`suz-${tree}`" v-model="filter" class="input" type="search" placeholder="Bu klasörde süz" autocomplete="off" spellcheck="false" data-testid="filter" @keydown.esc="filter = ''" />
+        <input id="suz-srv" v-model="filter" class="input" type="search" placeholder="Bu klasörde süz" autocomplete="off" spellcheck="false" data-testid="filter" @keydown.esc="filter = ''" />
       </div>
       <div class="files-tool-actions">
         <input ref="picker" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-testid="upload-input" @change="onPicked" />
@@ -428,16 +501,19 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p class="sr-only" role="status">{{ note }}</p>
-    <p v-if="note" class="notice notice-ok" aria-hidden="true" data-testid="note"><Icon name="check" class="notice-icon" /><span>{{ note }}</span></p>
-    <p v-if="!state && stateError" class="notice notice-warning" data-testid="state-error">
-      <Icon name="alert" class="notice-icon" /><span>Klasör bilgileri okunamadı: {{ stateError.text }}</span>
+    <p class="sr-only" role="status">{{ live }}</p>
+    <p v-if="extracting && job" class="update-stage files-extract" aria-hidden="true" data-testid="extract-status">
+      <span class="spinner"></span><span><strong class="wrap">{{ job.arsiv }}</strong> çıkarılıyor… <span class="muted wrap">{{ fullPath(root, job.klasor) }}</span></span>
     </p>
-    <p v-if="failure || listError" class="notice notice-danger" role="alert" data-testid="failure">
+    <p v-if="note" class="notice notice-ok" aria-hidden="true" data-testid="note"><Icon name="check" class="notice-icon" /><span>{{ note }}</span></p>
+    <div v-if="offer" class="action-line" data-testid="extract-offer">
+      <button type="button" class="btn btn-secondary btn-sm" @click="go(offer)"><Icon name="folder" :size="16" />{{ offer.split("/").pop() }} klasörünü aç</button>
+    </div>
+    <p v-if="failure || listError" ref="failureEl" class="notice notice-danger" role="alert" data-testid="failure">
       <Icon name="xcircle" class="notice-icon" /><span>{{ failure || listError }}</span>
     </p>
 
-    <UploadQueue :tree="tree" :root="root" />
+    <UploadQueue :root="root" />
 
     <div v-if="chosen.length" class="files-selection" role="group" aria-label="Seçilenler" data-testid="selection">
       <p class="files-selection-text"><strong>{{ chosen.length }} öge seçili</strong> · {{ bytes(chosenSize) }}</p>
@@ -447,7 +523,7 @@ onBeforeUnmount(() => {
         </button>
         <button type="button" class="btn btn-secondary btn-sm" data-testid="sel-move" @click="move(chosen.map((r) => r.e))"><Icon name="move" :size="16" />Taşı</button>
         <button type="button" class="btn btn-danger-quiet btn-sm" data-testid="sel-remove" @click="remove(chosen.map((r) => r.e))">
-          <Icon name="trash" :size="16" />{{ system ? "Kalıcı sil" : "Çöpe at" }}
+          <Icon name="trash" :size="16" />Çöpe at
         </button>
         <button type="button" class="btn btn-secondary btn-sm" data-testid="sel-clear" @click="selected.clear()"><Icon name="close" :size="16" />Seçimi bırak</button>
       </div>
@@ -483,7 +559,7 @@ onBeforeUnmount(() => {
                     <span class="files-item-text">
                       <button v-if="r.e.type === 'dir'" type="button" class="files-open" data-eylem="ac" @click="go(r.rel)">{{ r.e.name }}</button>
                       <button v-else-if="r.text" type="button" class="files-open" data-eylem="ac" @click="openEditor(r.e.name)">{{ r.e.name }}</button>
-                      <a v-else-if="r.e.type === 'file'" class="files-open" :href="downloadUrl(tree, r.rel)" download data-eylem="ac">{{ r.e.name }}</a>
+                      <a v-else-if="r.e.type === 'file'" class="files-open" :href="downloadUrl(r.rel)" download data-eylem="ac">{{ r.e.name }}</a>
                       <span v-else class="files-open files-open-plain">{{ r.e.name }}</span>
                       <span class="files-marks">
                         <span v-if="r.e.type === 'dir'" class="cell-note">{{ countText(r.e.count) }}</span>
@@ -503,9 +579,21 @@ onBeforeUnmount(() => {
                       title="Paylaşımı yönet" data-eylem="paylasim-yonet"><Icon name="sliders" :size="18" /></RouterLink>
                     <RouterLink v-else-if="r.canShare" :to="filesRoute('paylasimlar', { yeni: r.rel })" class="icon-btn" :aria-label="`Paylaş: ${r.e.name}`" title="Paylaş"
                       data-eylem="paylas"><Icon name="share" :size="18" /></RouterLink>
-                    <a v-if="r.e.type === 'file'" class="icon-btn" :href="downloadUrl(tree, r.rel)" download :aria-label="`İndir: ${r.e.name}`" title="İndir" data-eylem="indir">
+                    <a v-if="r.e.type === 'file'" class="icon-btn" :href="downloadUrl(r.rel)" download :aria-label="`İndir: ${r.e.name}`" title="İndir" data-eylem="indir">
                       <Icon name="download" :size="18" />
                     </a>
+                    <button
+                      v-if="r.rar"
+                      type="button"
+                      class="icon-btn"
+                      :disabled="extracting || starting"
+                      :aria-label="`Buraya çıkar: ${r.e.name}`"
+                      :title="extractBlock || 'Buraya çıkar'"
+                      data-eylem="cikar"
+                      @click="extract(r)"
+                    >
+                      <Icon name="box" :size="18" />
+                    </button>
                     <button v-if="r.edit" type="button" class="icon-btn" :aria-label="`Düzenle: ${r.e.name}`" title="Düzenle" data-eylem="duzenle" @click="openEditor(r.e.name)">
                       <Icon name="pencil" :size="18" />
                     </button>
@@ -513,8 +601,8 @@ onBeforeUnmount(() => {
                       <Icon name="rename" :size="18" />
                     </button>
                     <button type="button" class="icon-btn" :aria-label="`Taşı: ${r.e.name}`" title="Taşı" data-eylem="tasi" @click="move([r.e])"><Icon name="move" :size="18" /></button>
-                    <button type="button" class="icon-btn icon-btn-danger" :aria-label="`${system ? 'Kalıcı sil' : 'Çöpe at'}: ${r.e.name}`" :title="system ? 'Kalıcı sil' : 'Çöpe at'"
-                      :data-eylem="system ? 'sil' : 'cop'" @click="remove([r.e])"><Icon name="trash" :size="18" /></button>
+                    <button type="button" class="icon-btn icon-btn-danger" :aria-label="`Çöpe at: ${r.e.name}`" title="Çöpe at"
+                      data-eylem="cop" @click="remove([r.e])"><Icon name="trash" :size="18" /></button>
                   </span>
                 </td>
               </tr>
@@ -538,9 +626,9 @@ onBeforeUnmount(() => {
       <span>{{ writeBlock || `Bırakın — ${fullPath(root, here)} içine yüklenir` }}</span>
     </div>
 
-    <NameDialog :open="naming.open" :tree="tree" :root="root" :folder="here" :item="naming.item" @close="naming.open = false" @done="done" />
-    <MoveDialog :open="moving.open" :tree="tree" :root="root" :folder="here" :items="moving.items" @close="moving.open = false" @done="done" />
-    <RemoveDialog :open="removing.open" :tree="tree" :root="root" :folder="here" :items="removing.items" @close="removing.open = false" @done="done" />
-    <EditorSheet :tree="tree" :root="root" :folder="here" :name="fileParam || null" @close="fileParam = ''" @saved="onSaved" />
+    <NameDialog :open="naming.open" :root="root" :folder="here" :item="naming.item" @close="naming.open = false" @done="done" />
+    <MoveDialog :open="moving.open" :root="root" :folder="here" :items="moving.items" @close="moving.open = false" @done="done" />
+    <RemoveDialog :open="removing.open" :root="root" :folder="here" :items="removing.items" @close="removing.open = false" @done="done" />
+    <EditorSheet :root="root" :folder="here" :name="fileParam || null" @close="fileParam = ''" @saved="onSaved" />
   </section>
 </template>

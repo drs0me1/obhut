@@ -1,4 +1,4 @@
-// Shared helpers of Dosyalar' views (phase 4b): paths relative to a tree's root, the order of a folder
+// Shared helpers of Dosyalar' views (phase 4b): paths relative to the user area, the order of a folder
 // (folders first, Turkish collation with numbers in order), what may open in the editor, dates and a
 // folder share's mark (DD-192).
 import type { Entry } from "../../api/dosyalar";
@@ -68,15 +68,9 @@ export const countText = (count: number | null): string => `${count === null ? "
 
 export const TYPE_TEXT: Record<Entry["type"], string> = { dir: "Klasör", file: "Dosya", link: "Sembolik bağlantı", other: "Özel dosya" };
 
-const SCOPES = [
-  ["tailscale", "Tailscale"],
-  ["wan", "İnternet"],
-] as const;
-
-/** A shared folder's mark: its open connections, or that it is shared but closed. */
+/** A shared folder's mark: open, or shared but closed. */
 export function shareMark(s: Paylasim): { on: boolean; text: string } {
-  const open = SCOPES.filter(([k]) => s.connections[k]?.active).map(([, label]) => label);
-  return open.length ? { on: true, text: "Paylaşılıyor · " + open.join(", ") } : { on: false, text: "Paylaşım kapalı" };
+  return s.active ? { on: true, text: "Paylaşılıyor" } : { on: false, text: "Paylaşım kapalı" };
 }
 
 /** Whether a folder may be offered for sharing: no part of its path is hidden. */

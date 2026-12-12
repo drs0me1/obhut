@@ -15,7 +15,7 @@ RuntimeDirectory=__PANEL_RUNTIME__
 RuntimeDirectoryMode=0755
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
-# DD-195: her istek bir iş parçacığı ve birkaç dosya tanıtıcısı tutar; Caddy en çok 16 bağlantı
+# DD-180: her istek bir iş parçacığı ve birkaç dosya tanıtıcısı tutar; Caddy en çok 16 bağlantı
 # açar. Tanıtıcı sınırı yine de dolmasın: kendi adresi denetimi dolunca
 # kapalı kalır ve Tailscale'i de reddederdi.
 LimitNOFILE=8192

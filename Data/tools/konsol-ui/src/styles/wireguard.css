@@ -2,7 +2,14 @@
    container), the forms' keepalive row, a new network's identity, the QR code and the DNS choice. Shared pieces
    are in ui.css and erisim.css (the settings plan's sheet, the danger zone); colours only from tokens.css. */
 
-/* ---- the page */
+/* ---- the page (VPN's tab) */
+.wireguard-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
 .wireguard-page > .card,
 .wg-view > .card {
   padding: 18px 20px;

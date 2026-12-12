@@ -1,23 +1,19 @@
 <!-- Plan → apply for one settings change (DD-258 goal 4): the sheet asks POST /api/konsol/ayarlar/plan for
      `request` and shows the plan; "Uygula" sends the same body to …/uygula. A change that commits at once (DNS,
-     anything that only closes access) ends here; a timed one (an opening, the firewall, the local domain) becomes
-     the pending change, which the banner above every page confirms or rolls back. The default slot adds the
+     anything that only closes) ends here; a timed one (a WireGuard opening, the local domain) becomes the pending
+     change, which the banner above every page confirms or rolls back. The default slot adds the
      page's own explanation above the plan.
      With a `form` slot the sheet has a step before the plan: while `request` is null it shows the form and a
      review button (`reviewLabel`; a submit button of the form named by `form`, otherwise it emits `review`); the
-     page then sets `request` and the plan is asked for. "Geri" (emits `back`) returns to the form. An access row's
-     apply may restart a service and wait until it is ready (minutes): the request stays open, the sheet says what
-     it waits for and counts the seconds. With `inline` the same steps are a panel in the page (InlinePanel, under an
-     access row in Adresler; `hideTitle` and a `lead` line as there); `busy` says while an apply runs, so the page
-     holds its other controls meanwhile. An `extra` slot puts the form step's own actions at the start of the actions
+     page then sets `request` and the plan is asked for. "Geri" (emits `back`) returns to the form. While an apply
+     runs the sheet counts the seconds; `busy` says so, so the page holds its other controls meanwhile. An `extra` slot puts the form step's own actions at the start of the actions
      (a removal, another mode). -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useSlots, watch } from "vue";
-import InlinePanel from "../../components/ui/InlinePanel.vue";
 import Modal from "../../components/ui/Modal.vue";
 import PlanReview from "../../components/ui/PlanReview.vue";
-import { applySettings, planSettings } from "../../api/erisim";
-import { refreshAccess, setPending, settingsChanged } from "../../live";
+import { applySettings, planSettings } from "../../api/ayarlar";
+import { setPending, settingsChanged } from "../../live";
 import type { AyarIstegi, AyarPlani, AyarSonucu } from "../../api/sema";
 
 const props = withDefaults(
@@ -31,10 +27,8 @@ const props = withDefaults(
     reviewLabel?: string;
     canReview?: boolean;
     form?: string;
-    inline?: boolean;
-    hideTitle?: boolean;
   }>(),
-  { description: "", applyLabel: "Uygula", danger: false, reviewLabel: "İncele", canReview: true, form: "", inline: false, hideTitle: false },
+  { description: "", applyLabel: "Uygula", danger: false, reviewLabel: "İncele", canReview: true, form: "" },
 );
 const emit = defineEmits<{ close: []; applied: [result: AyarSonucu]; review: []; back: []; busy: [busy: boolean] }>();
 const slots = useSlots();
@@ -86,16 +80,6 @@ watch(
   { immediate: true },
 );
 
-// What the apply waits for: an internet name's certificate (up to about a minute), an access row's service
-// restart and ready check (up to a few minutes).
-const certificate = computed(() => {
-  const r = props.request;
-  if (!r) return false;
-  if ("web" in r) return r.web.enabled;
-  if ("erisim" in r) return r.erisim.satir.tur === "adres" && r.erisim.satir.internet !== "" && Boolean(plan.value?.etkiler.some((e) => e.includes("sertifika")));
-  return false;
-});
-const accessRow = computed(() => Boolean(props.request && "erisim" in props.request));
 function startClock(): void {
   elapsed.value = 0;
   clearInterval(timer);
@@ -115,16 +99,12 @@ async function apply(): Promise<void> {
   startClock();
   try {
     const result = await applySettings(request);
-    if (result.pending) {
-      setPending(result.pending);
-      // An opening is live until it is confirmed or rolled back: Erişim shows what the server now serves.
-      void refreshAccess();
-    } else settingsChanged();
+    if (result.pending) setPending(result.pending);
+    else settingsChanged();
     emit("applied", result);
   } catch (err) {
     // The server rolled the change back; the draft stays for another try.
     applyError.value = err instanceof Error ? err.message : String(err);
-    void refreshAccess();
   } finally {
     applying.value = false;
     clearInterval(timer);
@@ -144,26 +124,12 @@ function back(): void {
 const progress = computed(() => {
   if (!applying.value) return "";
   const seconds = ` ${elapsed.value} sn`;
-  if (accessRow.value) {
-    return certificate.value
-      ? `Uygulanıyor; servis gerekirse yeniden başlar ve internet adı için sertifika beklenir (birkaç dakika sürebilir)…${seconds}`
-      : `Uygulanıyor; servis gerekirse yeniden başlar ve hazır olması beklenir (birkaç dakika sürebilir)…${seconds}`;
-  }
-  if (certificate.value) return `Uygulanıyor; internet adı için sertifika bekleniyor (en çok 1 dakika)…${seconds}`;
   return plan.value?.onay_sn ? `Uygulanıyor; ardından onayınız beklenecek…${seconds}` : `Uygulanıyor…${seconds}`;
 });
 </script>
 
 <template>
-  <component
-    :is="inline ? InlinePanel : Modal"
-    :open="open"
-    v-bind="inline ? { hideTitle } : { variant: 'sheet' }"
-    :title="title"
-    :description="description"
-    @close="close"
-  >
-    <template v-if="slots.lead" #lead><slot name="lead" /></template>
+  <Modal :open="open" variant="sheet" :title="title" :description="description" @close="close">
     <slot v-if="editing()" name="form" />
     <template v-else>
       <slot />
@@ -211,5 +177,5 @@ const progress = computed(() => {
         </button>
       </template>
     </template>
-  </component>
+  </Modal>
 </template>

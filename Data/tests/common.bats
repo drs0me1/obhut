@@ -126,9 +126,9 @@ EOF
     # Every apt-get call waits on the dpkg lock (ubuntu unattended-upgrades).
     grep -q 'APT_OPTS=(-o DPkg::Lock::Timeout=' "$V2_ROOT/install.sh"
     # DD-152: no Docker repository update or packages; DD-208: Podman is one base call; DD-271:
-    # WireGuard's tools are one more, without recommends (no DKMS or compilers).
+    # WireGuard's tools are one more, without recommends (no DKMS or compilers); DD-296: unar is one more.
     # DD-253: stage 1's refresh passes APT_OPTS through apt_update_caddy_tolerant.
-    [ "$(grep -cF 'apt-get "${APT_OPTS[@]}"' "$V2_ROOT/install.sh")" -eq 7 ]
+    [ "$(grep -cF 'apt-get "${APT_OPTS[@]}"' "$V2_ROOT/install.sh")" -eq 8 ]
     [ "$(grep -cE 'apt_update_caddy_tolerant "\$CADDY_APT_REPO" [^ ]+ "\$\{APT_OPTS\[@\]\}"' "$V2_ROOT/install.sh")" -eq 1 ]
     awk '/^stage_1\(\)/,/^}/' "$V2_ROOT/install.sh" | grep -A1 -F 'retry "apt-wireguard" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y --no-install-recommends' |
         grep -qx '        wireguard-tools qrencode'
@@ -139,9 +139,10 @@ EOF
     [ "$status" -ne 0 ]
 }
 
-@test "the RAR repository and packages are not installed" {
-    # DD-267: Konsol's ZIP/RAR jobs are gone. Stage 1 adds no RAR source and installs neither unrar
-    # nor python3-rarfile; DD-271: nothing removes what an older install added either.
+@test "RAR archives are opened with unar from the distribution's own repository (DD-296)" {
+    # Stage 1 adds no package source for it and installs neither the non-free unrar nor python3-rarfile;
+    # DD-271: nothing removes what an older install added either.
+    grep -qF 'install -y --no-install-recommends unar' "$V2_ROOT/install.sh"
     s1="$(awk '/^stage_1\(\)/,/^apply_udp_netbuf_floor\(\)/' "$V2_ROOT/install.sh")"
     run ! grep -qE 'unrar|rarfile|ensure_rar_repository|remove_retired' <<<"$(grep -v '^[[:space:]]*#' "$V2_ROOT/install.sh")"
     run ! grep -qE 'apt-get.*(remove|purge)' <<<"$s1"
@@ -1893,7 +1894,7 @@ EOF
     # Ağ yoksa kullanıcı Konsol'a yönlendirilir: its button is "Aç" now (rebuild phase 5).
     grep -qF '(http://panel.<alan adı>) → WireGuard → Aç ile ilk ağı kurun' "$cmd"
     run ! grep -q 'Yapılandır ile' "$cmd" "$V2_ROOT/scripts/master-wg"
-    grep -qF "Konsol'da WireGuard → Aç ile oluşturun" "$V2_ROOT/scripts/master-wg"
+    grep -qF "Konsol'da Bağlantı → WireGuard → Aç ile oluşturun" "$V2_ROOT/scripts/master-wg"
     # An update is started in Sistem → Güncellemeler.
     [ "$(grep -cF 'Konsol → Sistem → Güncellemeler → Güncelle ile güncelleyin' "$cmd")" -eq 2 ]
     # Sunucuya hiçbir dosya gönderilmez.
@@ -2081,7 +2082,7 @@ EOF
     # While stopped, master-wg refuses to open or add a network.
     run master_wg --if wg0 net ac
     [ "$status" -ne 0 ]
-    case "$output" in *"WireGuard kapalı; önce Konsol → WireGuard'dan açın"*) ;; *) false ;; esac
+    case "$output" in *"WireGuard kapalı; önce Konsol → Bağlantı → WireGuard'dan açın"*) ;; *) false ;; esac
     run master_wg net-add 61031 1.1.1.1 x
     [ "$status" -ne 0 ]
     [ "$(grep -c '^    not_stopped$' "$V2_ROOT/scripts/master-wg")" -eq 2 ]
@@ -2768,7 +2769,7 @@ EOF
     # Stage 7 checks it; the confirmation screen and the summary name it as a built-in.
     s7="$(awk '/^stage_7\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qx '    check_wireguard' <<<"$s7"
-    grep -qF 'WireGuard (kapalı; ilk ağı Konsol → WireGuard → Aç kurar)' <<<"$(awk '/^stage_0\(\)/,/^}$/' "$V2_ROOT/install.sh")"
+    grep -qF 'WireGuard (kapalı; ilk ağı Konsol → Bağlantı → WireGuard → Aç kurar)' <<<"$(awk '/^stage_0\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qF '  WireGuard: $(summary_wireguard)' "$V2_ROOT/install.sh"
     # Caddy no longer dumps state.env into the journal.
     awk '/caddy.service.d\/master-stack.conf/,/^EOF$/' "$V2_ROOT/install.sh" | grep -qxF 'ExecStart=/usr/bin/caddy run --config $CADDYFILE --adapter caddyfile'
@@ -3194,9 +3195,10 @@ PY
     done
 }
 
-@test "the files backend has no archive jobs and its unit passes no retired argument (DD-267, DD-271)" {
-    # No route and no result line.
-    run ! grep -qE 'arsiv|/api/archives' "$V2_ROOT/files-panel/master-files-panel"
+@test "the files backend's one archive job is extraction and its unit passes no retired argument (DD-271, DD-296)" {
+    # No route that makes an archive; the tool may die at the memory limit without taking the service down.
+    run ! grep -qE '/api/archives|zipfile|rarfile' "$V2_ROOT/files-panel/master-files-panel"
+    grep -qx 'OOMPolicy=continue' "$V2_ROOT/systemd/master-files-panel.service"
     run ! grep -qE -- '--archive-dir|--share|--protected' "$V2_ROOT/systemd/master-files-panel.service"
 }
 
@@ -3849,8 +3851,8 @@ wg_revision() {
 }
 
 @test "the console folder holds this version's files only: the build at the root beside the editor and the icons (DD-267)" {
-    # ensure_console_pages places the build (console/yeni) at CONSOLE_WEB_DIR's root with the sign-in
-    # page, the editor and the icons, then removes every other file (whatever an earlier build of this
+    # ensure_console_pages places the build (console/yeni) at CONSOLE_WEB_DIR's root with the editor
+    # and the icons, then removes every other file (whatever an earlier build of this
     # generation shipped) and the folders left empty; a symlink goes as a link, never followed.
     local fn want f
     fn="$(awk '/^ensure_console_pages\(\)/,/^}$/' "$V2_ROOT/install.sh")"
@@ -4237,7 +4239,7 @@ wg_revision() {
     WG_NETWORKS_FILE="$TMP/networks" WG_STOPPED_FILE="$TMP/.durduruldu"
     wg() { printf 'peer-a\npeer-b\n'; }
     run summary_wireguard
-    [ "$output" = 'ağ yok; ilk ağı Konsol → WireGuard → Aç kurar' ]
+    [ "$output" = 'ağ yok; ilk ağı Konsol → Bağlantı → WireGuard → Aç kurar' ]
     printf 'wg0\t61001\tinet\t10.8.0.1\t10.8.0.0/24\tfd00::1\tfd00::/112\t1.1.1.1\tA\n' >"$WG_NETWORKS_FILE"
     run summary_wireguard
     [ "$output" = '1 ağ, 2 peer' ]
@@ -4254,7 +4256,7 @@ wg_revision() {
     # Generation 3: Konsol is tailnet-only and passwordless; no application, access row or internet name is named.
     grep -qF "Konsol: http://panel.\${LOCAL_DOMAIN} (yalnız Tailscale'den, parolasız)" <<<"$body"
     run ! grep -qE 'Uygulama|Erişim → Adresler|Gelişmiş|İnternet adı|Sistem → Hesap' <<<"$body"
-    grep -qF '(değiştirmek için Konsol → Erişim → Yerel adlar)' "$V2_ROOT/install.sh"
+    grep -qF '(değiştirmek için Konsol → Bağlantı → Yerel adlar)' "$V2_ROOT/install.sh"
     run ! grep -qE 'Peer ve QR|günlük Sistem|Erişim → Adresler\)' "$V2_ROOT/install.sh"
 }
 
@@ -4443,7 +4445,7 @@ EOF
     # nothing from elsewhere.
     run ! grep -qiE '<style|style=|(^|[[:space:]])on[a-z]+=|https?://' "$yeni/index.html"
     [ "$(grep -oE '(href|src)="[^"]+"' "$yeni/index.html" | LC_ALL=C sort -u | tr '\n' ' ')" = \
-        'href="/app.css" href="/fonts/Outfit-Variable.woff2" href="/manifest.json" href="/obhut.png" href="/obhut.svg" src="/app.js" src="/tema.js" ' ]
+        'href="/app.css" href="/manifest.json" href="/obhut.png" href="/obhut.svg" src="/app.js" src="/tema.js" ' ]
     # DD-268: installable as an app — a manifest within manifest-src 'self', its icons in the build, no service worker.
     grep -qF "manifest-src 'self'" "$caddy"
     python3 - "$yeni/manifest.json" <<'PY'
@@ -4457,18 +4459,17 @@ PY
     run ! grep -qE 'serviceWorker|navigator\.serviceWorker' "$yeni/app.js"
     grep -qF -- "-o -name 'manifest.json'" "$V2_ROOT/install.sh"
     run ! grep -qE 'new Function|eval\(' "$yeni/app.js"
-    # The stylesheet's only address is the local font; the sources put text into the page, never HTML.
-    [ "$(grep -oE 'url\([^)]*\)|@import|https?://' "$yeni/app.css" | sort -u)" = 'url(/fonts/Outfit-Variable.woff2)' ]
+    # The stylesheet has no address (no font, DD-297); the sources put text into the page, never HTML.
+    run ! grep -qE 'url\(|@import|https?://' "$yeni/app.css"
     run ! grep -rqE 'v-html|\.(inner|outer)HTML *=|insertAdjacentHTML' "$tools/src"
     # The only addresses in the bundle are XML namespaces and Vue's error reference; none is fetched.
     [ "$(grep -oE 'https?://[a-zA-Z0-9./_-]+' "$yeni/app.js" | sort -u | tr '\n' ' ')" = \
         'http://www.w3.org/1998/Math/MathML http://www.w3.org/1999/xlink http://www.w3.org/2000/svg https://vuejs.org/error-reference/ ' ]
-    # The local font needs font-src 'self' in the console's one CSP; its licence travels with it.
-    [ "$(grep -c "font-src 'self'" "$caddy")" -eq 1 ]
-    [ -f "$yeni/fonts/OFL.txt" ]
+    # No font: the console's one CSP allows none (DD-297).
+    run ! grep -q "font-src" "$caddy"
     # Every file of the build has an extension the installer places.
     for f in $(cd "$yeni" && find . -type f ! -name kaynak.sha256 | sed 's|^\./||'); do
-        case "$f" in *.html | *.js | *.css | *.woff2 | *.svg | *.png | *.txt | manifest.json) ;; *) echo "not installed: $f"; return 1 ;; esac
+        case "$f" in *.html | *.js | *.css | *.svg | *.png | manifest.json) ;; *) echo "not installed: $f"; return 1 ;; esac
     done
     # Sources stay in the repository: kur.sh ships console/ (with the build), never tools/.
     run ! grep -qE '^    local items="[^"]*(^| )tools( |")' "$V2_ROOT/../kur.sh"
@@ -4493,7 +4494,6 @@ PY
     # On a phone a card cell is a flex column; a long address breaks inside it instead of running over the next.
     awk '/@container \(max-width: 760px\)/,0' "$V2_ROOT/tools/konsol-ui/src/styles/ui.css" |
         awk '/\.data-table td\[data-label\] \{/,/\}/' | grep -q 'overflow-wrap: anywhere;'
-    awk '/\.fw-table td\[data-label\] \{/,/\}/' "$V2_ROOT/tools/konsol-ui/src/styles/erisim.css" | grep -q 'overflow-wrap: anywhere;'
     awk '/\.wg-table td\[data-label\] \{/,/\}/' "$V2_ROOT/tools/konsol-ui/src/styles/wireguard.css" | grep -q 'overflow-wrap: anywhere;'
 }
 
@@ -4520,7 +4520,7 @@ assert mu.SURUM_LINE_RE.search(text).group(1) == sys.argv[2]
 assert mu.number(mu.INSTALL_LINE_RE.search(text).group(1)) is not None
 PY
     # Konsol shows it and falls back to the build number from an older backend.
-    grep -qF 'live.kaynaklar?.surum || live.guncelleme?.kurulu_surum || shortVersion(' "$V2_ROOT/tools/konsol-ui/src/components/SideNav.vue"
+    grep -qF 'live.kaynaklar?.surum || live.guncelleme?.kurulu_surum || shortVersion(' "$V2_ROOT/tools/konsol-ui/src/server.ts"
     # DD-292: the version rises with every build and its first number is the generation. The changelog's newest
     # section is this version's and names this build, so a new build without a new version stands out.
     [ "${surum%%.*}" = "$(sed -n 's/^OBHUT_NESIL="\(.*\)"$/\1/p' "$install")" ]

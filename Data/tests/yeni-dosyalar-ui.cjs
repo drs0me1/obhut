@@ -1,14 +1,13 @@
-/* Konsol's new interface, phase 4b (DD-258, DD-267; K7): Dosyalar — Depolama (the disk with the trash in short,
-   Uygulama verileri: each application's own folder with its folders' sizes, mounts and "Yeniden ölç", the user
-   area's folders with who uses them), Sunucu klasörleri (the folder browser over the files backend:
-   breadcrumbs, Turkish order, sizes and times, the filter, ticks, uploads from the picker and a drop with the
-   queue, progress and cancel, downloads, new folder, rename, move, trash, the share marks and the links to
-   Paylaşımlar, the text editor with CodeMirror under the CSP), Çöp kutusu (restore, permanent delete, empty)
-   and Sistem dosyaları (the same browser as root over /api/sistem/*, the typed name, the root-save warning,
-   the tailnet-only refusal) in the committed build under Data/console/yeni,
-   with the production CSP and an in-memory files backend answering every request (yeni-harness.cjs). The
-   real editor bundle (Data/console/duzenleyici.js) is served at /duzenleyici.js. Fails on any console
-   error, CSP violation or page error. Never contacts a server.
+/* Konsol's Dosyalar (DD-258, DD-267; generation 3): Sunucu klasörleri, the default tab (the folder browser over the
+   files backend: breadcrumbs, Turkish order, sizes and times, the filter, ticks, uploads from the picker and a drop
+   with the queue, progress and cancel, downloads, new folder, rename, move, trash, the share marks and the links to
+   Paylaşımlar, "Buraya çıkar" on .rar files with the one extraction job of the server (DD-296), the text editor with
+   CodeMirror under the CSP), Çöp kutusu (restore, permanent delete, empty) and Depolama (the disk with the trash in
+   short, the user area's folders with the folder shares that use them), the head's "Geri" and "Genel" in the
+   committed build under Data/console/yeni, with the production CSP and an in-memory files backend answering every
+   request (yeni-harness.cjs). The real editor bundle (Data/console/duzenleyici.js) is served at /duzenleyici.js.
+   Paylaşımlar has its own suite (yeni-paylasim-ui.cjs). Fails on any console error, CSP violation or page error.
+   Never contacts a server.
    PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node Data/tests/yeni-dosyalar-ui.cjs */
 const assert = require("node:assert/strict");
 
@@ -18,52 +17,32 @@ const DAY = 86400;
 const KB = 1024, MB = 1024 * KB, GB = 1024 * MB;
 const TZ = "Europe/Istanbul";
 const SHA = (c) => c.repeat(64);
-const { uygulama, uygulamalar } = require("./yeni-harness.cjs").fixtures;
-const APPS = [uygulama("galeri"), uygulama("indirici"), uygulama("notlar")];
-const conn = (active, o = {}) => ({ enabled: active, permission: "ro", expires: null, expired: false, available: true, active, reason: "", url: "", ...o });
-const SHARES = { host: "paylas.ev", max: 32, tail_enabled: true, limits: {},
-  wan: { available: false, address: "", reason: "kapalı", mode: "off", domain: "", port: 443 },
-  items: [{ id: "f1lm", path: "Filmler", name: "Filmler", username: "aile", created: NOW - 9 * DAY, changed: NOW - DAY, type: "dir", available: true,
-    connections: { tailscale: conn(true), wan: conn(false) }, urls: { tailscale: "" }, url: "" }] };
-// Each application's /srv mounts from its record ("<service>: <target>") and each folder share (GET /api/konsol/depolama).
-const STORAGE = { read_at: NOW, kok: "/srv", hatalar: ["notlar2: Uygulama kaydı okunamadı."], kullananlar: [
-  { yol: "/srv", id: "galeri", ad: "galeri", tur: "uygulama", hedef: "web: /srv", yazilabilir: true },
-  { yol: "/srv/Belgeler/arsiv", id: "notlar", ad: "notlar", tur: "uygulama", hedef: "web: /data", yazilabilir: false },
+const share = (id, path, o = {}) => ({ id, path, name: path.split("/").at(-1), username: "aile", created: NOW - 9 * DAY, changed: NOW - DAY, type: "dir",
+  available: true, enabled: true, permission: "ro", expires: NOW + 7 * DAY, expired: false, active: true, reason: "", url: `http://100.64.0.2:61010/s/${id}/`, ...o });
+const SHARES = { host: "http://100.64.0.2:61010", max: 32, limits: {}, items: [share("f1lm", "Filmler"), share("4rs1v", "Belgeler/arsiv", { permission: "rw" })] };
+// Which server folder each folder share uses (GET /api/konsol/depolama, master-panel `depolama`); one share's folder is
+// not among the user area's top folders any more.
+const STORAGE = { read_at: NOW, kok: "/srv", hatalar: [], kullananlar: [
+  { yol: "/srv/Belgeler/arsiv", id: "paylasim", ad: "arsiv", tur: "paylasim", hedef: "/s/4rs1v/", yazilabilir: true },
+  { yol: "/srv/Eski/fotograflar", id: "paylasim", ad: "fotograflar", tur: "paylasim", hedef: "/s/f0t0/", yazilabilir: false },
   { yol: "/srv/Filmler", id: "paylasim", ad: "Filmler", tur: "paylasim", hedef: "/s/f1lm/", yazilabilir: false },
-  { yol: "/srv/eski", id: "eski", ad: "eski", tur: "uygulama", hedef: "isci: /old", yazilabilir: true },
-  { yol: "/srv/indirilenler", id: "indirici", ad: "indirici", tur: "uygulama", hedef: "web: /downloads", yazilabilir: true },
-], uygulamalar: appData() };
-// K7: each application's own folder (A5) with its folders' sizes from the backend's bounded, cached walk; a folder the
-// definition no longer names has no mount; a walk that ran out of time has no size and says why.
-function appData(measured = false) {
-  const DATA = "/var/lib/master-stack/uygulamalar";
-  const LATE = "Ölçüm süreye sığmadı; klasörde çok fazla öge var.";
-  return [
-    { ad: "galeri", yol: DATA + "/galeri", boyut: 90 * MB, neden: "", olculdu: NOW - 120, klasorler: [
-      { ad: "eski-klasor", yol: DATA + "/galeri/eski-klasor", boyut: 4 * KB, neden: "", hedefler: [] },
-      { ad: "onbellek", yol: DATA + "/galeri/onbellek", boyut: 6 * MB, neden: "", hedefler: ["web: /cache", "isci: /cache"] },
-      { ad: "veri", yol: DATA + "/galeri/veri", boyut: 84 * MB, neden: "", hedefler: ["web: /data"] }] },
-    measured
-      ? { ad: "indirici", yol: DATA + "/indirici", boyut: 12 * MB, neden: "", olculdu: NOW, klasorler: [
-        { ad: "config", yol: DATA + "/indirici/config", boyut: 12 * MB, neden: "", hedefler: ["web: /config"] }] }
-      : { ad: "indirici", yol: DATA + "/indirici", boyut: null, neden: LATE, olculdu: NOW - 60, klasorler: [
-        { ad: "config", yol: DATA + "/indirici/config", boyut: null, neden: LATE, hedefler: ["web: /config"] }] }];
-}
+] };
 
 const data = {
-  kaynaklar: { host: "sunucu", version: "2026.10.16-v2-250", surum: "1.2.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 5 * DAY,
+  kaynaklar: { host: "sunucu", version: "2026.12.11-v3-300", surum: "3.0.0", domain: "ev", os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.0", uptime: 5 * DAY,
     cores: 4, read_at: NOW, sampled_at: NOW, cpu: 2.0, mem: { total: 8 * GB, used: 700 * MB },
     net: { wan: "203.0.113.10", wan6: "", iface: "eth0", tailscale: "100.64.0.2", tailscale6: "" }, root: "/srv", disk: { total: 500 * GB, free: 320 * GB } },
-  saglik: { status: "ok", read_at: NOW - 60, checks: [{ id: "firewall", name: "Güvenlik duvarı", status: "ok", detail: "Kurallar yerinde" }] },
-  guncelleme: { kurulu: "2026.10.16-v2-250", kurulu_surum: "1.2.0", son: "2026.10.16-v2-250", son_surum: "1.2.0", commit: "0".repeat(40), yeni: false,
-    denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" }, baslatilabilir: true },
+  saglik: { status: "ok", read_at: NOW - 60, checks: [{ id: "tailscale", name: "Tailscale", status: "ok", detail: "çalışıyor" }] },
+  guncelleme: { kurulu: "2026.12.11-v3-300", kurulu_surum: "3.0.0", son: "2026.12.11-v3-300", son_surum: "3.0.0", commit: "0".repeat(40), yeni: false,
+    denetlendi: NOW, hata: "", is: { durum: "tamam", hedef: "", mesaj: "", bitis: 0, asama: "" } },
   bekleyen: { bekleyen: null },
   etkinlik: { items: [] },
-  erisim: { read_at: NOW, alan: "ev", hizmetler: [], uyarilar: [], hatalar: [],
-    ozet: { tailscale: { ipv4: "100.64.0.2", ipv6: "", durum: "bagli", anahtar_bitis: null }, internet: { ipv4: "203.0.113.10", ipv6: "", acik: [] },
-      wireguard: { kurulu: false, durduruldu: false, aglar: [] }, sertifikalar: [] } },
-  uygulamalar: uygulamalar(APPS),
+  // Genel, the head's home, and what it reads.
+  indirme: { adres: "http://indir.ev", durum: "active", imaj: "registry.example/qbittorrent@sha256:" + SHA("ab"), kanal: "registry.example/qbittorrent:latest",
+    torrent: { acik: false, port: 6881 }, guncelleniyor: false, guncelleme: null },
   paylasim: SHARES,
+  "wireguard/state": { kurulu: true, durduruldu: false, endpoint: "203.0.113.10", max: 10, reserved: [22, 53],
+    defaults: { dns: "1.1.1.1, 1.0.0.1", keepalive: 21, mtu: 1420, port: 61001 }, now: NOW, active_window: 45, networks: [], revizyon: "rev-wg" },
   depolama: STORAGE,
 };
 
@@ -76,6 +55,9 @@ const file = (size, o = {}) => ({ type: "file", size, mtime: NOW - 3600, ...o })
 const text = (content, o = {}) => ({ type: "file", size: Buffer.byteLength(content), mtime: NOW - 7200, text: content, version: SHA("0"), editable: true, reason: "",
   truncated: false, encoding: "utf-8", eol: "lf", ...o });
 const AYAR = "sunucu:\n  ad: ev\n";
+// "Buraya çıkar": the job's hidden working folder beside the archive, and one a restart left behind in another folder.
+const STAGING = ".cikar-0123456789abcdef", LEFTOVER = ".cikar-feedfacecafebeef";
+const LONG_RAR = "The.Very.Long.Release.Name.2026.2160p.UHD.BluRay.REMUX.HDR10.DV.TrueHD.Atmos.7.1-UZUNGRUPADI.part01.rar";
 
 function makeSrv() {
   return dir({
@@ -85,24 +67,15 @@ function makeSrv() {
     Cep: dir({ "a.txt": text("a\n") }, OLD, { skipped: 1 }),
     Çizgi: dir({}),
     Filmler: dir({ 2024: dir({ "a.mkv": file(700 * MB) }), "Bölüm 10.mkv": file(400 * MB), "Bölüm 2.mkv": file(350 * MB) }),
-    ılık: dir({}),
-    indirilenler: dir({ ".gecici": dir({ "parca.!qB": file(20 * MB) }), "tamam.iso": file(2 * GB) }),
+    ılık: dir({ [LEFTOVER]: dir({}) }),
+    indirilenler: dir({ ".gecici": dir({ "parca.!qB": file(20 * MB) }), "tamam.iso": file(2 * GB), "Film.2026.part1.rar": file(1.9 * GB),
+      "Film.2026.part2.rar": file(1.1 * GB), "Dizi.S01.RAR": file(800 * MB), "belge.zip": file(3 * MB), "eski.rar": dir({}), [LONG_RAR]: file(4 * GB) }),
     "ayar.yml": text(AYAR, { version: SHA("a") }),
     "büyük.log": text("satır\n".repeat(20), { size: 3 * MB, truncated: true, editable: false, version: null, reason: "dosya 1 MiB'tan büyük; yalnız ilk bölümü okunur" }),
     "zeytin.bin": file(2 * KB, { binary: true }),
   });
 }
-function makeSys() {
-  return dir({
-    boot: dir({ vmlinuz: file(9 * MB) }, NOW - 30 * DAY, { mount: true }),
-    etc: dir({ ssh: dir({ sshd_config: text("Port 22\nPermitRootLogin no\n", { version: SHA("d") }) }), hosts: text("127.0.0.1 localhost\n") }),
-    srv: dir({}),
-    tmp: dir({}),
-    vmlinuz: { type: "link", mtime: NOW - 30 * DAY },
-  }, NOW - 40 * DAY);
-}
 let srv = makeSrv();
-let sys = makeSys();
 let trash = [];
 let trashSeq = 0;
 function makeTrash() {
@@ -113,6 +86,9 @@ function makeTrash() {
   ];
 }
 makeTrash();
+/** The server's one extraction job (GET/POST /api/extract); the suite ends it by hand with `finish`. */
+const IDLE = { durum: "yok", arsiv: "", klasor: "", sonuc: "", mesaj: "" };
+let job = { ...IDLE };
 
 const nodeAt = (root, rel) => {
   let n = root;
@@ -137,9 +113,9 @@ const numbered = (name, i) => {
 let expectedFailures = [];
 const h = require("./yeni-harness.cjs").create({ name: "konsol-yeni-dosyalar-ui", url: process.env.KONSOL_URL || "http://127.0.0.1:8775", data,
   expected: () => expectedFailures });
-const { base, newPage, noHorizontalScroll, styleAttributes, shot } = h;
-h.raw = (p) => /^\/api\/(sistem\/)?upload$/.test(p);
-h.unsigned = (p) => /^\/api\/(sistem\/)?download$/.test(p);
+const { base, newPage, noHorizontalScroll, shot } = h;
+h.raw = (p) => p === "/api/upload";
+h.unsigned = (p) => p === "/api/download";
 
 /** Replies forced for the next requests of a path (a refusal), before the model answers. */
 const forced = {};
@@ -159,12 +135,9 @@ function backend(prefix, tree) {
       return fn(req);
     };
   };
-  const system = prefix === "/api/sistem";
-  route("/state", () => ({ body: system
-    ? { host: "sunucu", version: "v2-250", root: "/", sistem: true, writable: true, disk: { total: 60 * GB, free: 41 * GB, used: null, mount: true }, textLimit: MB }
-    : { host: "sunucu", version: "v2-250", root: "/srv", downloads: "indirilenler", domain: "ev", writable: true,
-      disk: { total: 500 * GB, free: 320 * GB, used: sizeOf(tree()), mount: true },
-      trash: { count: trash.length, size: trash.reduce((s, t) => s + (t.size ?? 0), 0) }, textLimit: MB } }));
+  route("/state", () => ({ body: { host: "sunucu", version: "v3-300", root: "/srv", downloads: "indirilenler", domain: "ev", writable: true,
+    disk: { total: 500 * GB, free: 320 * GB, used: sizeOf(tree()), mount: true },
+    trash: { count: trash.length, size: trash.reduce((s, t) => s + (t.size ?? 0), 0) }, textLimit: MB } }));
   route("/list", ({ query }) => {
     const path = query.get("path") ?? "", dirsOnly = query.get("dirs") === "1";
     const n = nodeAt(tree(), path);
@@ -236,18 +209,6 @@ function backend(prefix, tree) {
     }
     return { body: { moved: body.names } };
   });
-  if (system) {
-    route("/delete", ({ body }) => {
-      const want = body.names.length === 1 ? body.names[0] : "onayla";
-      if (body.confirm !== want) return fail(400, `onay için ${body.names.length === 1 ? "ögenin adını" : "onayla"} yazın`);
-      const n = nodeAt(tree(), body.path);
-      const mounted = body.names.find((name) => n.children[name]?.mount);
-      if (mounted) return fail(409, `“${mounted}” bir bağlama noktası ya da içinde bağlı bir disk var; silinmez`);
-      for (const name of body.names) delete n.children[name];
-      return { body: { deleted: body.names } };
-    });
-    return;
-  }
   route("/trash", ({ method, body }) => {
     if (method === "GET") return { body: { items: trash.map(({ node, ...t }) => t) } };
     const n = nodeAt(tree(), body.path);
@@ -286,9 +247,24 @@ function backend(prefix, tree) {
     trash = [];
     return { body: { purged: n } };
   });
+  // DD-296: the checks before 202, one job at a time; the suite ends it with `finish`.
+  route("/extract", ({ method, body }) => {
+    if (method === "GET") return { body: { ...job } };
+    if (job.durum === "calisiyor") return fail(409, "bir arşiv zaten çıkarılıyor; bitmesini bekleyin");
+    const parts = String(body.path ?? "").split("/"), name = parts.pop(), folder = parts.join("/");
+    if (!/\.rar$/i.test(name)) return fail(400, "yalnız .rar arşivleri çıkarılır");
+    const part = /\.part0*([0-9]+)\.rar$/i.exec(name);
+    if (part && Number(part[1]) !== 1) return fail(400, "çok parçalı arşiv ilk parçasından çıkarılır");
+    const n = nodeAt(tree(), folder);
+    if (!n || n.type !== "dir" || !n.children[name]) return ENOENT;
+    if (n.children[name].type !== "file") return fail(400, "arşiv sıradan bir dosya olmalı");
+    n.children[STAGING] = dir({}, NOW);
+    job = { durum: "calisiyor", arsiv: name, klasor: folder, sonuc: "", mesaj: "" };
+    return { status: 202, body: { ...job } };
+  });
 }
 backend("/api", () => srv);
-backend("/api/sistem", () => sys);
+
 
 // ---- helpers
 const url = (hash) => new URL("/" + hash, base).href;
@@ -331,6 +307,17 @@ const browser = (page) => page.getByTestId("browser");
 const row = (page, name) => page.getByTestId("list").locator(`tr[data-oge=${JSON.stringify(name)}]`);
 const names = (page) => page.getByTestId("list").locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.dataset.oge));
 const crumbs = (page) => page.getByTestId("crumbs").locator("li").allInnerTexts().then((l) => l.map((t) => t.replace(/^›\s*/, "").trim()));
+/** The browser's status region (what a screen reader hears). */
+const live = (page) => browser(page).locator('p.sr-only[role="status"]').evaluate((e) => e.textContent.trim());
+/** Whether an element's text stays inside its own box and the window (long names wrap). */
+const fits = (locator) => locator.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
+/** Ends the extraction job as the worker does: the working folder goes; a finished job leaves its result beside the archive. */
+function finish(durum, o = {}) {
+  const n = nodeAt(srv, job.klasor);
+  delete n.children[STAGING];
+  if (durum === "tamam") n.children[o.sonuc] = dir({ "film.mkv": file(2.9 * GB, { mtime: NOW }) }, NOW);
+  job = { ...job, durum, sonuc: o.sonuc ?? "", mesaj: o.mesaj ?? "" };
+}
 const settle = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function folder(page, rel) {
   await page.waitForFunction((want) => new URLSearchParams(location.hash.split("?")[1] ?? "").get("yol") === (want || null), rel);
@@ -349,17 +336,19 @@ async function drop(page, files, type = "drop") {
   h.checkBuild();
   await h.start();
   try {
-    // ================= Depolama: the disk, the trash and who uses which folder
+    // ================= the section, its tabs and the head: Sunucu klasörleri opens first
     let page = await open();
     await page.goto(url("#/dosyalar"));
     assert.equal(await page.locator("main h1").innerText(), "Dosyalar");
     const tabs = page.getByRole("tablist", { name: "Dosyalar bölümleri" }).getByRole("tab");
-    assert.deepEqual(await tabs.allInnerTexts(), ["Depolama", "Sunucu klasörleri", "Çöp kutusu", "Paylaşımlar", "Sistem dosyaları"]);
+    assert.deepEqual(await tabs.allInnerTexts(), ["Sunucu klasörleri", "Çöp kutusu", "Paylaşımlar", "Depolama"]);
+    assert.equal(await tabs.filter({ hasText: "Sunucu klasörleri" }).getAttribute("aria-selected"), "true");
+    await row(page, "ayar.yml").waitFor();
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Dosyalar"]);
-    // The head's "Geri" and "Genel Bakış" before every page's title: a way back for a folder opened from elsewhere
-    // (an application's Depolama links here). Opened directly there is nothing to go back to.
+    // The head's "Geri" and "Genel" before every page's title. Opened directly there is nothing to go back to.
     assert.equal(await page.getByTestId("page-back").isDisabled(), true, "opened directly: no page before");
     assert.equal(await page.getByTestId("page-home").getAttribute("href"), "#/genel");
+    assert.equal(await page.getByTestId("page-home").getAttribute("aria-label"), "Genel");
     await page.getByTestId("page-home").click();
     await page.waitForURL((u) => u.hash === "#/genel");
     await page.locator(".sidebar .nav-item").filter({ hasText: "Dosyalar" }).click();
@@ -367,9 +356,11 @@ async function drop(page, files, type = "drop") {
     assert.equal(await page.getByTestId("page-back").isEnabled(), true, "a page before: Geri goes there");
     await page.getByTestId("page-back").click();
     await page.waitForURL((u) => u.hash === "#/genel");
-    await page.locator(".sidebar .nav-item").filter({ hasText: "Dosyalar" }).click();
-    await page.waitForURL((u) => u.hash === "#/dosyalar");
-    assert.equal(await page.locator("main h1").innerText(), "Dosyalar");
+    await page.goto(url("#/dosyalar"));
+    await tabs.filter({ hasText: "Depolama" }).click();
+    await page.waitForURL((u) => u.hash === "#/dosyalar?sekme=depolama");
+
+    // ================= Depolama: the disk, the trash and which folder share uses which folder
     const disk = page.getByTestId("disk");
     await disk.getByTestId("disk-used").waitFor();
     assert.equal(await disk.getByTestId("disk-used").innerText(), `${bytes(180 * GB)} / ${bytes(500 * GB)}`);
@@ -378,59 +369,30 @@ async function drop(page, files, type = "drop") {
     assert.equal(await disk.getByTestId("mount").innerText(), "Kendi diskinde (ayrı bir bağlama noktası)");
     assert.equal(await page.getByTestId("trash-count").innerText(), `3 öge · ${bytes(120 + 3 * MB)}`);
     assert.equal(await page.getByTestId("trash-link").getAttribute("href"), "#/dosyalar?sekme=cop");
-    assert.equal(await page.getByText("Dosya yöneticisi").count(), 0, "no file-manager card (K7)");
-    // Uygulama verileri: each application's own folder, its folders largest first with their mounts, when it was measured.
-    const appCard = page.getByTestId("app-data");
-    const appItem = (ad) => appCard.locator(`[data-uygulama="${ad}"]`);
-    await appItem("galeri").waitFor();
-    assert.equal(await appCard.locator(".card-title").innerText(), "Uygulama verileri");
-    assert.deepEqual(await appCard.locator(".appdata").evaluateAll((els) => els.map((e) => e.dataset.uygulama)), ["galeri", "indirici"]);
-    assert.equal(await appItem("galeri").getByRole("link", { name: "galeri", exact: true }).getAttribute("href"), "#/uygulamalar/galeri");
-    assert.equal(await appItem("galeri").getByTestId("app-data-size").innerText(), bytes(90 * MB));
-    assert.equal(await appItem("galeri").locator(".appdata-path").getAttribute("href"), "#/dosyalar?sekme=sistem&yol=var%2Flib%2Fmaster-stack%2Fuygulamalar%2Fgaleri",
-      "on the tailnet the folder opens in Sistem dosyaları");
-    const appFolders = (ad) => appItem(ad).locator(".appdata-folders li").evaluateAll((lis) => lis.map((li) => li.innerText.replace(/\s+/g, " ").trim()));
-    assert.deepEqual(await appFolders("galeri"), [`veri ${bytes(84 * MB)} web: /data`, `onbellek ${bytes(6 * MB)} web: /cache, isci: /cache`,
-      `eski-klasor ${bytes(4 * KB)} tanımda yok`], "largest first; a folder the definition dropped stays on disk");
-    assert.equal(await appItem("indirici").getByTestId("app-data-size").innerText(), "—");
-    assert.equal(await appItem("indirici").getByTestId("app-data-reason").innerText(), "Ölçüm süreye sığmadı; klasörde çok fazla öge var.");
-    assert.deepEqual(await appFolders("indirici"), ["config — web: /config"], "the reason once, for the whole folder");
-    const measuredAt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date((NOW - 120) * 1000));
-    assert.equal(await appCard.getByTestId("app-data-measured").innerText(), `Ölçüldü ${measuredAt} (2 dakika önce).`, "the oldest measurement");
-    // "Yeniden ölç" measures past the server's cache; the rest of the page is not read again.
-    const listReads = gets("/api/list").length;
-    data.depolama = { ...STORAGE, uygulamalar: appData(true) };
-    await appCard.getByTestId("app-data-measure").click();
-    await appItem("indirici").getByTestId("app-data-size").filter({ hasText: bytes(12 * MB) }).waitFor();
-    assert.equal(gets("/api/konsol/depolama").at(-1).query, "?yenile=1");
-    assert.equal(await appItem("indirici").getByTestId("app-data-reason").count(), 0);
-    assert.equal(gets("/api/list").length, listReads, "only the measurement");
-    data.depolama = STORAGE;
     const folders = page.getByTestId("folders");
     await folders.locator("tbody tr").first().waitFor();
-    assert.equal(await folders.locator(".meter-note").first().innerText(), "/srv altındaki klasörler, boyutları ve onları kullanan uygulamalar ve paylaşımlar.");
+    assert.equal(await folders.locator(".meter-note").first().innerText(), "/srv altındaki klasörler, boyutları ve onları kullanan paylaşımlar.");
     assert.deepEqual(await folders.locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.dataset.klasor)), [".gizli", "Belgeler", "Cep", "Çizgi", "Filmler", "ılık", "indirilenler"],
       "folders first in Turkish order: Ç after C, ı before i");
-    assert.equal(await page.getByTestId("whole").innerText(), "Bütün kullanıcı alanını kullanan: galeri (okuma-yazma · web: /srv).");
     const uses = async (name) => folders.locator(`tr[data-klasor="${name}"] .files-uses li`).evaluateAll((lis) => lis.map((li) => ({
       kind: li.dataset.kullanan, text: li.innerText.replace(/\s+/g, " ").trim(), href: li.querySelector("a")?.getAttribute("href") ?? null })));
     assert.deepEqual(await uses("Filmler"), [
-      { kind: "paylasim", text: "Filmler klasör paylaşımı · Filmler · salt okunur", href: "#/dosyalar?sekme=paylasimlar&paylasim=f1lm" },
-      { kind: "uygulama", text: "galeri tüm kullanıcı alanı", href: "#/uygulamalar/galeri" }]);
-    assert.deepEqual(await uses("indirilenler"), [
-      { kind: "uygulama", text: "indirici indirilenler · okuma-yazma · web: /downloads", href: "#/uygulamalar/indirici" },
-      { kind: "uygulama", text: "galeri tüm kullanıcı alanı", href: "#/uygulamalar/galeri" }]);
-    assert.deepEqual((await uses("Belgeler"))[0], { kind: "uygulama", text: "notlar Belgeler/arsiv · salt okunur · web: /data", href: "#/uygulamalar/notlar" });
+      { kind: "paylasim", text: "Filmler klasör paylaşımı · Filmler · salt okunur", href: "#/dosyalar?sekme=paylasimlar&paylasim=f1lm" }]);
+    assert.deepEqual(await uses("Belgeler"), [
+      { kind: "paylasim", text: "arsiv klasör paylaşımı · Belgeler/arsiv · okuma-yazma", href: "#/dosyalar?sekme=paylasimlar&paylasim=4rs1v" }], "a share inside the folder");
+    assert.equal(await folders.locator('tr[data-klasor="indirilenler"] td[data-label="Kullanan"]').innerText(), "kullanan yok");
     const filmler = folders.locator('tr[data-klasor="Filmler"]');
     assert.deepEqual(await filmler.locator("td").allInnerTexts().then((c) => c.slice(0, 2)), [bytes(1450 * MB), "3 öge"]);
     assert.equal(await folders.locator('tr[data-klasor="Çizgi"] td').first().innerText(), "—", "an empty folder has no size");
-    assert.equal(await page.getByTestId("storage-warning").innerText(), "notlar2: Uygulama kaydı okunamadı.");
-    assert.equal((await page.getByTestId("elsewhere").locator("li").innerText()).replace(/\s+/g, " "), "eski eski · okuma-yazma · isci: /old");
+    assert.equal(await page.getByTestId("storage-warning").count(), 0);
+    assert.equal((await page.getByTestId("elsewhere").locator("li").innerText()).replace(/\s+/g, " "), "fotograflar klasör paylaşımı · Eski/fotograflar · salt okunur",
+      "a share whose folder is not listed");
     assert.match(await page.getByTestId("root-files").innerText(), /^Kökte ayrıca 3 dosya var/);
+    assert.equal(await page.getByText(/[Uu]ygulama/).count(), 0, "no application words (generation 3)");
     await shot(page, "1440-light-depolama.png", true);
     // A folder opens in Sunucu klasörleri.
     await filmler.locator(".files-folder-link").click();
-    await page.waitForURL((u) => u.hash === "#/dosyalar?sekme=srv&yol=Filmler");
+    await page.waitForURL((u) => u.hash === "#/dosyalar?yol=Filmler");
     await row(page, "2024").waitFor();
     assert.deepEqual(await crumbs(page), ["/srv", "Filmler"]);
     await page.context().close();
@@ -439,26 +401,24 @@ async function drop(page, files, type = "drop") {
     h.status["/api/konsol/depolama"] = 503;
     expectedFailures = ["/api/konsol/depolama"];
     page = await open();
-    await page.goto(url("#/dosyalar"));
+    await page.goto(url("#/dosyalar?sekme=depolama"));
     await page.getByTestId("storage-error").filter({ hasText: "Kullananlar okunamadı: fixture" }).waitFor();
     assert.equal(await page.getByTestId("folders").locator('tr[data-klasor="Filmler"] td[data-label="Kullanan"]').innerText(), "okunamadı");
-    assert(await page.getByTestId("app-data-measure").isDisabled(), "nothing to measure again before a read");
-    assert.equal(await page.getByTestId("app-data-empty").count(), 0, "a failed read is not an empty list");
     await page.context().close();
     delete h.status["/api/konsol/depolama"];
     expectedFailures = [];
-    // No application yet.
-    data.depolama = { ...STORAGE, uygulamalar: [] };
+    // The share registry could not be read: the backend's line, no user.
+    data.depolama = { ...STORAGE, kullananlar: [], hatalar: ["Paylaşım kaydı okunamadı."] };
     page = await open();
-    await page.goto(url("#/dosyalar"));
-    await page.getByTestId("app-data-empty").filter({ hasText: "Kurulu uygulama yok." }).waitFor();
-    assert.equal(await page.getByTestId("app-data-measured").count(), 0);
+    await page.goto(url("#/dosyalar?sekme=depolama"));
+    await page.getByTestId("storage-warning").filter({ hasText: "Paylaşım kaydı okunamadı." }).waitFor();
+    assert.equal(await page.getByTestId("folders").locator('tr[data-klasor="Filmler"] td[data-label="Kullanan"]').innerText(), "kullanan yok");
     await page.context().close();
     data.depolama = STORAGE;
 
     // ================= Sunucu klasörleri: order, sizes, marks, the filter, ticks and the address
     page = await open();
-    await page.goto(url("#/dosyalar?sekme=srv"));
+    await page.goto(url("#/dosyalar"));
     await row(page, "ayar.yml").waitFor();
     assert.deepEqual(await names(page), [".gizli", "Belgeler", "Cep", "Çizgi", "Filmler", "ılık", "indirilenler", "ayar.yml", "büyük.log", "zeytin.bin"]);
     assert.equal(await page.getByTestId("crumbs").count(), 0, "the root needs no trail: its title names it");
@@ -471,7 +431,7 @@ async function drop(page, files, type = "drop") {
     assert.equal(await row(page, "Çizgi").locator(".files-size").innerText(), "—");
     assert.equal(await row(page, "ayar.yml").locator(".files-size").innerText(), bytes(Buffer.byteLength(AYAR)));
     // Share marks and the links to Paylaşımlar (the other tab reads yeni= and paylasim=).
-    assert.equal(await row(page, "Filmler").locator('[data-isaret="paylasim"]').innerText(), "Paylaşılıyor · Tailscale");
+    assert.equal(await row(page, "Filmler").locator('[data-isaret="paylasim"]').innerText(), "Paylaşılıyor");
     assert.equal(await row(page, "Filmler").getByRole("link", { name: "Paylaşımı yönet: Filmler" }).getAttribute("href"), "#/dosyalar?sekme=paylasimlar&paylasim=f1lm");
     assert.equal(await row(page, "Filmler").getByRole("link", { name: "Paylaş: Filmler" }).count(), 0);
     assert.equal(await row(page, "Belgeler").getByRole("link", { name: "Paylaş: Belgeler" }).getAttribute("href"), "#/dosyalar?sekme=paylasimlar&yeni=Belgeler");
@@ -539,7 +499,7 @@ async function drop(page, files, type = "drop") {
     await page.context().close();
     // An address naming a folder that is not there: one up at a time until one opens.
     page = await open();
-    await page.goto(url("#/dosyalar?sekme=srv&yol=Yok/Burada"));
+    await page.goto(url("#/dosyalar?yol=Yok/Burada"));
     await page.getByTestId("failure").filter({ hasText: "“/srv/Yok” açılamadı: bulunamadı (taşınmış ya da silinmiş olabilir)" }).waitFor();
     await folder(page, "");
     await row(page, "ayar.yml").waitFor();
@@ -549,7 +509,7 @@ async function drop(page, files, type = "drop") {
 
     // ================= uploads: picker, skipped names, the queue one at a time, cancel, a refusal, a drop
     page = await open();
-    await page.goto(url("#/dosyalar?sekme=srv&yol=Belgeler"));
+    await page.goto(url("#/dosyalar?yol=Belgeler"));
     await row(page, "notlar.txt").waitFor();
     holding = true;
     await page.getByTestId("upload-input").setInputFiles([
@@ -663,14 +623,17 @@ async function drop(page, files, type = "drop") {
     assert(await dialog.getByRole("button", { name: "Faturalar içine gir" }).isDisabled(), "not into itself");
     assert.equal(await dialog.locator('li[data-klasor="Faturalar"] .files-move-note').innerText(), "taşınan klasör");
     assert(gets("/api/list").at(-1).query.includes("dirs=1"));
+    assert.equal(await dialog.getByTestId("move-where").innerText(), "Belgeler");
     await dialog.getByTestId("move-up").click();
     await dialog.locator('li[data-klasor="indirilenler"]').waitFor();
+    assert.equal(await dialog.getByTestId("move-where").innerText(), "/srv");
     assert.equal(await activeText(page), "/srv", "the place the dialog moved to takes the focus");
     await dialog.getByRole("button", { name: "indirilenler içine gir" }).click();
     await dialog.locator('li[data-klasor=".gecici"]').waitFor();
     await dialog.locator(".files-crumbs").getByRole("button", { name: "/srv" }).click();
     await dialog.getByRole("button", { name: "Filmler içine gir" }).click();
     await dialog.locator('li[data-klasor="2024"]').waitFor();
+    assert.equal(await dialog.getByTestId("move-where").innerText(), "Filmler");
     assert(await dialog.getByTestId("move-go").isEnabled());
     await shot(page, "1440-light-tasi.png");
     expectedFailures = ["/api/move"];
@@ -684,6 +647,22 @@ async function drop(page, files, type = "drop") {
     assert.equal(await page.getByTestId("note").innerText(), "2 öge taşındı → /srv/Filmler");
     await row(page, "rapor.pdf").waitFor({ state: "detached" });
     assert.equal(await page.getByTestId("selection").count(), 0);
+    // Çöpe at from the selection: the server's refusal stays in the dialog and nothing leaves the list.
+    await row(page, "notlar-eski.txt").getByLabel("Seç: notlar-eski.txt").check();
+    await row(page, "arsiv").getByLabel("Seç: arsiv").check();
+    await page.getByTestId("sel-remove").click();
+    dialog = page.getByRole("dialog", { name: "2 öge çöpe taşınsın mı?" });
+    assert.equal(await dialog.locator(".modal-desc").innerText(), "/srv/Belgeler");
+    expectedFailures = ["/api/trash"];
+    force("/api/trash", fail(409, "“arsiv” paylaşılıyor; önce paylaşımı kaldırın"));
+    await dialog.getByTestId("remove-go").click();
+    await dialog.getByTestId("remove-error").filter({ hasText: "“arsiv” paylaşılıyor; önce paylaşımı kaldırın" }).waitFor();
+    assert.deepEqual(lastPost("/api/trash"), { path: "Belgeler", names: ["arsiv", "notlar-eski.txt"] }, "in the list's order");
+    expectedFailures = [];
+    await dialog.getByRole("button", { name: "Vazgeç" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await row(page, "arsiv").waitFor();
+    await page.getByTestId("sel-clear").click();
     // Çöpe at: a plain confirmation (it comes back from Çöp kutusu).
     await row(page, "notlar-eski.txt").getByRole("button", { name: "Çöpe at: notlar-eski.txt" }).click();
     dialog = page.getByRole("dialog", { name: "“notlar-eski.txt” çöpe taşınsın mı?" });
@@ -698,9 +677,169 @@ async function drop(page, files, type = "drop") {
     await noStyles(page, "after the changes");
     await page.context().close();
 
+
+    // ================= "Buraya çıkar" (DD-296): only on .rar files, the server's refusals, one job at a time
+    page = await open();
+    const extractReads = gets("/api/extract").length;
+    await page.goto(url("#/dosyalar?yol=indirilenler"));
+    await row(page, "Film.2026.part1.rar").waitFor();
+    await h.waitFor(() => gets("/api/extract").length === extractReads + 1, "the job is read when the browser opens");
+    let failure = page.getByTestId("failure");
+    let extractStatus = page.getByTestId("extract-status");
+    const extractButton = (name) => row(page, name).getByRole("button", { name: `Buraya çıkar: ${name}`, exact: true });
+    const actionsOf = (name) => row(page, name).locator(".files-row-actions [data-eylem]").evaluateAll((els) => els.map((e) => e.dataset.eylem));
+    const RARS = ["Dizi.S01.RAR", "Film.2026.part1.rar", "Film.2026.part2.rar", LONG_RAR];
+    assert.deepEqual((await page.getByTestId("list").locator('tbody tr:has([data-eylem="cikar"])').evaluateAll((rows) => rows.map((r) => r.dataset.oge))).sort(),
+      [...RARS].sort(), "a .rar file, whatever its case; not a .zip, not a folder named .rar");
+    assert.deepEqual(await actionsOf("Film.2026.part1.rar"), ["indir", "cikar", "adlandir", "tasi", "cop"]);
+    assert.deepEqual(await actionsOf("belge.zip"), ["indir", "adlandir", "tasi", "cop"]);
+    assert.deepEqual(await actionsOf("eski.rar"), ["paylas", "adlandir", "tasi", "cop"]);
+    assert.equal(await extractButton("Dizi.S01.RAR").getAttribute("title"), "Buraya çıkar");
+    // Refusals before anything is written, in the server's words, where the browser shows its failures.
+    expectedFailures = ["/api/extract"];
+    await extractButton("Film.2026.part2.rar").click();
+    await failure.filter({ hasText: "“Film.2026.part2.rar” çıkarılamadı: çok parçalı arşiv ilk parçasından çıkarılır" }).waitFor();
+    assert.deepEqual(lastPost("/api/extract"), { path: "indirilenler/Film.2026.part2.rar" });
+    for (const [status, error] of [[404, "bulunamadı (taşınmış ya da silinmiş olabilir)"], [422, "parola korumalı arşivler çıkarılmaz"],
+      [507, "sunucuda yeterli boş alan yok (en az 5.0 GB boş kalmalı)"], [503, "arşiv aracı (unar) kurulu değil; kurulumu yeniden çalıştırın"]]) {
+      force("/api/extract", fail(status, error));
+      await extractButton("Film.2026.part1.rar").click();
+      await failure.filter({ hasText: `“Film.2026.part1.rar” çıkarılamadı: ${error}` }).waitFor();
+      assert.equal(await extractStatus.count(), 0, `${status}: nothing runs`);
+      assert(await extractButton("Film.2026.part1.rar").isEnabled());
+    }
+    assert.equal(job.durum, "yok");
+    assert.equal(gets("/api/extract").length, extractReads + 1, "nothing is read again while no job runs");
+    // A long name without spaces and a long reason wrap inside the notice.
+    force("/api/extract", fail(422, "arşivi açmak için ayrılan bellek yetmedi (sözlüğü çok büyük)"));
+    await extractButton(LONG_RAR).click();
+    await failure.filter({ hasText: `“${LONG_RAR}” çıkarılamadı: arşivi açmak için ayrılan bellek yetmedi (sözlüğü çok büyük)` }).waitFor();
+    assert(await fits(failure), "the long refusal wraps");
+    await shot(page, "1440-light-cikar-red.png");
+    expectedFailures = [];
+
+    // Running → done, in the archive's folder: the status line, every "Buraya çıkar" waits with its reason, the working
+    // folder is left out of this folder, the list is read again at the end, the result is announced and offered.
+    await extractButton("Film.2026.part1.rar").click();
+    await extractStatus.waitFor();
+    assert.deepEqual(lastPost("/api/extract"), { path: "indirilenler/Film.2026.part1.rar" });
+    assert.equal((await extractStatus.innerText()).replace(/\s+/g, " ").trim(), "Film.2026.part1.rar çıkarılıyor… /srv/indirilenler");
+    assert.equal(await extractStatus.getAttribute("aria-hidden"), "true", "the status region says it once");
+    assert.equal(await live(page), "Film.2026.part1.rar çıkarılıyor.");
+    assert.equal(await failure.count(), 0, "a new start clears the last refusal");
+    for (const name of RARS) {
+      assert(await extractButton(name).isDisabled(), "one job at a time: " + name);
+      assert.equal(await extractButton(name).getAttribute("title"), "Bir arşiv çıkarılıyor; bitmesini bekleyin.");
+    }
+    assert.equal(await extractStatus.locator(".spinner").count(), 1);
+    await shot(page, "1440-light-cikariliyor.png");
+    assert(nodeAt(srv, "indirilenler").children[STAGING], "the server made its working folder");
+    await page.getByTestId("refresh").click();
+    await page.locator("[data-testid=list]:not([aria-busy])").waitFor();
+    await row(page, "tamam.iso").waitFor();
+    assert.equal(await row(page, STAGING).count(), 0, "the running job's folder is left out of its folder");
+    assert.match(await page.getByTestId("folder-summary").innerText(), /^8 öge · /, "and out of the count");
+    const polls = gets("/api/extract").length;
+    await h.waitFor(() => gets("/api/extract").length > polls, "the job is read again while it runs", 4000);
+    // Another folder while it runs: a working folder left there by an earlier restart is listed like any folder.
+    await page.getByTestId("crumbs").getByRole("button", { name: "/srv", exact: true }).click();
+    await folder(page, "");
+    await row(page, "ılık").getByRole("button", { name: "ılık", exact: true }).click();
+    await folder(page, "ılık");
+    await row(page, LEFTOVER).waitFor();
+    await extractStatus.waitFor();
+    await page.goBack();
+    await folder(page, "");
+    await page.goBack();
+    await folder(page, "indirilenler");
+    await row(page, "tamam.iso").waitFor();
+    assert.equal(await row(page, STAGING).count(), 0);
+    const listsBefore = gets("/api/list").length;
+    finish("tamam", { sonuc: "Film.2026" });
+    await page.getByTestId("note").filter({ hasText: "Film.2026 klasörüne çıkarıldı." }).waitFor();
+    await row(page, "Film.2026").waitFor();
+    assert(gets("/api/list").length > listsBefore, "the folder is read again");
+    assert.equal(await extractStatus.count(), 0);
+    assert.equal(await live(page), "Film.2026 klasörüne çıkarıldı.");
+    assert(await extractButton("Film.2026.part1.rar").isEnabled());
+    assert.equal(await extractButton("Film.2026.part1.rar").getAttribute("title"), "Buraya çıkar");
+    assert.equal(await row(page, STAGING).count(), 0, "the worker removed it");
+    const pollsDone = gets("/api/extract").length;
+    await page.waitForTimeout(2500);
+    assert.equal(gets("/api/extract").length, pollsDone, "no reading once the job ended");
+    const offerButton = page.getByTestId("extract-offer").getByRole("button");
+    assert.equal(await offerButton.innerText(), "Film.2026 klasörünü aç");
+    await shot(page, "1440-light-cikarildi.png");
+    await offerButton.click();
+    await folder(page, "indirilenler/Film.2026");
+    await row(page, "film.mkv").waitFor();
+    assert.equal(await page.getByTestId("extract-offer").count(), 0, "the offer belongs to the folder it was made in");
+
+    // Running → failed while another folder is shown: the reason is shown there.
+    await page.goBack();
+    await folder(page, "indirilenler");
+    await extractButton("Dizi.S01.RAR").click();
+    await extractStatus.filter({ hasText: "Dizi.S01.RAR çıkarılıyor…" }).waitFor();
+    await page.getByTestId("crumbs").getByRole("button", { name: "/srv", exact: true }).click();
+    await folder(page, "");
+    finish("hata", { mesaj: "arşiv çıkarılamadı (bozuk, eksik parça ya da yer kalmadı)" });
+    await failure.filter({ hasText: "“Dizi.S01.RAR” çıkarılamadı: arşiv çıkarılamadı (bozuk, eksik parça ya da yer kalmadı)" }).waitFor();
+    assert.equal(await extractStatus.count(), 0);
+    assert.equal(await page.getByTestId("note").count(), 0, "no success note");
+    await page.context().close();
+
+    // A job already running when the browser opens (started from another tab): the status line and the waiting
+    // actions at once; the service restarted mid-job (the job reads "yok"): the page says the job was cut off, and its
+    // working folder stays behind, listed like any folder, so it can be put in the trash.
+    job = { durum: "calisiyor", arsiv: LONG_RAR, klasor: "indirilenler", sonuc: "", mesaj: "" };
+    nodeAt(srv, "indirilenler").children[STAGING] = dir({}, NOW);
+    page = await open();
+    failure = page.getByTestId("failure");
+    extractStatus = page.getByTestId("extract-status");
+    await page.goto(url("#/dosyalar?yol=indirilenler"));
+    await row(page, "tamam.iso").waitFor();
+    await extractStatus.waitFor();
+    assert(await fits(extractStatus), "a long archive name wraps in the status line");
+    assert(await extractButton("Film.2026.part1.rar").isDisabled());
+    assert.equal(await extractButton("Film.2026.part1.rar").getAttribute("title"), "Bir arşiv çıkarılıyor; bitmesini bekleyin.");
+    assert.equal(await row(page, STAGING).count(), 0);
+    job = { ...IDLE };
+    await row(page, STAGING).waitFor();
+    assert.equal(await extractStatus.count(), 0);
+    await failure.filter({ hasText: `“${LONG_RAR}” çıkarılması yarıda kesildi; yarım kalan klasörü silebilirsiniz.` }).waitFor();
+    assert(await extractButton("Film.2026.part1.rar").isEnabled());
+    assert.deepEqual(await actionsOf(STAGING), ["adlandir", "tasi", "cop"], "a hidden folder is not offered for sharing");
+    await row(page, STAGING).getByRole("button", { name: `Çöpe at: ${STAGING}` }).click();
+    dialog = page.getByRole("dialog", { name: `“${STAGING}” çöpe taşınsın mı?` });
+    await dialog.getByTestId("remove-go").click();
+    await dialog.waitFor({ state: "detached" });
+    await row(page, STAGING).waitFor({ state: "detached" });
+    assert.deepEqual(lastPost("/api/trash"), { path: "indirilenler", names: [STAGING] });
+
+    // A second start while another job runs (started elsewhere): 409, the running job is read and shown; a failed
+    // read while it runs is tried again, and the end is still announced.
+    job = { durum: "calisiyor", arsiv: "Dizi.S01.RAR", klasor: "indirilenler", sonuc: "", mesaj: "" };
+    nodeAt(srv, "indirilenler").children[STAGING] = dir({}, NOW);
+    expectedFailures = ["/api/extract"];
+    await extractButton("Film.2026.part1.rar").click();
+    await failure.filter({ hasText: "“Film.2026.part1.rar” çıkarılamadı: bir arşiv zaten çıkarılıyor; bitmesini bekleyin" }).waitFor();
+    await extractStatus.filter({ hasText: "Dizi.S01.RAR çıkarılıyor…" }).waitFor();
+    assert(await extractButton("Film.2026.part1.rar").isDisabled());
+    force("/api/extract", fail(500, "Sunucu hatası"));
+    await h.waitFor(() => !forced["/api/extract"].length, "the next read fails", 4000);
+    await page.waitForTimeout(100);
+    assert.equal(await extractStatus.count(), 1, "a failed read keeps the job shown");
+    finish("tamam", { sonuc: "Dizi.S01" });
+    await page.getByTestId("note").filter({ hasText: "Dizi.S01 klasörüne çıkarıldı." }).waitFor();
+    assert.equal(await failure.count(), 0, "the end clears the refusal");
+    await row(page, "Dizi.S01").waitFor();
+    expectedFailures = [];
+    await page.context().close();
+    trash = trash.filter((t) => t.name !== STAGING);
+
     // ================= the text editor: CodeMirror under the CSP, save with the version, the leave guard
     page = await open();
-    await page.goto(url("#/dosyalar?sekme=srv"));
+    await page.goto(url("#/dosyalar"));
     await row(page, "ayar.yml").getByRole("button", { name: "ayar.yml", exact: true }).click();
     let sheet = page.getByRole("dialog", { name: "ayar.yml" });
     await sheet.locator("[data-testid=editor-box] .cm-content").waitFor();
@@ -781,7 +920,7 @@ async function drop(page, files, type = "drop") {
     await page.waitForFunction(() => new URLSearchParams(location.hash.split("?")[1]).get("dosya") === "a.txt");
     assert.equal((await queryOf(page)).get("yol"), "Cep", "the sheet held the address");
     await sheet.getByTestId("discard").click();
-    await page.waitForFunction(() => location.hash === "#/dosyalar?sekme=srv");
+    await page.waitForFunction(() => location.hash === "#/dosyalar");
     await sheet.waitFor({ state: "detached" });
     await row(page, "Belgeler").getByRole("button", { name: "Belgeler", exact: true }).click();
     await folder(page, "Belgeler");
@@ -794,7 +933,7 @@ async function drop(page, files, type = "drop") {
     assert.equal(await sheet.getByTestId("editor-download").getAttribute("href"), "/api/download?path=Belgeler%2Fbaskasi.conf");
     await sheet.getByTestId("editor-close").click();
     await sheet.waitFor({ state: "detached" });
-    await page.goto(url("#/dosyalar?sekme=srv&dosya=b%C3%BCy%C3%BCk.log"));
+    await page.goto(url("#/dosyalar?dosya=b%C3%BCy%C3%BCk.log"));
     sheet = page.getByRole("dialog", { name: "büyük.log" });
     await sheet.getByTestId("read-only").filter({ hasText: "Dosya büyük: yalnız ilk bölümü salt okunur gösteriliyor." }).waitFor();
     await shot(page, "1440-light-salt-okunur.png");
@@ -813,7 +952,7 @@ async function drop(page, files, type = "drop") {
     expectedFailures = ["duzenleyici.js"];
     page = await open();
     await page.route("**/duzenleyici.js", (r) => r.fulfill({ status: 404, body: "yok" }));
-    await page.goto(url("#/dosyalar?sekme=srv&dosya=ayar.yml"));
+    await page.goto(url("#/dosyalar?dosya=ayar.yml"));
     sheet = page.getByRole("dialog", { name: "ayar.yml" });
     await sheet.getByTestId("read-only").filter({ hasText: "Düzenleyici yüklenemedi; dosya salt okunur gösteriliyor." }).waitFor();
     assert.equal(await sheet.getByTestId("save").count(), 0);
@@ -830,8 +969,8 @@ async function drop(page, files, type = "drop") {
     assert.deepEqual(await trashCard.locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.dataset.oge)), ["notlar-eski.txt", "ayar.yml", "Tatil", "(bozuk kayıt)"]);
     assert.equal(await page.getByTestId("trash-summary").innerText(), `4 öge · ${bytes(trash.reduce((s, t) => s + (t.size ?? 0), 0))}`);
     assert.equal((await trow("Tatil").locator(".files-marks").innerText()).replace(/\s+/g, " "), "Nereden: /srv/Belgeler 1 öge");
-    assert.equal(await trow("Tatil").getByRole("link", { name: "/srv/Belgeler" }).getAttribute("href"), "#/dosyalar?sekme=srv&yol=Belgeler");
-    assert.equal(await trow("ayar.yml").getByRole("link", { name: "/srv" }).getAttribute("href"), "#/dosyalar?sekme=srv");
+    assert.equal(await trow("Tatil").getByRole("link", { name: "/srv/Belgeler" }).getAttribute("href"), "#/dosyalar?yol=Belgeler");
+    assert.equal(await trow("ayar.yml").getByRole("link", { name: "/srv" }).getAttribute("href"), "#/dosyalar");
     assert.equal(await trow("Tatil").locator(".files-date").innerText(), when(NOW - 4 * DAY));
     assert.equal(await trow("(bozuk kayıt)").locator(".files-marks").innerText().then((t) => t.replace(/\s+/g, " ")), "Nereden: bilinmiyor Bozuk kayıt; yalnız kalıcı silinir");
     assert.equal(await trow("(bozuk kayıt)").getByRole("button", { name: /^Geri yükle/ }).count(), 0);
@@ -879,135 +1018,18 @@ async function drop(page, files, type = "drop") {
     await page.context().close();
     makeTrash();
 
-    // ================= Sistem dosyaları: the same browser as root, the typed name, the root-save warning
-    page = await open();
-    await page.goto(url("#/dosyalar?sekme=srv&yol=Filmler"));
-    await row(page, "2024").waitFor();
-    await page.getByRole("tablist", { name: "Dosyalar bölümleri" }).getByRole("tab", { name: "Sistem dosyaları" }).click();
-    await page.getByTestId("root-warning").waitFor();
-    assert.equal((await queryOf(page)).get("yol"), null, "the other tab's folder stays behind");
-    await row(page, "etc").waitFor();
-    assert.equal(gets("/api/sistem/list").filter((r) => r.query.includes("Filmler")).length, 0, "Sistem dosyaları never opened /Filmler");
-    assert.equal(await page.getByTestId("root-warning").innerText(),
-      "Root olarak çalışır. Sunucunun bütün dosyaları burada değiştirilebilir ve silinebilir; çöp kutusu yoktur, silinen geri gelmez.");
-    assert.deepEqual(await names(page), ["boot", "etc", "srv", "tmp", "vmlinuz"]);
-    assert.equal(await page.getByTestId("folder-title").innerText(), "/");
-    assert.equal(await row(page, "vmlinuz").locator(".files-name .cell-note").innerText(), "Sembolik bağlantı");
-    assert.deepEqual(await row(page, "vmlinuz").locator(".files-row-actions [data-eylem]").evaluateAll((els) => els.map((e) => e.dataset.eylem)), ["adlandir", "tasi", "sil"]);
-    assert.equal(await page.getByTestId("list").locator('[data-eylem="paylas"], [data-eylem="paylasim-yonet"], [data-eylem="cop"]').count(), 0, "no shares and no trash");
-    await shot(page, "1440-light-sistem.png", true);
-    // Several items: "onayla"; the server refuses a mount point.
-    await row(page, "boot").getByLabel("Seç: boot").check();
-    await row(page, "tmp").getByLabel("Seç: tmp").check();
-    await page.getByTestId("sel-remove").click();
-    dialog = page.getByRole("dialog", { name: "2 öge kalıcı silinsin mi?" });
-    assert.deepEqual(await dialog.locator(".modal-list li").allInnerTexts().then((l) => l.slice(0, 2)),
-      ["Geri alınamaz; Sistem dosyalarında çöp kutusu yoktur.", "Root olarak silinir; sistemin kendi dosyaları da silinebilir."]);
-    await dialog.getByLabel("Onaylamak için onayla yazın").fill("onayla");
-    expectedFailures = ["/api/sistem/delete"];
-    await dialog.getByTestId("remove-go").click();
-    await dialog.getByTestId("remove-error").filter({ hasText: "“boot” bir bağlama noktası ya da içinde bağlı bir disk var; silinmez" }).waitFor();
-    expectedFailures = [];
-    assert.deepEqual(lastPost("/api/sistem/delete"), { path: "", names: ["boot", "tmp"], confirm: "onayla" });
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
-    await page.getByTestId("sel-clear").click();
-    // One item: its own name is the word, exactly what the request carries.
-    await row(page, "etc").getByRole("button", { name: "etc", exact: true }).click();
-    await folder(page, "etc");
-    await row(page, "hosts").getByRole("button", { name: "Kalıcı sil: hosts" }).click();
-    dialog = page.getByRole("dialog", { name: "“hosts” kalıcı silinsin mi?" });
-    assert.equal(await dialog.locator(".modal-desc").innerText(), "/etc/hosts");
-    const word = dialog.getByLabel("Onaylamak için hosts yazın");
-    await word.fill("onayla");
-    assert(await dialog.getByTestId("remove-go").isDisabled());
-    await word.fill("hosts");
-    await shot(page, "1440-light-sistem-sil.png");
-    await dialog.getByTestId("remove-go").click();
-    await dialog.waitFor({ state: "detached" });
-    assert.deepEqual(lastPost("/api/sistem/delete"), { path: "etc", names: ["hosts"], confirm: "hosts" });
-    await row(page, "hosts").waitFor({ state: "detached" });
-    assert.equal(await page.getByTestId("note").innerText(), "“hosts” kalıcı silindi.");
-    // The editor saves as root and says so.
-    await row(page, "ssh").getByRole("button", { name: "ssh", exact: true }).click();
-    await folder(page, "etc/ssh");
-    assert.deepEqual(await crumbs(page), ["/", "etc", "ssh"]);
-    await row(page, "sshd_config").getByRole("button", { name: "sshd_config", exact: true }).click();
-    sheet = page.getByRole("dialog", { name: "sshd_config" });
-    await sheet.locator(".cm-content").waitFor();
-    assert.equal(await sheet.getByTestId("root-save").innerText(), "Root olarak kaydedilir. Dosyanın sahibi ve izinleri korunur; önceki içerik geri alınamaz.");
-    assert.equal(await sheet.getByTestId("language").innerText(), "Yapılandırma");
-    await page.locator(".cm-content").click();
-    await page.keyboard.press("Control+End");
-    await page.keyboard.type("X11Forwarding no\n");
-    await sheet.getByTestId("save").click();
-    await sheet.getByTestId("saved").waitFor();
-    assert.deepEqual(lastPost("/api/sistem/text/save"), { path: "etc/ssh/sshd_config", text: "Port 22\nPermitRootLogin no\nX11Forwarding no\n", encoding: "utf-8", version: SHA("d") });
-    await shot(page, "1440-light-sistem-duzenleyici.png");
-    await sheet.getByTestId("editor-close").click();
-    await sheet.waitFor({ state: "detached" });
-    // Upload, new folder and move go to the root backend's paths.
-    await page.getByTestId("crumbs").getByRole("button", { name: "/", exact: true }).click();
-    await folder(page, "");
-    await row(page, "tmp").getByRole("button", { name: "tmp", exact: true }).click();
-    await folder(page, "tmp");
-    await page.getByTestId("upload-input").setInputFiles([{ name: "not.txt", mimeType: "text/plain", buffer: Buffer.from("kök") }]);
-    await row(page, "not.txt").waitFor();
-    assert.deepEqual(h.requests.filter((r) => r.path === "/api/sistem/upload").map((r) => [r.query, r.body]), [["?path=tmp&name=not.txt", { size: 4, text: "kök" }]]);
-    await row(page, "not.txt").getByRole("button", { name: "Taşı: not.txt" }).click();
-    dialog = page.getByRole("dialog", { name: "“not.txt” taşı" });
-    await dialog.getByTestId("move-up").click();
-    await dialog.getByRole("button", { name: "srv içine gir" }).click();
-    await dialog.getByTestId("move-where").filter({ hasText: /^srv$/ }).waitFor();
-    await dialog.getByTestId("move-go").click();
-    await dialog.waitFor({ state: "detached" });
-    assert.deepEqual(lastPost("/api/sistem/move"), { path: "tmp", names: ["not.txt"], to: "srv" });
-    assert(gets("/api/sistem/list").some((r) => r.query === "?path=&dirs=1"));
-    assert(posts("/api/move").every((b) => b.path !== "tmp"), "nothing went to the user area's backend");
-    await page.context().close();
-
-    // The root backend refuses (not another Tailscale device, the internet name): the tab says why.
-    expectedFailures = ["/api/sistem/state"];
-    force("/api/sistem/state", fail(403, "Sistem görünümü yalnız başka bir Tailscale cihazından kullanılır"));
-    page = await open();
-    const listsBefore = gets("/api/sistem/list").length;
-    await page.goto(url("#/dosyalar?sekme=sistem"));
-    const refused = page.getByTestId("system-refused");
-    await refused.waitFor();
-    assert.equal(await refused.locator(".empty-title").innerText(), "Sistem dosyaları yalnız Tailscale'den açılır");
-    assert.equal(await refused.locator(".empty-text").innerText(),
-      "Sistem görünümü yalnız başka bir Tailscale cihazından kullanılır. Bu görünüm sunucunun bütün dosyalarını root olarak açar; yalnız başka bir Tailscale cihazından, Konsol'un tailnet adresiyle kullanılır.");
-    assert.equal(gets("/api/sistem/list").length, listsBefore, "nothing is listed after a refusal");
-    await shot(page, "1440-light-sistem-red.png");
-    force("/api/sistem/state", fail(404, "bulunamadı"));
-    await page.reload();
-    await refused.waitFor();
-    await page.context().close();
-    expectedFailures = [];
-    // On the internet name (HTTPS) the tab is not offered at all (the page polls there: no event stream).
-    expectedFailures = ["/api/konsol/olaylar"];
-    page = await h.newHttpsPage("panel.example.org", { timezoneId: TZ });
-    await page.goto("https://panel.example.org/#/dosyalar?sekme=sistem");
-    await page.getByTestId("depolama").waitFor();
-    await page.getByTestId("app-data").locator('[data-uygulama="galeri"]').waitFor();
-    assert.equal(await page.getByTestId("app-data").locator('[data-uygulama="galeri"] .appdata-path').evaluate((el) => el.tagName), "SPAN",
-      "no way into Sistem dosyaları over the internet");
-    assert.deepEqual(await page.getByRole("tablist", { name: "Dosyalar bölümleri" }).getByRole("tab").allInnerTexts(),
-      ["Depolama", "Sunucu klasörleri", "Çöp kutusu", "Paylaşımlar"]);
-    await page.context().close();
-    expectedFailures = [];
 
     // ================= 1440, 390 and 320 in both themes: no style attribute, no horizontal scroll
     srv = makeSrv();
-    sys = makeSys();
+    job = { ...IDLE };
     const VIEWS = [
-      ["depolama", "#/dosyalar", "[data-testid=folders] tbody tr"],
-      ["srv", "#/dosyalar?sekme=srv", "[data-testid=list] tbody tr"],
-      ["srv-belgeler", "#/dosyalar?sekme=srv&yol=Belgeler", "[data-testid=list] tbody tr"],
+      ["srv", "#/dosyalar", "[data-testid=list] tbody tr"],
+      ["srv-belgeler", "#/dosyalar?yol=Belgeler", "[data-testid=list] tbody tr"],
+      ["srv-indirilenler", "#/dosyalar?yol=indirilenler", "[data-testid=list] tbody tr"],
       ["cop", "#/dosyalar?sekme=cop", "[data-testid=trash] tbody tr"],
-      ["sistem", "#/dosyalar?sekme=sistem&yol=etc", "[data-testid=list] tbody tr"],
-      ["duzenleyici", "#/dosyalar?sekme=srv&dosya=ayar.yml", ".cm-content"],
-      ["salt-okunur", "#/dosyalar?sekme=srv&dosya=b%C3%BCy%C3%BCk.log", "[data-testid=text-view]"],
+      ["depolama", "#/dosyalar?sekme=depolama", "[data-testid=folders] tbody tr"],
+      ["duzenleyici", "#/dosyalar?dosya=ayar.yml", ".cm-content"],
+      ["salt-okunur", "#/dosyalar?dosya=b%C3%BCy%C3%BCk.log", "[data-testid=text-view]"],
     ];
     for (const colorScheme of ["light", "dark"]) {
       for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true], [320, 640, true]]) {
@@ -1020,8 +1042,36 @@ async function drop(page, files, type = "drop") {
           assert(await noHorizontalScroll(page), `no horizontal scroll: ${width} ${colorScheme} ${name}`);
           await shot(page, `${width}-${colorScheme}-${name}.png`, !["duzenleyici", "salt-okunur"].includes(name));
         }
+        // "Buraya çıkar" with the longest name: a refusal with a long reason, then the job running.
+        await page.goto(url("#/dosyalar?yol=indirilenler"));
+        await row(page, LONG_RAR).waitFor();
+        expectedFailures = ["/api/extract"];
+        force("/api/extract", fail(422, "arşivi açmak için ayrılan bellek yetmedi (sözlüğü çok büyük)"));
+        await row(page, LONG_RAR).getByRole("button", { name: `Buraya çıkar: ${LONG_RAR}` }).click();
+        await page.getByTestId("failure").filter({ hasText: "ayrılan bellek yetmedi" }).waitFor();
+        await settle(page);
+        assert(await fits(page.getByTestId("failure")), `the long refusal wraps: ${width} ${colorScheme}`);
+        assert(await page.getByTestId("failure").evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          const top = document.querySelector(".mobile-top")?.getBoundingClientRect().bottom ?? 0;
+          const bottom = document.querySelector(".bottom-bar")?.getBoundingClientRect().top || innerHeight;
+          return r.top >= top && r.bottom <= bottom;
+        }), `the refusal of a row far down is brought into view, clear of the phone's bars: ${width} ${colorScheme}`);
+        assert(await noHorizontalScroll(page), `refusal: ${width} ${colorScheme}`);
+        await noStyles(page, `${width} ${colorScheme} refusal`);
+        await shot(page, `${width}-${colorScheme}-cikar-red.png`);
+        expectedFailures = [];
+        await row(page, LONG_RAR).getByRole("button", { name: `Buraya çıkar: ${LONG_RAR}` }).click();
+        await page.getByTestId("extract-status").waitFor();
+        await settle(page);
+        assert(await fits(page.getByTestId("extract-status")), `the status line wraps: ${width} ${colorScheme}`);
+        assert(await noHorizontalScroll(page), `running: ${width} ${colorScheme}`);
+        await shot(page, `${width}-${colorScheme}-cikariliyor.png`);
+        finish("hata", { mesaj: "arşiv çıkarılamadı" });
+        await page.getByTestId("extract-status").waitFor({ state: "detached" });
+        job = { ...IDLE };
         // The move dialog and a selection on this width.
-        await page.goto(url("#/dosyalar?sekme=srv"));
+        await page.goto(url("#/dosyalar"));
         await row(page, "Belgeler").waitFor();
         await row(page, "ayar.yml").getByLabel("Seç: ayar.yml").check();
         await settle(page);
@@ -1043,21 +1093,20 @@ async function drop(page, files, type = "drop") {
     }
 
     assert.deepEqual(h.errors, []);
-    console.log("PASS: Konsol phase 4b Dosyalar under the production CSP — Depolama (the disk with what the user area holds and its mount, " +
-      "the trash in short with its link, Uygulama verileri (each application's folder with its size, its folders largest first with their " +
-      "mounts or none, a walk out of time with its reason, when it was measured, Yeniden ölç with ?yenile=1, the way into Sistem dosyaları on " +
-      "the tailnet only, no application, a failed read), the top folders in Turkish order with size, count and who uses them: applications' /srv mounts with " +
-      "their access and service target, a bind of the whole user area for every folder, folder shares, binds outside the listed folders, a failed " +
-      "read), Sunucu klasörleri (order with numbers, sizes and times, share marks, Paylaş / Paylaşımı yönet links with yeni= and paylasim=, " +
-      "the filter with Turkish case rules in ara=, ticks on every row and Tümünü seç, folders as history entries, a folder that cannot be " +
-      "opened, uploads from the picker with a skipped name, the queue one at a time with progress, cancel waiting and running uploads, " +
-      "a refusal, a drop, the leave guard, download, new folder, rename, move with dirs=1 and its blocks, trash), the editor (the real " +
-      "CodeMirror bundle, YAML, the position, Ctrl+S and Kaydet with the returned version, a 409 with Yeniden aç, another encoding, " +
-      "Kapat / Esc / Back with unsaved changes, read-only files, a binary refused, the bundle failing to load), Çöp kutusu (restore with " +
-      "a numbered name, a broken record, " +
-      "a refusal, permanent delete and empty with the typed word), Sistem dosyaları (root warning, no trash or shares, the typed name, a " +
-      "mount point refused, the root-save warning, upload and move on /api/sistem/*, the tab's own folder, the tailnet-only refusal, no tab " +
-      "over HTTPS), 1440/390/320 in light and dark. Screenshots: " + h.shots);
+    console.log("PASS: Konsol Dosyalar under the production CSP — the tabs (Sunucu klasörleri first, Çöp kutusu, Paylaşımlar, Depolama), the " +
+      "head's Geri and Genel, Depolama (the disk with what the user area holds and its mount, the trash in short with its link, the top " +
+      "folders in Turkish order with size, count and the folder shares that use them or a share inside them, a share whose folder is not " +
+      "listed, a failed read, the registry's own error line), Sunucu klasörleri (order with numbers, sizes and times, share marks, Paylaş / " +
+      "Paylaşımı yönet links with yeni= and paylasim=, the filter with Turkish case rules in ara=, ticks on every row and Tümünü seç, folders " +
+      "as history entries, a folder that cannot be opened, uploads from the picker with a skipped name, the queue one at a time with " +
+      "progress, cancel waiting and running uploads, a refusal, a drop, the leave guard, download, new folder, rename, move with dirs=1 and " +
+      "its blocks, trash), Buraya çıkar (only on .rar files, the server's 400/404/422/507/503 refusals and a long one wrapping, running → " +
+      "done in the archive's folder with the working folder left out, the list read again, the note and the offer to open the result, " +
+      "polling only while it runs, running → failed seen from another folder, a job already running on load, a restart leaving its working " +
+      "folder listed and trashable, 409 reading the running job, a failed read retried), the editor (the real CodeMirror bundle, YAML, the " +
+      "position, Ctrl+S and Kaydet with the returned version, a 409 with Yeniden aç, another encoding, Kapat / Esc / Back with unsaved " +
+      "changes, read-only files, a binary refused, the bundle failing to load), Çöp kutusu (restore with a numbered name, a broken record, " +
+      "a refusal, permanent delete and empty with the typed word), 1440/390/320 in light and dark. Screenshots: " + h.shots);
   } finally {
     await h.stop();
   }

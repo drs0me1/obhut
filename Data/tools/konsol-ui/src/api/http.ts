@@ -1,8 +1,6 @@
-// Requests to Konsol's root backend. Every /api/* request carries X-Konsol (the CSRF rule, DD-147/180)
-// and the session cookie; nothing is cached. A 401 marked `giris` means the internet session ended: the
-// browser goes to the sign-in page, which returns to this interface and the same view afterwards
-// (DD-194, DD-205, DD-259; Konsol is at / since DD-267). Any other failure, a 401 without the mark among them (a wrong
-// current password), is an ApiError carrying the backend's own message.
+// Requests to Konsol's root backend. Every /api/* request carries X-Konsol (the CSRF rule, DD-147/180); nothing is
+// cached. Konsol is reached only over the tailnet (Caddy answers 403 elsewhere), so there is no sign-in: any
+// failure is an ApiError carrying the backend's own message.
 import type { Hata } from "./sema";
 
 export class ApiError extends Error {
@@ -12,14 +10,6 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
   }
-}
-
-let leaving = false;
-
-export function goToSignIn(): void {
-  if (leaving) return;
-  leaving = true;
-  location.replace("/giris.html" + (location.hash.startsWith("#/") ? location.hash : ""));
 }
 
 export const KONSOL_HEADERS: Readonly<Record<string, string>> = Object.freeze({ "X-Konsol": "1" });
@@ -34,15 +24,11 @@ async function failure(res: Response): Promise<ApiError> {
   } catch {
     body = null;
   }
-  if (res.status === 401 && (!isHata(body) || body.giris === true)) {
-    goToSignIn();
-    return new ApiError(401, "Oturum gerekli; yeniden giriş yapın.");
-  }
   return new ApiError(res.status, isHata(body) ? body.error : `Sunucu yanıtı: HTTP ${res.status}`);
 }
 
 async function reply(res: Response): Promise<unknown> {
-  if (!res.ok || res.status === 401) throw await failure(res);
+  if (!res.ok) throw await failure(res);
   try {
     return await res.json();
   } catch {

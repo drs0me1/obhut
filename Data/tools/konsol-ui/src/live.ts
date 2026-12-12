@@ -2,29 +2,23 @@
 // answers; a failed read keeps the last known value. The event stream (api/olaylar.ts) pushes resources,
 // health, running jobs and the pending settings change. When the stream is unavailable (404, 503, no
 // ReadableStream) or keeps failing, the same data is polled: resources every 10 s, health every 60 s, jobs
-// and the pending change every 5 s. Applications, the update check and Erişim's warnings are read every
-// 60 s in both modes, and again whenever a job starts or ends. Hidden pages do not poll. Erişim's whole read
-// model is kept (its page and the warnings everywhere); `ayarSurumu` rises whenever the saved settings may
-// have changed (a change committed, confirmed or rolled back), so pages that show them read them again.
-// DD-294: the stream's "podman" topic says Podman's state changed (its own event stream, followed on the
-// server); `podmanSurumu` rises then, the application list is read again and Podman's pages read theirs.
+// and the pending change every 5 s. The update check is read every 60 s in both modes, and again whenever an
+// update job starts or ends. Hidden pages do not poll. `ayarSurumu` rises whenever the saved settings may have
+// changed (a change committed, confirmed or rolled back), so pages that show them read them again.
 import { computed, reactive } from "vue";
 import {
   YOLLAR,
   type Bekleyen,
   type BekleyenDegisiklik,
-  type Erisim,
   type Guncelleme,
   type Islem,
   type Islemler,
   type Kaynaklar,
   type Saglik,
   type SaglikDurumu,
-  type Uygulamalar,
-  type Uyari,
 } from "./api/sema";
 import { getJson } from "./api/http";
-import { cleanApp, isApp } from "./api/konsol";
+import { isObject, isText } from "./api/konsol";
 import { openEvents } from "./api/olaylar";
 
 export type Connection = "baslangic" | "canli" | "yeniden" | "yoklama";
@@ -40,36 +34,21 @@ export const live = reactive({
   bekleyen: undefined as BekleyenDegisiklik | null | undefined,
   /** Date.now() when bekleyen.seconds was read; the banner counts down from there. */
   bekleyenAt: 0,
-  /** Applications (DD-271): each from its record, with its live state. */
-  uygulamalar: null as Uygulamalar | null,
   guncelleme: null as Guncelleme | null,
-  /** Erişim's warnings; null while unknown. */
-  uyarilar: null as Uyari[] | null,
-  /** Erişim's read model (DD-259): every service's four cells, the summaries and the warnings. */
-  erisim: null as Erisim | null,
   /** Rises when the saved settings may have changed; pages that show settings read them again. */
   ayarSurumu: 0,
-  /** Rises when Podman's state changed (DD-294); Podman's pages read their containers again. */
-  podmanSurumu: 0,
-  /** Whether the server follows Podman's events now (otherwise its mark changes every 10 s). */
-  podmanCanli: false,
   connection: "baslangic" as Connection,
 });
 
-type Key = "kaynaklar" | "saglik" | "islemler" | "bekleyen" | "uygulamalar" | "guncelleme" | "erisim";
+type Key = "kaynaklar" | "saglik" | "islemler" | "bekleyen" | "guncelleme";
 
 const PATHS: Record<Key, string> = {
   kaynaklar: YOLLAR.kaynaklar,
   saglik: YOLLAR.saglik,
   islemler: YOLLAR.etkinlik,
   bekleyen: YOLLAR.bekleyen,
-  uygulamalar: YOLLAR.uygulamalar,
   guncelleme: YOLLAR.guncelleme,
-  erisim: YOLLAR.erisim,
 };
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === "string";
 
 function isJob(v: unknown): v is Islem {
   return isObject(v) && isText(v.id) && isText(v.ad) && isText(v.tur) && isText(v.durum);
@@ -98,10 +77,9 @@ const apply: Record<Key, (data: unknown) => void> = {
     if (!isObject(data) || !Array.isArray(data.items)) return;
     const items = (data as unknown as Islemler).items.filter(isJob);
     live.islemler = items;
-    // A job that started, ended or failed may change the application list, the version or health.
+    // A job that started, ended or failed may change the version or health.
     const signature = items.map((j) => `${j.tur}:${j.id}:${j.durum}`).sort().join("|");
     if (jobSignature !== null && signature !== jobSignature) {
-      void refresh("uygulamalar", true);
       if (/(^|\|)guncelleme:/.test(signature + "|" + jobSignature)) void refresh("guncelleme", true);
       if (/(^|\|)onarim:/.test(signature + "|" + jobSignature)) void refresh("saglik", true);
     }
@@ -112,37 +90,13 @@ const apply: Record<Key, (data: unknown) => void> = {
     const value = (data as unknown as Bekleyen).bekleyen;
     setPending(isObject(value) && isText(value.phase) ? value : null);
   },
-  uygulamalar(data) {
-    if (!isObject(data) || !Array.isArray(data.items)) return;
-    const value = data as unknown as Uygulamalar;
-    live.uygulamalar = {
-      ...value,
-      items: value.items.filter(isApp).map(cleanApp),
-      hatalar: Array.isArray(value.hatalar) ? value.hatalar.filter(isText) : [],
-    };
-  },
   guncelleme(data) {
     if (isObject(data)) live.guncelleme = data as unknown as Guncelleme;
-  },
-  erisim(data) {
-    if (isObject(data) && Array.isArray(data.uyarilar)) {
-      const value = data as unknown as Erisim;
-      const uyarilar = value.uyarilar.filter((u): u is Uyari => isObject(u) && isText(u.metin));
-      live.uyarilar = uyarilar;
-      if (Array.isArray(value.hizmetler) && isObject(value.ozet)) {
-        live.erisim = {
-          ...value,
-          uyarilar,
-          hizmetler: value.hizmetler.filter((h) => isObject(h) && isText(h.id) && isText(h.ad) && ["yerel", "tailscale", "wireguard", "internet"].every((k) => isObject(h[k]))),
-          hatalar: Array.isArray(value.hatalar) ? value.hatalar.filter(isText) : [],
-        };
-      }
-    }
   },
 };
 
 // A read that started before a newer stream event arrived must not overwrite it.
-const generation: Record<Key, number> = { kaynaklar: 0, saglik: 0, islemler: 0, bekleyen: 0, uygulamalar: 0, guncelleme: 0, erisim: 0 };
+const generation: Record<Key, number> = { kaynaklar: 0, saglik: 0, islemler: 0, bekleyen: 0, guncelleme: 0 };
 const inflight = new Set<Key>();
 // A read asked for because something changed (a job started or ended) while the same read is under way
 // runs once more when it ends, so it cannot miss the change; a timer's read is simply skipped.
@@ -166,16 +120,6 @@ async function refresh(key: Key, changed = false): Promise<void> {
   }
 }
 
-/** Reads the application list now (a page opened, or an operation was started from it). */
-export function refreshApps(): Promise<void> {
-  return refresh("uygulamalar", true);
-}
-
-/** Reads Erişim's read model now (its page opened, or a publication changed). */
-export function refreshAccess(): Promise<void> {
-  return refresh("erisim", true);
-}
-
 /** The pending settings change as the server or an apply reply reported it. Its end (confirmed, rolled
     back or discarded) means the saved settings may differ from what a page shows. */
 export function setPending(value: BekleyenDegisiklik | null): void {
@@ -189,11 +133,10 @@ export function setPending(value: BekleyenDegisiklik | null): void {
 /** Something changed the saved settings (a change committed at once, or a pending one ended). */
 export function settingsChanged(): void {
   live.ayarSurumu += 1;
-  void refresh("erisim", true);
 }
 
 // Timers: the slow reads run always; the fast ones only while the stream is not delivering.
-const ALWAYS: [Key, number][] = [["uygulamalar", 60000], ["guncelleme", 60000], ["erisim", 60000]];
+const ALWAYS: [Key, number][] = [["guncelleme", 60000]];
 const FALLBACK: [Key, number][] = [["kaynaklar", 10000], ["saglik", 60000], ["islemler", 5000], ["bekleyen", 5000]];
 const timers = new Map<Key, number>();
 let polling: "" | "yok" | "kopuk" = "";
@@ -230,18 +173,6 @@ function stopPolling(): void {
 }
 
 const STREAM_KEYS = new Set<string>(["kaynaklar", "saglik", "islemler", "bekleyen"]);
-let podmanMark: string | null = null;
-
-/** The "podman" topic (DD-294): a changed mark means Podman's state changed. */
-function podmanChanged(data: unknown): void {
-  if (!isObject(data) || !isText(data.surum)) return;
-  live.podmanCanli = data.canli === true;
-  if (podmanMark !== null && data.surum !== podmanMark) {
-    live.podmanSurumu += 1;
-    void refresh("uygulamalar", true);
-  }
-  podmanMark = data.surum;
-}
 // Consecutive stream failures after which the page polls while the stream keeps retrying.
 const FAILURES_BEFORE_POLLING = 3;
 
@@ -263,7 +194,6 @@ export function startLive(): void {
       if (!polling) live.connection = "canli";
     },
     event(name, data) {
-      if (name === "podman") return podmanChanged(data);
       if (!STREAM_KEYS.has(name)) return;
       const key = name as Key;
       generation[key] += 1;
@@ -296,9 +226,6 @@ export const health = computed(() => {
   }
   return { danger, warning };
 });
-
-/** The applications the operator manages; null while unknown. */
-export const apps = computed(() => live.uygulamalar?.items ?? null);
 
 export const runningJobs = computed(() => (live.islemler ?? []).filter((j) => j.durum === "calisiyor"));
 export const finishedJobs = computed(() => (live.islemler ?? []).filter((j) => j.durum !== "calisiyor"));

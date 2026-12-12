@@ -1,5 +1,4 @@
-/* Phase 4b: Dosyalar (DD-258, DD-267) — Depolama, the folder browser of Sunucu klasörleri and Sistem dosyaları
-   (a table on wide containers, rows as small cards on narrow ones), the upload queue, the move dialog, the
+/* Phase 4b: Dosyalar (DD-258, DD-267) — Depolama, the folder browser of Sunucu klasörleri (a table on wide containers, rows as small cards on narrow ones), the upload queue, the move dialog, the
    text editor's wide sheet (CodeMirror, DD-249) and Çöp kutusu. Shared pieces are in ui.css and pages.css;
    colours only from tokens.css, the editor's syntax colours included. */
 
@@ -15,8 +14,7 @@
   min-width: 0;
 }
 
-.files-tab > .card,
-.files-storage-top > .card {
+.files-tab > .card {
   padding: 18px 20px;
   border-radius: var(--r-lg);
 }
@@ -829,8 +827,7 @@
 }
 
 @media (max-width: 760px) {
-  .files-tab > .card,
-  .files-storage-top > .card {
+  .files-tab > .card {
     padding: 16px;
   }
 
@@ -856,13 +853,6 @@
   .files-editor-pos {
     margin-left: 0;
   }
-}
-
-/* ---- Depolama */
-.files-storage-top {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 14px;
 }
 
 .files-folder-link {
@@ -910,59 +900,4 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-/* Uygulama verileri (K7): each application's own folder, its folders with their sizes and mounts */
-.appdata-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.appdata {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.appdata:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.appdata-head,
-.appdata-folder {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.appdata-path {
-  width: fit-content;
-  max-width: 100%;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.appdata-folders {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.appdata-folders li {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.appdata-folder {
-  font-size: 13.5px;
 }

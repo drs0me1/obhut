@@ -478,7 +478,7 @@ class Manager:
             patterns = [r"(?m)^(interface-name=[^,\n]+\.)" + old + r"(?=,)",
                         r"(?m)^(local=/)" + old + r"(?=/$)",
                         r"(?m)^(http://[a-z0-9.-]+\.)" + old + r"(?=[:\s,{]|$)",
-                        # DD-195: the shared Konsol routes name the backends' Host.
+                        # Caddy pins the backends' Host (DD-180).
                         r"(?m)^(\t+header_up Host panel\.)" + old + r"$",
                         r"(--domain=)" + old + r"(?=\s|$)"]
             for pattern in patterns:

@@ -1,5 +1,5 @@
 /* The shell's layout (DD-258): a 248 px sidebar and the page on wide screens; at 760 px and below a compact
-   top bar, the page and a bottom bar. Dialogs: the command palette, İşlemler (a side drawer) and the menu sheet. */
+   top bar, the page and a bottom bar. Dialogs: the command palette and İşlemler (a side drawer). */
 
 .app {
   display: flex;
@@ -82,14 +82,14 @@
 }
 
 .nav-item:hover {
-  background: var(--hover);
+  background: var(--fill);
   color: var(--ink);
 }
 
 .nav-item[aria-current="page"],
 .nav-item[aria-current="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--surface);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -98,19 +98,12 @@
   min-width: 0;
 }
 
-.nav-divider {
-  height: 1px;
-  margin: 0 10px;
-  background: var(--line);
-}
-
 .side-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin: -6px 10px 0;
   padding: 12px 14px;
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--muted);
@@ -242,7 +235,7 @@
   margin-bottom: 24px;
 }
 
-/* "Geri" and "Genel Bakış", then the title (or the trail); on a narrow screen the title goes under them. The
+/* "Geri" and "İndirme", then the title; on a narrow screen the title goes under them. The
    block takes the head's width before the tools, so a short title does not fold under the buttons. */
 .page-title {
   display: flex;
@@ -253,14 +246,14 @@
   min-width: 0;
 }
 
-.page-title > .trail,
 .page-title-text {
   flex: 1 1 220px;
 }
 
 .page-title h1 {
-  font-size: 30px;
-  letter-spacing: -0.01em;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .page-title h1:focus {
@@ -307,7 +300,7 @@
   max-width: 100%;
   min-height: var(--tap);
   padding: 0 12px 0 14px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--muted);
@@ -317,7 +310,7 @@
 }
 
 .search-field:hover {
-  border-color: var(--line-button);
+  border-color: var(--line-strong);
 }
 
 .search-text {
@@ -362,8 +355,7 @@
 
 .chip-unknown,
 .chip-unknown:hover {
-  border-color: var(--line-strong);
-  background: var(--surface);
+  background: var(--fill);
   color: var(--muted);
 }
 
@@ -373,17 +365,18 @@
   gap: 8px;
   min-height: var(--tap);
   padding: 0 14px;
-  border: 1px solid var(--line-strong);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--ink-2);
+  background: var(--fill);
+  color: var(--accent);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .tool-btn:hover {
-  background: var(--hover);
+  background: var(--fill-strong);
+  color: var(--accent-strong);
 }
 
 .count {
@@ -475,36 +468,6 @@
   color: var(--ink);
   font-family: var(--font-mono);
   font-weight: 600;
-}
-
-/* ---- segmented choice (one of a few, as radios) */
-.segmented {
-  display: inline-flex;
-  gap: 4px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 4px;
-  border-radius: var(--r-md);
-  background: var(--sunken);
-}
-
-.segment {
-  min-height: var(--tap);
-  padding: 0 16px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.segment[aria-checked="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: var(--shadow-raised);
 }
 
 /* ---- dialogs */
@@ -745,39 +708,6 @@
   font-size: 14px;
 }
 
-.sheet {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  max-height: calc(100% - 40px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px 14px calc(20px + env(safe-area-inset-bottom));
-  border-radius: var(--r-xl) var(--r-xl) 0 0;
-  background: var(--ground);
-  box-shadow: var(--shadow-pop);
-}
-
-.sheet-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: var(--tap);
-}
-
-.sheet-grip {
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--line-button);
-  transform: translateX(-50%);
-}
-
 /* ---- phone */
 .mobile-top,
 .bottom-bar {
@@ -788,6 +718,11 @@
   .sidebar,
   .desktop-tools {
     display: none;
+  }
+
+  /* The phone's bars stay over the page: what is scrolled into view (a focused control, a refusal) stops clear of them. */
+  html {
+    scroll-padding: 76px 0 calc(80px + env(safe-area-inset-bottom));
   }
 
   .mobile-top {
@@ -888,8 +823,7 @@
   }
 
   .bb-item[aria-current="page"],
-  .bb-item[aria-current="true"],
-  .bb-item.is-active {
+  .bb-item[aria-current="true"] {
     color: var(--bar-active);
     font-weight: 600;
   }
@@ -940,35 +874,24 @@
   .fade-enter-active,
   .fade-leave-active,
   .drawer-enter-active,
-  .drawer-leave-active,
-  .sheet-enter-active,
-  .sheet-leave-active {
+  .drawer-leave-active {
     transition: opacity 200ms ease;
   }
 
   .fade-enter-from,
   .fade-leave-to,
   .drawer-enter-from,
-  .drawer-leave-to,
-  .sheet-enter-from,
-  .sheet-leave-to {
+  .drawer-leave-to {
     opacity: 0;
   }
 
   .drawer-enter-active .drawer,
-  .drawer-leave-active .drawer,
-  .sheet-enter-active .sheet,
-  .sheet-leave-active .sheet {
+  .drawer-leave-active .drawer {
     transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .drawer-enter-from .drawer,
   .drawer-leave-to .drawer {
     transform: translateX(100%);
-  }
-
-  .sheet-enter-from .sheet,
-  .sheet-leave-to .sheet {
-    transform: translateY(100%);
   }
 }

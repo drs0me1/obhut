@@ -1,5 +1,4 @@
-<!-- WireGuard (a built-in of the base, DD-271; the phase 5 prototype's layout), a section of its own at #/wireguard
-     (DD-291; Erişim's tab before): off after install (K6), so with no network the page says "WireGuard kapalı" and
+<!-- Bağlantı → WireGuard (a built-in of the base, DD-271; the phase 5 prototype's layout; DD-291): off after install (K6), so with no network the page says "WireGuard kapalı" and
      "Aç" opens the first network's creation, which turns it on. Running, it offers "WireGuard'ı kapat" (every
      network goes down, DD-229); turned off with its networks kept, it says so and "Aç" brings back the networks that
      were on. The networks as tabs (?ag=wg0) with "Ağ ekle"; for the chosen network a card with its state, its on/off
@@ -26,14 +25,14 @@ import Switch from "../components/ui/Switch.vue";
 import Tabs from "../components/ui/Tabs.vue";
 import type { Tone } from "../components/ui/types";
 import DnsChoice from "./wireguard/DnsChoice.vue";
-import SettingsPlanSheet from "./erisim/SettingsPlanSheet.vue";
+import SettingsPlanSheet from "./baglanti/SettingsPlanSheet.vue";
 import {
   DEVICE_STATE, DNS_PRESETS, NAME_RE, deviceState, keepaliveProblem, keepaliveText, labelOf, labelProblem, nextNetwork, onlineCount, portProblem,
   providerOf, suggestPort, type DeviceState,
 } from "./wireguard/wg";
 import { addDevice, fetchProfile, fetchQr, readWgState, removeDevice, saveNetworkSettings, setDevice, setDeviceDns, setDeviceKeepalive } from "../api/wireguard";
 import type { AyarIstegi, AyarSonucu, WireGuard as WgState, WireGuardAgi as WgNetwork, WireGuardCihazi as WgPeer, WireGuardIstegi } from "../api/sema";
-import { live, refreshAccess } from "../live";
+import { live } from "../live";
 import { updateQuery, useQueryParam } from "../query";
 import { systemRoute } from "../sections";
 import { UNKNOWN, bytes, since } from "../format";
@@ -185,7 +184,6 @@ function actionApplied(result: AyarSonucu): void {
   if (!a) return;
   note.value = a.done(Boolean(result.pending));
   void load();
-  void refreshAccess();
 }
 
 // WireGuard as a whole (DD-229): turning it off cuts every network; turning it on brings back those that were on.
@@ -453,7 +451,6 @@ async function panelApplied(result: AyarSonucu): Promise<void> {
   const n = p && "iface" in p ? netOf(p.iface) : null;
   panel.value = null;
   panelRequest.value = null;
-  void refreshAccess();
   if (!p) return;
   const later = confirmLater(Boolean(result.pending));
   if (p.kind === "kaldir") {
@@ -522,7 +519,7 @@ const newBadge = (ips: string | null) => (ips === DNS_PRESETS[0].ips ? "önerile
 </script>
 
 <template>
-  <div class="page-body wireguard-page" data-testid="wireguard">
+  <div class="wireguard-page" data-testid="wireguard">
     <section v-if="broken" class="card" aria-label="WireGuard" data-testid="wg-broken">
       <EmptyState title="WireGuard aracı yanıt vermiyor" text="Sunucudaki master-wg çalışmıyor; ağlar ve cihazlar okunamıyor. Sistem → Sağlık'tan denetleyip onarın." icon="alert">
         <RouterLink :to="systemRoute('saglik')" class="btn btn-secondary" data-testid="wg-health">Sistem → Sağlık</RouterLink>

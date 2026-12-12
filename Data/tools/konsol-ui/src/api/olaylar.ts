@@ -2,10 +2,10 @@
 // backend's gate wants X-Konsol on every /api/* request and EventSource cannot send a header. One stream
 // lives as long as the page. The server sends "kapat" and ends each stream after about ten minutes, then
 // the next one starts at once; a stream that ends or fails otherwise is retried after the server's
-// "retry:" value, doubling on repeated failures up to 30 s. 401 goes to the sign-in page; 404, 503 or a
-// browser without ReadableStream leave the caller to poll the GET endpoints instead.
+// "retry:" value, doubling on repeated failures up to 30 s. 404, 503 or a browser without ReadableStream leave
+// the caller to poll the GET endpoints instead.
 import { YOLLAR } from "./sema";
-import { KONSOL_HEADERS, goToSignIn } from "./http";
+import { KONSOL_HEADERS } from "./http";
 
 export interface SseMessage {
   event: string;
@@ -114,11 +114,6 @@ export function openEvents(hooks: StreamHooks): () => void {
           cache: "no-store",
           signal: controller.signal,
         });
-        if (res.status === 401) {
-          stopped = true;
-          goToSignIn();
-          return;
-        }
         if (res.status === 404 || res.status === 503) {
           await res.body?.cancel().catch(() => undefined);
           hooks.unavailable(`HTTP ${res.status}`);

@@ -54,7 +54,7 @@ http://panel.__LOCAL_DOMAIN__ {
 	handle {
 		root * __CONSOLE_WEB_DIR__
 		header {
-			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 			# DD-181: tarayıcı saklar ama her açılışta sorar; dosya değişmediyse 304 döner.
 			Cache-Control "no-cache"
 			X-Content-Type-Options "nosniff"

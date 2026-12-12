@@ -1,19 +1,18 @@
-// The upload queue (DD-145, phase 4b): one file at a time, whichever folder or tree it goes to, so a long
+// The upload queue (DD-145, phase 4b): one file at a time, whichever folder it goes to, so a long
 // upload keeps going while the operator opens other folders or tabs. A name the folder already holds (or
 // one already queued for it) is skipped before anything is sent: the server never writes over a file.
 // Each item shows its progress; a waiting or running one can be cancelled. Finished uploads leave the
 // queue and tell the folder views (onUploaded); failed and skipped ones stay with their reason until
 // removed.
 import { reactive } from "vue";
-import { sendFile, UploadCancelled, type Tree } from "../../api/dosyalar";
+import { sendFile, UploadCancelled } from "../../api/dosyalar";
 import { errorText } from "./files";
 
 export type UploadState = "sirada" | "yukleniyor" | "atlandi" | "hata";
 
 export interface UploadItem {
   id: number;
-  tree: Tree;
-  /** The target folder, relative to the tree's root. */
+  /** The target folder, relative to the user area. */
   folder: string;
   name: string;
   size: number;
@@ -32,21 +31,21 @@ let seq = 0;
 let running = false;
 
 /** Queues files for `folder`; `taken` are the names it holds now. Returns how many were skipped. */
-export function queueFiles(tree: Tree, folder: string, list: readonly File[], taken: Iterable<string>, skipped: readonly { name: string; reason: string }[] = []): number {
+export function queueFiles(folder: string, list: readonly File[], taken: Iterable<string>, skipped: readonly { name: string; reason: string }[] = []): number {
   const names = new Set(taken);
   for (const u of uploads.items) {
-    if (u.tree === tree && u.folder === folder && (u.state === "sirada" || u.state === "yukleniyor")) names.add(u.name);
+    if (u.folder === folder && (u.state === "sirada" || u.state === "yukleniyor")) names.add(u.name);
   }
   let skips = 0;
   for (const s of skipped) {
-    uploads.items.push({ id: ++seq, tree, folder, name: s.name, size: 0, sent: 0, state: "atlandi", reason: s.reason });
+    uploads.items.push({ id: ++seq, folder, name: s.name, size: 0, sent: 0, state: "atlandi", reason: s.reason });
     skips += 1;
   }
   for (const file of list) {
     const clash = names.has(file.name);
     names.add(file.name);
     const id = ++seq;
-    uploads.items.push({ id, tree, folder, name: file.name, size: file.size, sent: 0, state: clash ? "atlandi" : "sirada", reason: clash ? "aynı adla bir öge var; üzerine yazılmaz" : "" });
+    uploads.items.push({ id, folder, name: file.name, size: file.size, sent: 0, state: clash ? "atlandi" : "sirada", reason: clash ? "aynı adla bir öge var; üzerine yazılmaz" : "" });
     if (clash) skips += 1;
     else files.set(id, file);
   }
@@ -78,7 +77,7 @@ function pump(): void {
   running = true;
   next.state = "yukleniyor";
   const id = next.id;
-  const sending = sendFile(next.tree, next.folder, file, (sent) => {
+  const sending = sendFile(next.folder, file, (sent) => {
     const item = find(id);
     if (item) item.sent = Math.min(sent, item.size);
   });

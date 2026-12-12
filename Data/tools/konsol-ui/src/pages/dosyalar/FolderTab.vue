@@ -7,6 +7,6 @@ import FolderBrowser from "./FolderBrowser.vue";
 
 <template>
   <div class="files-tab" data-testid="srv">
-    <FolderBrowser tree="srv" />
+    <FolderBrowser />
   </div>
 </template>

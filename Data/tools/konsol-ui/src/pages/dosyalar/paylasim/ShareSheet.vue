@@ -1,27 +1,22 @@
 <!-- A share's sheet (DD-158, DD-192): a new share (?yeni=<folder>) chooses its folder in the user area, its
-     account and both connections, each with its switch, permission and duration (read/write and the
-     internet over plain HTTP ask for their acknowledgement right there); an edit (?paylasim=<id>) changes
-     the folder, the user name or, when typed, the password, while the connections stay on the card. The
+     account and its access: switch, permission and duration (read/write asks for its acknowledgement right
+     there); an edit (?paylasim=<id>) changes the folder, the user name or, when typed, the password, while the
+     access stays on the card. The
      password can be shown, generated (20 random bytes as hex) and copied; it is never kept in the browser
      and is cleared when the sheet closes. The page sends the request; its refusal is shown here in the
      server's words and the form stays. Closing or reloading the browser tab with a draft asks first. -->
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { Icon } from "../../../components/icons";
 import CopyButton from "../../../components/ui/CopyButton.vue";
 import Field from "../../../components/ui/Field.vue";
 import Modal from "../../../components/ui/Modal.vue";
 import Switch from "../../../components/ui/Switch.vue";
 import ShareFolderPicker from "./ShareFolderPicker.vue";
-import { accessRoute } from "../../../sections";
 import { useLeaveGuard } from "../../../leave";
 import type { Paylasim, Paylasimlar } from "../../../api/sema";
-import type { ConnectionPatch, ShareDays, ShareSave, ShareScope } from "../../../api/paylasim";
-import {
-  DURATIONS, PERMISSIONS, SCOPES, cleanPath, fullPath, generatePassword, limitsText, passwordProblem, pathProblem, scopeName, transportText,
-  usernameProblem, wanMode,
-} from "./share";
+import type { ShareDays, ShareSave } from "../../../api/paylasim";
+import { DURATIONS, PERMISSIONS, cleanPath, fullPath, generatePassword, limitsText, passwordProblem, pathProblem, usernameProblem } from "./share";
 
 const props = defineProps<{
   open: boolean;
@@ -48,24 +43,15 @@ const fUser = ref("");
 const fPass = ref("");
 const showPass = ref(false);
 const generated = ref(false);
-const ackHttp = ref(false);
 const tried = ref(false);
-const drafts = ref<Record<ShareScope, Draft>>(freshDrafts());
+// A new share starts on, read-only, for seven days (the share manager's own default).
+const freshDraft = (): Draft => ({ enabled: true, permission: "ro", days: 7, ack: false });
+const draft = ref<Draft>(freshDraft());
 const formId = useId();
 
 const creating = computed(() => props.share === null);
 const items = computed(() => props.view?.items ?? []);
-const tailOn = computed(() => props.view?.tail_enabled === true);
-const wanOn = computed(() => props.view?.wan.available === true);
-const http = computed(() => wanMode(props.view) === "http");
 
-function freshDrafts(): Record<ShareScope, Draft> {
-  // DD-193: a new folder starts on Tailscale only while that transport is published; the internet off.
-  return {
-    tailscale: { enabled: props.view?.tail_enabled === true, permission: "ro", days: 7, ack: false },
-    wan: { enabled: false, permission: "ro", days: 7, ack: false },
-  };
-}
 
 function reset(): void {
   fPath.value = props.share ? props.share.path : cleanPath(props.path);
@@ -73,9 +59,8 @@ function reset(): void {
   fPass.value = "";
   showPass.value = false;
   generated.value = false;
-  ackHttp.value = false;
   tried.value = false;
-  drafts.value = freshDrafts();
+  draft.value = freshDraft();
 }
 
 watch(
@@ -105,12 +90,9 @@ const existing = computed(() => (creating.value ? items.value.find((s) => s.path
 const pathError = computed(() => pathProblem(fPath.value));
 const userError = computed(() => usernameProblem(fUser.value.trim(), items.value, props.share?.id ?? ""));
 const passError = computed(() => passwordProblem(fPass.value, creating.value));
-const ackError = (scope: ShareScope) =>
-  creating.value && drafts.value[scope].permission === "rw" && !drafts.value[scope].ack ? "Yazma iznini bu bağlantı için onaylayın." : "";
-const needsHttpAck = computed(() => creating.value && http.value && drafts.value.wan.enabled);
-const httpError = computed(() => (needsHttpAck.value && !ackHttp.value ? "Şifresiz HTTP'yi onaylayın." : ""));
+const ackError = computed(() => (creating.value && draft.value.permission === "rw" && !draft.value.ack ? "Yazma iznini onaylayın." : ""));
 const problems = computed(() =>
-  [pathError.value, existing.value ? "Bu klasör zaten paylaşılıyor." : "", userError.value, passError.value, ackError("tailscale"), ackError("wan"), httpError.value].filter(Boolean),
+  [pathError.value, existing.value ? "Bu klasör zaten paylaşılıyor." : "", userError.value, passError.value, ackError.value].filter(Boolean),
 );
 const show = (text: string) => (tried.value ? text : "");
 
@@ -128,17 +110,13 @@ const title = computed(() => {
   return name ? `${name} · WebDAV ile paylaş` : "Klasör paylaş";
 });
 const description = computed(() =>
-  props.share ? `${fullPath(props.root, props.share.path)} · ortak klasör ve hesap` : "Ortak klasör ve hesap · bağımsız Tailscale ve internet bağlantıları",
+  props.share ? `${fullPath(props.root, props.share.path)} · klasör ve hesap` : "Klasör ve hesap · Tailscale üzerinden WebDAV",
 );
 
 function generate(): void {
   fPass.value = generatePassword();
   showPass.value = true;
   generated.value = true;
-}
-
-function patchOf(d: Draft): ConnectionPatch {
-  return { enabled: d.enabled, permission: d.permission, days: d.days, ...(d.permission === "rw" ? { ack_write: true as const } : {}) };
 }
 
 async function submit(): Promise<void> {
@@ -151,12 +129,15 @@ async function submit(): Promise<void> {
   }
   const user = fUser.value.trim();
   if (creating.value) {
+    const d = draft.value;
     const body: ShareSave = {
       path: fPath.value,
       username: user,
       password: fPass.value,
-      connections: { tailscale: patchOf(drafts.value.tailscale), wan: patchOf(drafts.value.wan) },
-      ...(needsHttpAck.value ? { ack_wan_http: true as const } : {}),
+      enabled: d.enabled,
+      permission: d.permission,
+      days: d.days,
+      ...(d.permission === "rw" ? { ack_write: true as const } : {}),
     };
     emit("submit", body, `${fPath.value.split("/").pop()} paylaşımı hazır.`);
     return;
@@ -169,19 +150,15 @@ async function submit(): Promise<void> {
   emit("submit", body, `${s.name} paylaşımı güncellendi.`);
 }
 
-function onRwChange(d: Draft): void {
-  if (d.permission !== "rw") d.ack = false;
-}
-function setEnabled(scope: ShareScope, on: boolean): void {
-  drafts.value[scope].enabled = on;
-  if (scope === "wan" && !on) ackHttp.value = false;
+function onRwChange(): void {
+  if (draft.value.permission !== "rw") draft.value.ack = false;
 }
 </script>
 
 <template>
   <Modal :open="open" variant="sheet" :title="title" :description="description" @close="emit('close')">
     <form :id="formId" class="form-stack share-form" novalidate data-testid="share-form" @submit.prevent="submit">
-      <Field v-slot="{ id, describedby, invalid }" label="Klasör" :hint="creating ? 'Kullanıcı alanındaki bir klasör; alt klasörleri de paylaşılır.' : 'Klasörü değiştirmek hesabı ve bağlantıları korur.'" :error="show(pathError)">
+      <Field v-slot="{ id, describedby, invalid }" label="Klasör" :hint="creating ? 'Kullanıcı alanındaki bir klasör; alt klasörleri de paylaşılır.' : 'Klasörü değiştirmek hesabı ve erişimi korur.'" :error="show(pathError)">
         <ShareFolderPicker
           :id="id"
           :model-value="fPath"
@@ -196,7 +173,7 @@ function setEnabled(scope: ShareScope, on: boolean): void {
       <div v-if="existing" class="notice" role="note" data-testid="share-exists">
         <Icon name="info" class="notice-icon" />
         <div class="share-exists">
-          <span>Bu klasör zaten paylaşılıyor; hesabı ve bağlantıları onun kartında.</span>
+          <span>Bu klasör zaten paylaşılıyor; hesabı ve erişimi onun kartında.</span>
           <button type="button" class="btn btn-secondary btn-sm fit" data-testid="share-exists-edit" @click="emit('edit', existing.id)">Paylaşımı düzenle</button>
         </div>
       </div>
@@ -264,54 +241,36 @@ function setEnabled(scope: ShareScope, on: boolean): void {
       </div>
 
       <template v-if="creating">
-        <fieldset v-for="scope in SCOPES" :key="scope" class="share-draft" :data-baglanti="scope">
-          <legend class="form-section-title">{{ scopeName(scope) }}</legend>
-          <p class="meter-note">{{ transportText(scope, view) }}</p>
-          <Switch
-            :model-value="drafts[scope].enabled"
-            :label="`${scopeName(scope)} bağlantısı açık`"
-            :disabled="sending || (!drafts[scope].enabled && !(scope === 'tailscale' ? tailOn : wanOn))"
-            :data-testid="'draft-switch-' + scope"
-            @update:model-value="setEnabled(scope, $event)"
-          />
-          <p v-if="scope === 'tailscale' && !tailOn" class="cell-note warn-text">
-            Tailscale yayını kapalı. <RouterLink :to="accessRoute('adresler', 'paylasim')">Erişim'de açın.</RouterLink>
-          </p>
-          <p v-if="scope === 'wan' && !wanOn" class="cell-note warn-text" data-testid="draft-wan-reason">{{ view?.wan.reason || "İnternet erişimi kullanılamıyor." }}</p>
+        <fieldset class="share-draft" data-testid="share-draft">
+          <legend class="form-section-title">WebDAV</legend>
+          <Switch v-model="draft.enabled" label="Paylaşım açık" :disabled="sending" data-testid="draft-switch" />
           <div class="share-conn-controls">
-            <Field v-slot="{ id }" label="Erişim">
-              <select :id="id" v-model="drafts[scope].permission" class="input" :disabled="sending" data-alan="izin" @change="onRwChange(drafts[scope])">
+            <Field v-slot="{ id }" label="İzin">
+              <select :id="id" v-model="draft.permission" class="input" :disabled="sending" data-alan="izin" @change="onRwChange">
                 <option v-for="p in PERMISSIONS" :key="p.id" :value="p.id">{{ p.text }}</option>
               </select>
             </Field>
             <Field v-slot="{ id }" label="Süre">
-              <select :id="id" v-model.number="drafts[scope].days" class="input" :disabled="sending" data-alan="sure">
+              <select :id="id" v-model.number="draft.days" class="input" :disabled="sending" data-alan="sure">
                 <option v-for="d in DURATIONS" :key="d.days" :value="d.days">{{ d.text }}</option>
               </select>
             </Field>
           </div>
-          <label v-if="drafts[scope].permission === 'rw'" class="check-option" :data-onay="'yazma-' + scope">
-            <input v-model="drafts[scope].ack" type="checkbox" :disabled="sending" :aria-invalid="Boolean(show(ackError(scope))) || undefined" />
-            <span>{{ scopeName(scope) }}: yazma; yükleme, üzerine yazma, taşıma ve kalıcı silmeyi kapsar. WebDAV ile silinenler Çöp'e gitmez. Onaylıyorum.</span>
+          <label v-if="draft.permission === 'rw'" class="check-option" data-onay="yazma">
+            <input v-model="draft.ack" type="checkbox" :disabled="sending" :aria-invalid="Boolean(show(ackError)) || undefined" />
+            <span>Yazma; yükleme, üzerine yazma, taşıma ve kalıcı silmeyi kapsar. WebDAV ile silinenler Çöp'e gitmez. Onaylıyorum.</span>
           </label>
-          <p v-if="show(ackError(scope))" class="field-error">{{ ackError(scope) }}</p>
-          <template v-if="scope === 'wan' && needsHttpAck">
-            <label class="check-option" data-onay="http">
-              <input v-model="ackHttp" type="checkbox" :disabled="sending" :aria-invalid="Boolean(show(httpError)) || undefined" />
-              <span>İnternet üzerinden HTTP, parola ve dosyaları şifrelemeden gönderir. Onaylıyorum.</span>
-            </label>
-            <p v-if="show(httpError)" class="field-error">{{ httpError }}</p>
-          </template>
+          <p v-if="show(ackError)" class="field-error">{{ ackError }}</p>
         </fieldset>
-        <p class="meter-note">İki bağlantı da kapalıysa hesap duraklatılmış olarak saklanır. {{ limitsText(view?.limits ?? {}) }}</p>
+        <p class="meter-note">Kapalı bir paylaşımın hesabı saklanır. {{ limitsText(view?.limits ?? {}) }}</p>
       </template>
-      <p v-else class="meter-note">Bağlantılar (açık ya da kapalı, izin, süre) paylaşımın kartında değişir.</p>
+      <p v-else class="meter-note">Erişim (açık ya da kapalı, izin, süre) paylaşımın kartında değişir.</p>
 
-      <p class="notice" role="note"><Icon name="refresh" class="notice-icon" /><span>Kaydetmek WebDAV hizmetini yeniler ve sürmekte olan aktarımları keser. Kapalı ya da süresi dolmuş bağlantılar kendiliğinden açılmaz.</span></p>
+      <p class="notice" role="note"><Icon name="refresh" class="notice-icon" /><span>Kaydetmek WebDAV hizmetini yeniler ve sürmekte olan aktarımları keser. Kapalı ya da süresi dolmuş bir paylaşım kendiliğinden açılmaz.</span></p>
       <p v-if="error" class="form-error" role="alert" data-testid="share-form-error">{{ error }}</p>
 
       <div v-if="share" class="danger-zone">
-        <p class="meter-note">Kaldırmak iki bağlantıyı ve hesabı iptal eder; klasör ve dosyalar silinmez.</p>
+        <p class="meter-note">Kaldırmak paylaşımı ve hesabı iptal eder; klasör ve dosyalar silinmez.</p>
         <button type="button" class="btn btn-danger-quiet btn-sm fit" :disabled="sending" data-testid="share-form-remove" @click="emit('remove', share)">
           <Icon name="trash" :size="16" />Paylaşımı kaldır…
         </button>

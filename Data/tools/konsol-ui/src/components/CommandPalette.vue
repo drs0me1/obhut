@@ -1,18 +1,12 @@
-<!-- Command palette (DD-258; rebuild phase 5): ⌘K / Ctrl+K or the search field. Pages (with the tabs of Erişim,
-     Dosyalar, Sistem and Gelişmiş; Podman, DD-289), the applications (each opens its own page), the access rows by name (each opens
-     its sheet in Erişim → Adresler) and actions ("Uygulama ekle", "Adres aç", the theme, İşlemler), matched with
-     Turkish case rules ("İŞ" finds "iş", "ıs" does not find "is"). A combobox over a listbox: focus stays in the
+<!-- Command palette (DD-258; rebuild phase 5): ⌘K / Ctrl+K or the search field. Pages (with the tabs of Dosyalar,
+     Bağlantı and Sistem) and actions (the theme, İşlemler), matched with Turkish case rules ("İŞ" finds "iş", "ıs" does not find "is"). A combobox over a listbox: focus stays in the
      field, ↑/↓ move, Enter opens, Esc closes. -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { Icon, type IconName } from "./icons";
 import { trapTab } from "./focus";
-import { SECTIONS, SECTION_TABS, accessRoute } from "../sections";
-import { apps, live } from "../live";
-import { FORMAT_TEXT } from "../apps";
-import { addressCandidates, isAccessRow, rowName, rowOwner } from "../access";
-import { ADD_APP, PROBLEMS, appRoute } from "../router";
+import { SECTIONS, SECTION_TABS } from "../sections";
 import { THEMES, setTheme, theme, themeText, type ThemeChoice } from "../theme";
 import { closeSurface, openSurface, ui } from "../ui";
 import { fold } from "../format";
@@ -29,7 +23,7 @@ interface Item {
   run: Run;
 }
 
-const GROUPS = ["Sayfalar", "Uygulamalar", "Adresler", "Eylemler"] as const;
+const GROUPS = ["Sayfalar", "Eylemler"] as const;
 
 const router = useRouter();
 const query = ref("");
@@ -46,55 +40,6 @@ const items = computed<Item[]>(() => {
     for (const t of (SECTION_TABS[s.id] ?? []).slice(1)) {
       list.push({ key: `${s.id}-${t.id}`, group: "Sayfalar", label: `${s.title} → ${t.label}`, hint: s.title, icon: s.icon, words: t.keywords, run: { kind: "route", to: t.to } });
     }
-  }
-  list.push({ key: "sayfa-uyarilar", group: "Sayfalar", label: "Uyarılar", hint: "Sayfa", icon: "alert", words: "dikkat sorun uyarı konu sağlık haber", run: { kind: "route", to: PROBLEMS } });
-  for (const app of apps.value ?? []) {
-    list.push({
-      key: "uygulama-" + app.ad,
-      group: "Uygulamalar",
-      label: app.ad,
-      hint: "Uygulama",
-      icon: "box",
-      words: `${FORMAT_TEXT[app.bicim] ?? ""} ${app.servisler.map((s) => s.ad).join(" ")}`,
-      run: { kind: "route", to: router.resolve(appRoute(app.ad)).path },
-    });
-  }
-  // Each access row by its name: an address by its Tailscale name, a raw port by its application and port.
-  const domain = live.erisim?.alan || live.kaynaklar?.domain || "";
-  for (const h of (live.erisim?.hizmetler ?? []).filter(isAccessRow)) {
-    const raw = h.satir?.tur === "ham";
-    const internet = h.satir?.tur === "adres" ? h.satir.internet : h.web?.enabled ? h.web.domain : "";
-    list.push({
-      key: "satir-" + h.id,
-      group: "Adresler",
-      label: rowName(h, domain),
-      hint: `${rowOwner(h)} · ${raw ? "Doğrudan port" : "Adres"}`,
-      icon: raw ? "shield" : "globe",
-      words: `${h.ad} ${h.servis ?? ""} ${internet} ${raw ? "doğrudan port" : "adres tailscale adı"} erişim`,
-      run: { kind: "route", to: accessRoute("adresler", h.id) },
-    });
-  }
-  list.push({
-    key: "uygulama-ekle",
-    group: "Eylemler",
-    label: "Uygulama ekle",
-    hint: "Uygulamalar",
-    icon: "plus",
-    words: "yeni kur compose kubernetes dosya imaj konteyner",
-    run: { kind: "route", to: ADD_APP },
-  });
-  // "Adres aç" as Erişim offers it: the first raw TCP port without an address, while no change waits.
-  const candidate = live.bekleyen ? undefined : addressCandidates(live.erisim?.hizmetler ?? [])[0];
-  if (candidate) {
-    list.push({
-      key: "adres-ac",
-      group: "Eylemler",
-      label: "Adres aç",
-      hint: "Erişim",
-      icon: "globe",
-      words: "tailscale adı caddy satırı doğrudan port",
-      run: { kind: "route", to: accessRoute("adresler", candidate.id, "adres-ac") },
-    });
   }
   const themeWords: Record<ThemeChoice, string> = { sistem: "görünüm otomatik", acik: "görünüm aydınlık light", koyu: "görünüm karanlık dark" };
   for (const t of THEMES) {
@@ -114,7 +59,7 @@ const items = computed<Item[]>(() => {
     label: "İşlemleri göster",
     hint: "İşlemler",
     icon: "pulse",
-    words: "etkinlik görev iş çalışan biten temizlik bekleyen değişiklik",
+    words: "etkinlik görev iş çalışan biten bekleyen değişiklik",
     run: { kind: "drawer" },
   });
   return list;
@@ -148,7 +93,7 @@ const optionId = (index: number) => `palet-secenek-${index}`;
 const activeId = computed(() => (results.value.length ? optionId(active.value) : undefined));
 
 watch(query, () => (active.value = 0));
-// The list can change while open (an application installed meanwhile): keep the choice inside it.
+// Keep the choice inside the list when it changes while open.
 watch(
   () => results.value.length,
   (n) => {
@@ -211,7 +156,7 @@ function onKeydown(event: KeyboardEvent): void {
       <div ref="dialog" class="palette" role="dialog" aria-modal="true" aria-label="Komut paleti">
         <div class="palette-head">
           <Icon name="search" />
-          <label for="palet-ara" class="sr-only">Sayfa, uygulama ya da işlem ara</label>
+          <label for="palet-ara" class="sr-only">Sayfa ya da işlem ara</label>
           <input
             id="palet-ara"
             ref="field"
@@ -226,7 +171,7 @@ function onKeydown(event: KeyboardEvent): void {
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
-            placeholder="Sayfa, uygulama ya da işlem ara"
+            placeholder="Sayfa ya da işlem ara"
           />
           <kbd>esc</kbd>
           <button type="button" class="icon-btn palette-close" aria-label="Kapat" @click="closeSurface()">

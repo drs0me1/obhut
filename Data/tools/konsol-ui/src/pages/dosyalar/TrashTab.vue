@@ -34,7 +34,7 @@ async function load(): Promise<void> {
 }
 onMounted(() => {
   void load();
-  readState("srv").then((s) => (root.value = s.root), () => undefined);
+  readState().then((s) => (root.value = s.root), () => undefined);
 });
 
 const total = computed(() => (items.value ?? []).reduce((sum, t) => sum + (t.size ?? 0), 0));

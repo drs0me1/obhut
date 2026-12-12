@@ -49,7 +49,7 @@ TYPED = ("ag-kaldir", "yeniden-uret")
 NETWORK_ACTIONS = ("ag-kaldir", "ag-ac", "ag-kapat", "yeniden-uret")
 SECTION_KEYS = ("SBIN_DIR", "WG_NETWORKS_FILE", "WG_STOPPED_FILE", "WG_NETWORKS_MAX", "WG_CONF_DIR", "WG_ADDR_BASE4")
 TYPED_TEXT = "Bu işlem geri alınamaz; uygulamak için %s yazın." % CONFIRM_WORD
-STOPPED_TEXT = "WireGuard kapalı; önce Konsol → WireGuard'dan açın"
+STOPPED_TEXT = "WireGuard kapalı; önce Konsol → Bağlantı → WireGuard'dan açın"
 # master-wg's message when it gives none.
 FAILED = {"baslat": "WireGuard açılamadı.", "durdur": "WireGuard kapatılamadı.", "ag-ekle": "Ağ eklenemedi.",
           "ag-kaldir": "Ağ kaldırılamadı.", "ag-ac": "Ağ açılamadı.", "ag-kapat": "Ağ kapatılamadı.",
@@ -225,7 +225,8 @@ def new_network(env, ag, nets):
     # The base's ports (whatever their protocol) and the registered networks' ports, as master-wg reserves them.
     taken = [("ssh", env.get("SSH_PUBLIC_PORT")), ("tailscale", env.get("TAILSCALE_UDP_PORT")),
              ("dns", env.get("DNS_PORT") or "53"), ("http", env.get("CADDY_HTTP_PORT") or "80"),
-             ("Dosyalar", env.get("FILES_PANEL_PORT")), ("Paylaşım", env.get("SHARE_PORT"))]
+             ("Dosyalar", env.get("FILES_PANEL_PORT")), ("Paylaşım", env.get("SHARE_PORT")),
+             ("İndirme", env.get("INDIRME_TORRENT_PORT")), ("İndirme", env.get("INDIRME_WEB_PORT"))]
     for name, value in taken + [(n["iface"], str(n["port"])) for n in nets]:
         if value and str(value).strip() == str(port):
             raise WireGuardError(400, "UDP %d kullanılıyor (%s); başka bir port seçin" % (port, name))
