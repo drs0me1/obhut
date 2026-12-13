@@ -75,9 +75,9 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 ```
 .
 ├── kur.sh                  server bootstrap: downloads the archive, places the runtime tree, starts install.sh (DD-228)
-├── wireguard.command       WireGuard peer menu over SSH (macOS; calls master-wg)
 ├── onar.command            "Denetle ve onar" over SSH (macOS; DD-239)
-├── kurulum/                Git-ignored: kurulum.env (SSH_HOST) and downloaded device profiles
+├── yedek.command           the backup over SSH: take and download, upload and restore (macOS; DD-306)
+├── kurulum/                Git-ignored: kurulum.env (SSH_HOST) and downloaded backups
 ├── README.md, CLAUDE.md    entry points
 ├── .cursor/rules/          working rules for assistants (not shipped)
 └── Data/

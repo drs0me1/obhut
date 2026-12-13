@@ -57,7 +57,7 @@ swap and update mode, `master-guncelle`), one needs Bash 4 (`ensure_console_page
 - The fixture resolves its temporary folder with `pwd -P`: macOS `/var` is a symlink and the
   no-follow readers rightly refuse it. Mode and inode checks use GNU or BSD `stat`, whichever answers;
   hashes use Python.
-- The tests read files outside `Data/` too: `../kur.sh`, `../onar.command`, `../wireguard.command`,
+- The tests read files outside `Data/` too: `../kur.sh`, `../onar.command`, `../yedek.command`,
   `../.gitignore` and `docs/`. For a Linux run copy those with the runtime tree, never `kurulum/` or a
   WireGuard profile. A root-created checkout under `mktemp -d` needs mode `0755` on that folder so the
   non-root fixture processes can traverse it; do not relax private input or credential modes.
@@ -93,7 +93,7 @@ What they cover:
   held install lock and the applying change's id), a pending Konsol setting blocking the verbs that
   change WireGuard's state, the backend's WireGuard routes (and none for the planned
   actions), the firewall's rules per network and its refusal of an untrusted registry,
-  `wireguard.command` (talks to the server only, bash 3.2) and the `kurulum.env` template.
+  and the `kurulum.env` template.
 - **Konsol:** the backend's modules installed and wired (route table, live events), Caddy's
   `forward_auth` device check (only another tailnet device passes), a pinned Host and at most 16
   connections to the root backend, private sockets for the backend and Caddy's admin API, the build at

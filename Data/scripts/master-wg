@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# WireGuard peer yönetimi (DD-124). Sunucuda root olarak çalışır; Mac'teki
-# wireguard.command SSH ile çağırır. Anahtarlar burada `wg genkey` / `wg pubkey`
+# WireGuard peer yönetimi (DD-124). Sunucuda root olarak çalışır; Konsol
+# (master_wireguard.py) çağırır. Anahtarlar burada `wg genkey` / `wg pubkey`
 # / `wg genpsk` ile üretilir, istemci profili root'a özel WG_CLIENTS_DIR'de
 # durur. wg0.conf'a "# peer: <ad>" ile başlayan bir [Peer] bloğu eklenir ya da
 # çıkarılır ve `wg syncconf` ile kopmadan uygulanır (DD-123).
@@ -407,7 +407,7 @@ write_and_apply() {
     return 1
 }
 
-# list: ad, IPv4, el sıkışma, rx, tx, profil (wireguard.command bu altı alanı okur).
+# list: ad, IPv4, el sıkışma, rx, tx, profil (terminalde okumak için).
 # info (DD-133, panel): aynı alanlar + IPv6, DNS, keepalive, MTU; anahtar yok.
 cmd_list() {
     local mode="${1:-list}" dump line name="" pub="" ips="" hs rx tx profile on=1

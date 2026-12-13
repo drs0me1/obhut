@@ -1708,7 +1708,8 @@ EOF
     [ -f "$top/kur.sh" ]
     copies=( "$top"/*.command )
     # DD-239: onar.command is the SSH fallback for "Denetle ve onar"; DD-306: yedek.command the backup.
-    [ "$(printf '%s\n' "${copies[@]##*/}" | sort | tr '\n' ' ')" = 'onar.command wireguard.command yedek.command ' ]
+    # DD-307: wireguard.command is retired; Konsol manages the devices.
+    [ "$(printf '%s\n' "${copies[@]##*/}" | sort | tr '\n' ' ')" = 'onar.command yedek.command ' ]
     [ ! -e "$V2_ROOT/app" ]
     [ ! -e "$V2_ROOT/dev/export-installer.sh" ]
     # DD-122: the backup tool is retired; nothing of it may come back.
@@ -1827,7 +1828,7 @@ EOF
     run ! grep -qE '\.pay|RETIRED_|remove_retired|eski bir sürüm' "$install" "$V2_ROOT/config/defaults.env"
 }
 
-@test "kurulum.env template carries only wireguard.command's SSH host" {
+@test "kurulum.env template carries only the SSH host of the Mac helpers" {
     local template="$V2_ROOT/config/kurulum.env.example"
     [ "$(grep -E '^[A-Z][A-Z0-9_]*=' "$template" | cut -d= -f1 | tr '\n' ' ')" = 'SSH_HOST ' ]
     run ! grep -qE '^[A-Z][A-Z0-9_]*=.+' "$template"
@@ -1904,23 +1905,9 @@ EOF
     run ! grep -qE 'master-wg" (net-add|add|baslat)' "$V2_ROOT/install.sh"
 }
 
-@test "wireguard.command talks to the server only: picks a network, no backup, no upload" {
-    local cmd="$V2_ROOT/../wireguard.command"
-    # DD-143: Mac'te yedek yok; menüde "Ağ seç" var, "Yedek al" yok.
-    run ! grep -qE 'backup_settings|auto_backup|Yedek al' "$cmd"
-    grep -q 'select_net()' "$cmd"
-    grep -q 'Ağ seç' "$cmd"
-    grep -q 'Ağı yeniden üret' "$cmd"
-    grep -q 'master-wg ile --if' <<<"$(grep -A2 'NET=""' "$cmd" | head -5)" || grep -q '"$MASTER_WG" --if "$NET"' "$cmd"
-    # Ağ yoksa kullanıcı Konsol'a yönlendirilir: its button is "Aç" now (rebuild phase 5).
-    grep -qF '(http://panel.<alan adı>) → WireGuard → Aç ile ilk ağı kurun' "$cmd"
-    run ! grep -q 'Yapılandır ile' "$cmd" "$V2_ROOT/scripts/master-wg"
+@test "master-wg sends a server without a network to Konsol" {
+    run ! grep -q 'Yapılandır ile' "$V2_ROOT/scripts/master-wg"
     grep -qF "Konsol'da Bağlantı → WireGuard → Aç ile oluşturun" "$V2_ROOT/scripts/master-wg"
-    # An update is started in Sistem → Güncellemeler.
-    [ "$(grep -cF 'Konsol → Sistem → Güncellemeler → Güncelle ile güncelleyin' "$cmd")" -eq 2 ]
-    # Sunucuya hiçbir dosya gönderilmez.
-    run ! grep -qE '\bscp\b|tar -x|put \$' "$cmd"
-    bash -n "$cmd"
 }
 
 panel_start() {
@@ -2786,7 +2773,7 @@ EOF
         awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx "$k=\"\$$k\""
     done
     run ! grep -qE 'MODULES_|wireguard\.env|PAKET_|paket\.env' "$V2_ROOT/scripts/master-wg" "$V2_ROOT/scripts/firewall.sh" \
-        "$V2_ROOT/scripts/refresh-tailnet-config" "$V2_ROOT/../wireguard.command"
+        "$V2_ROOT/scripts/refresh-tailnet-config"
     # Stage 7 checks it; the confirmation screen and the summary name it as a built-in.
     s7="$(awk '/^stage_7\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     grep -qx '    check_wireguard' <<<"$s7"
@@ -2858,7 +2845,7 @@ EOF
     # DD-306: Konsol takes and downloads a backup; restoring one stays on the terminal (no route, no page action).
     run ! grep -qiE 'geri.yukle' "$V2_ROOT/panel/master-panel" "$unit"
     run ! grep -rqiE 'geri.yukle\(|restoreBackup|uploadBackup' "$V2_ROOT/tools/konsol-ui/src"
-    run ! grep -q 'WG_BACKUP_MARK' "$V2_ROOT/config/defaults.env" "$V2_ROOT/install.sh" "$V2_ROOT/../wireguard.command"
+    run ! grep -q 'WG_BACKUP_MARK' "$V2_ROOT/config/defaults.env" "$V2_ROOT/install.sh"
     # Stage 0 refuses a wg0 or WebDAV port that a panel network already uses.
     # DD-143: port çakışması artık ağı kuran yerde denetlenir (master-wg net-add).
     grep -q 'UDP $port kullanılıyor' "$V2_ROOT/scripts/master-wg"
@@ -3532,7 +3519,7 @@ EOF
     # A peer without a stored profile keeps eleven fields with the profile ones empty.
     [ "$(sed -n 3p <<<"$output")" = $'tablet\t10.8.0.4\tfdcc:ad94:bacf:61a4::4\t0\t0\t0\tyok\t\t\t\t1' ]
     run ! grep -qE 'PRIV|PSK|PUB' <<<"$output"
-    # list keeps its six fields for wireguard.command.
+    # list keeps its six fields for the terminal.
     run master_wg list
     [ "$(sed -n 1p <<<"$output")" = $'iphone\t10.8.0.2\t1700000000\t2048\t1024\tvar' ]
 }
@@ -3944,67 +3931,17 @@ wg_revision() {
     case "$output" in *duzenleyici.js*) ;; *) false ;; esac
 }
 
-@test "wireguard.command generates on the server, sends no key and keeps to bash 3.2" {
-    local cmd="$V2_ROOT/../wireguard.command"
-    [ -x "$cmd" ]
-    /bin/bash -n "$cmd"
-    run ! grep -qE 'mapfile|readarray|declare -A|\$\{[A-Za-z_]+(,,|\^\^)' "$cmd"
-    # Only SSH_HOST is read from kurulum.env.
-    grep -q 'index(\$0, "SSH_HOST=") == 1' "$cmd"
-    run ! grep -qE '_PASS|TS_AUTH_KEY' "$cmd"
-    # Every server call goes through master-wg with %q-quoted arguments.
-    grep -q "printf '%q ' \"\$MASTER_WG\" \"\$@\"" "$cmd"
-    # master-wg reads no stdin; ssh -n keeps typed menu input from being swallowed.
-    grep -q 'ssh -n "\${ssh_base\[@\]}" "\$HOST" "\$cmd"' "$cmd"
-    for sub in version list add remove profile qr dns 'reset --onay'; do
-        grep -q "remote $sub" "$cmd"
-    done
-    # Option 8 needs the typed word (DD-130); DD-143: Mac'te yedek yok.
-    body="$(awk '/^regenerate_net\(\)/,/^}$/' "$cmd")"
-    grep -q "tr '\[:upper:\]' '\[:lower:\]')\" in" <<<"$body"
-    grep -q '^        onayla) ;;$' <<<"$body"
-    grep -q 'remote reset --onay' <<<"$body"
-    for fn in add_peer:add remove_peer:remove change_dns:dns; do
-        body="$(awk -v f="^${fn%%:*}\\(\\)" '$0 ~ f, /^}$/' "$cmd")"
-        awk -v c="remote ${fn#*:} " 'index($0, c) {r = NR} END {exit !r}' <<<"$body"
-    done
-    grep -q '6) select_net --ask || true ;;' "$cmd"
-    grep -q '7) change_dns || true ;;' "$cmd"
-    grep -q '8) regenerate_net || true ;;' "$cmd"
-    # Reading the profile for the current DNS never exits the pipe early.
-    grep -qF "awk -F' = ' '\$1 == \"DNS\" {v = \$2} END {print v}'" "$cmd"
-    # Nothing local is sent to the server: no scp, no local tar archive, no
-    # file redirected into ssh. The only stdin is the backup script heredoc,
-    # whose body runs on the server.
-    # DD-143: sunucuda çalışan gömülü betik de kalktı; dosya baştan sona yerel.
-    outside="$(cat "$cmd")"
-    [ "$(grep -c "<<'REMOTE'" "$cmd")" -eq 0 ]
-    run ! grep -qE '^[^#]*(scp |tar -c|tar [^|]*-cf|ssh [^|#]*< *["$/])' <<<"$outside"
-    run ! grep -qE '^[^#]*\| *ssh' <<<"$outside"
-    # The profile lands in kurulum/wireguard with mode 600 via a temporary file.
-    body="$(awk '/^fetch_profile\(\)/,/^}$/' "$cmd")"
-    grep -q 'umask 077 && remote profile "\$name" >"\$tmp"' <<<"$body"
-    grep -q 'chmod 600 "\$tmp"' <<<"$body"
-    grep -q 'mv -f "\$tmp" "\$WG_DIR/\$name.conf"' <<<"$body"
-    grep -q 'ServerAliveInterval=15' "$cmd"
-    # The versions must match before any change.
-    grep -q '"\$remote_version" == "\$LOCAL_VERSION"' "$cmd"
-    # Prompt defaults come from the base's defaults.env (DD-271); no package file is read.
-    grep -q 'DEFAULT_KEEPALIVE="$(default_of WG_CLIENT_KEEPALIVE_DEFAULT)"' "$cmd"
-    grep -q '^WG_CLIENT_KEEPALIVE_DEFAULT="21"$' "$V2_ROOT/config/defaults.env"
-    grep -q '^WG_CLIENTS_DIR="/etc/wireguard/clients"$' "$V2_ROOT/config/defaults.env"
-    run ! grep -qE 'magaza|wireguard\.env|wg_default_of' "$cmd"
-}
-
 @test "no setting names a single WireGuard network: the paths are bases only" {
     # DD-143: wg0 is one registry row like any other, so no default, state key or
     # script may hard-code its config path.
     grep -q '^WG_CONF_DIR="/etc/wireguard"$' "$V2_ROOT/config/defaults.env"
+    grep -q '^WG_CLIENTS_DIR="/etc/wireguard/clients"$' "$V2_ROOT/config/defaults.env"
+    grep -q '^WG_CLIENT_KEEPALIVE_DEFAULT="21"$' "$V2_ROOT/config/defaults.env"
     # DD-271: the installer's state carries WireGuard's base keys; master-wg reads them from there.
     awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx 'WG_CONF_DIR=$WG_CONF_DIR'
     run ! grep -qE 'WG_ENV_FILE|wireguard\.env' "$V2_ROOT/scripts/master-wg"
     run ! grep -rn 'WG_CONF_FILE' "$V2_ROOT/config/defaults.env" "$V2_ROOT/install.sh" \
-        "$V2_ROOT/panel" "$V2_ROOT/files-panel" "$V2_ROOT/../wireguard.command"
+        "$V2_ROOT/panel" "$V2_ROOT/files-panel"
     run ! grep -qE '^[^#]*wg0\.conf' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env"
     # master-wg keeps WG_CONF_FILE as the selected network's path, derived from the
     # base; it must not inherit one from the environment.

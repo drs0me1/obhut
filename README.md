@@ -126,7 +126,7 @@ over SSH. Konsol can be installed as an app from the browser.
 | Path | Role |
 |---|---|
 | `kur.sh` | Server bootstrap: downloads a version, places the runtime files, starts the installer |
-| `wireguard.command`, `onar.command`, `yedek.command` | Mac helpers over SSH: the WireGuard device menu; check and repair; take, download and restore a backup |
+| `onar.command`, `yedek.command` | Mac helpers over SSH: check and repair; take, download and restore a backup |
 | `Data/install.sh`, `Data/common.sh` | The installer (packages, Tailscale, firewall, Caddy and dnsmasq, Konsol, the built-ins, the download service, verification) and its helpers |
 | `Data/config/defaults.env` | Ports, paths and chain names, defined once |
 | `Data/templates/`, `Data/systemd/` | Caddy and dnsmasq templates; units, timers and drop-ins |

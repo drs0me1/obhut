@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.11.0] — 2026-12-13
+
+Build v2-295: `wireguard.command` is removed (DD-307).
+
+- The Mac's WireGuard menu over SSH is gone: Konsol's Bağlantı → WireGuard does everything it did (networks, devices,
+  QR and profile, DNS, keepalive, regenerating a network's key). `kurulum.env` now serves only `onar.command` and
+  `yedek.command`; WireGuard on the server is unchanged.
+
 ## [3.10.0] — 2026-12-13
 
 Build v2-294: the public name in Konsol (DD-305).

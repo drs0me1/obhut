@@ -127,15 +127,15 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-121 | kurulum.env lists the WireGuard peers; the server generates what is missing and hands it back | superseded by DD-124 | archive/design-decisions-retired.md |
 | DD-122 | container-backup is retired; kurulum/ is the only thing to keep | live; reversed in part by DD-306 | design-decisions.md |
 | DD-123 | WireGuard changes are applied the kernel WireGuard way, without a restart | live | design-decisions.md |
-| DD-124 | The server generates and owns WireGuard peers; wireguard.command manages them | live | design-decisions.md |
+| DD-124 | The server generates and owns WireGuard peers; wireguard.command manages them | live; amended by DD-307 | design-decisions.md |
 | DD-125 | A smaller footprint — no Docker recommends, no kept apt downloads, no debian-keyring | live | design-decisions.md |
 | DD-126 | Negated bats assertions must be able to fail under bash 3.2 | live | design-decisions.md |
 | DD-127 | qBittorrent returns; its settings and account are its own | superseded by DD-151 | archive/design-decisions-retired.md |
 | DD-128 | Pulled WireGuard and qBittorrent settings rebuild a server; restored only where absent | superseded by DD-143, DD-129 | archive/design-decisions-retired.md |
 | DD-129 | The installer writes qBittorrent's settings from a template and the account from kurulum.env | superseded by DD-151 | archive/design-decisions-retired.md |
-| DD-130 | wireguard.command changes a peer's DNS and regenerates wg0 | live | design-decisions.md |
+| DD-130 | wireguard.command changes a peer's DNS and regenerates wg0 | live; amended by DD-307 | design-decisions.md |
 | DD-131 | WireGuard client DNS default — Cloudflare IPv4 first, one IPv6 third | live | design-decisions.md |
-| DD-132 | The QR code comes to the Mac as a PNG with the profile | live | design-decisions.md |
+| DD-132 | The QR code comes to the Mac as a PNG with the profile | live; amended by DD-307 | design-decisions.md |
 | DD-133 | A WireGuard web panel on the tailnet, built on master-wg | live; parts superseded by DD-140, DD-147, DD-180; amended by DD-269 | design-decisions.md |
 | DD-134 | Regenerating wg0 is confirmed with "onayla"; the panel layout is tightened | live | design-decisions.md |
 | DD-135 | WireGuard IPv6 addresses without a word: fdcc:ad94:bacf:61a4::N | live | design-decisions.md |
@@ -146,7 +146,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-140 | One console (Konsol) instead of two panels, and switchable peers | live | design-decisions.md |
 | DD-141 | Share links over one read-only WebDAV, built from symlinks | superseded by DD-158 | archive/design-decisions-retired.md |
 | DD-142 | One rclone; the downloads folder is never published | superseded by DD-158, DD-152 | archive/design-decisions-retired.md |
-| DD-143 | The installer prepares WireGuard; Konsol creates it | live; amended by DD-306 | design-decisions.md |
+| DD-143 | The installer prepares WireGuard; Konsol creates it | live; amended by DD-306; amended by DD-307 | design-decisions.md |
 | DD-144 | The user area is a fixed /srv, not an asked-for path | live; amended by DD-269 | design-decisions.md |
 | DD-145 | The console uploads into the list; no separate upload area | live; amended by DD-267 | design-decisions.md |
 | DD-146 | Retire FileBrowser; Konsol is the file manager | historical | archive/design-decisions-retired.md |
@@ -237,6 +237,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-231 | Home widgets in 1×1 and 2×2 cells; live rates split from application traffic | superseded by DD-267 | archive/design-decisions-retired.md |
 | DD-233 | Konsol "Güncelle" button: GitHub version check, pinned commit, unattended re-run in its own unit | v2-212; amended by DD-267; amended by DD-272; amended by DD-277; amended by DD-295 | design-decisions.md |
 | DD-232 | Finder-style Files window (icons, right-hand places/detail column, no dock) and a two-card sidebar | superseded by DD-267 | archive/design-decisions-retired.md |
+| DD-307 | `wireguard.command` is retired; Konsol's Bağlantı → WireGuard manages the devices, `master-wg` unchanged | v2-295, 3.11.0 | design-decisions.md |
 | DD-306 | `sudo obhut yedek`: one gpg-encrypted file of the settings, Gitea's data (stopped while read), the tunnel hub's state and certificate and WireGuard's files, the folder shares and qBittorrent's settings (3.9.0); `obhut geri-yukle` places it on a clean install with the same local domain, re-runs the installer and checks it; `yedek.command` on the Mac; Konsol's Sistem → Yedek takes and downloads one (the download link the CSRF gate's one exception) | v2-292, 3.8.0; v2-293, 3.9.0 | design-decisions.md |
 | DD-305 | An optional public name (`obhut genel-ad`, `GENEL_AD` in `config.env`): the hub sends it with its fingerprint as the agents' fallback address, WireGuard profiles use it as the endpoint; Konsol's Bağlantı → Genel ad sets it and the hub sends the server's IP after it (3.10.0) | v2-291, 3.7.0; v2-294, 3.10.0 | design-decisions.md |
 | DD-304 | The share recovery timer on the clock (`OnCalendar=*:*:0/30`) with `ConditionPathExists=` on the interrupted change's snapshot: no process when there is nothing to finish | v2-290, 3.6.1 | design-decisions.md |

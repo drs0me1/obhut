@@ -2,8 +2,8 @@
 """PreToolUse hook: refuses a tool call that names the Git-ignored kurulum/ folder or its kurulum.env.
 
 CLAUDE.md: never open, print or copy kurulum/kurulum.env (the operator's SSH host); downloaded WireGuard
-device profiles and QR codes under kurulum/wireguard/ hold private keys. Running wireguard.command or
-onar.command stays possible: their command lines do not name the folder. The template
+device profiles and QR codes left under kurulum/wireguard/ hold private keys. Running onar.command or
+yedek.command stays possible: their command lines do not name the folder. The template
 Data/config/kurulum.env.example is not the file and stays readable. A call that does not name the folder is not
 seen: a recursive search or archive of the repository root from the shell would still reach it (the Grep tool
 respects .gitignore); never run one there.
@@ -61,7 +61,7 @@ def main():
     if not why:
         return 0
     print("Blocked (CLAUDE.md): kurulum/ holds the operator's SSH host and private WireGuard profiles; never open, "
-          "print or copy it (%s). Run wireguard.command or onar.command only when the user asks in chat." % why,
+          "print or copy it (%s). Run onar.command or yedek.command only when the user asks in chat." % why,
           file=sys.stderr)
     return 2
 

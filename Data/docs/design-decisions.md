@@ -31,6 +31,18 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-307: `wireguard.command` is retired; Konsol manages WireGuard (v2-295, 3.11.0)
+
+- **Why:** the operator no longer uses the Mac's WireGuard menu over SSH (2026-12-13). Konsol's Bağlantı → WireGuard
+  has done all of it since DD-133 and DD-272: networks, devices, QR and profile, DNS and keepalive, regenerating a
+  network's key with the typed word. The server's backup is `yedek.command`'s (DD-306).
+- **What:** the script and its bats tests are removed; `kurulum.env` keeps `SSH_HOST` for `onar.command` and
+  `yedek.command`. The installer's summary names only Konsol for devices and QR.
+- **Kept:** `master-wg` unchanged, its terminal verbs `list` and `qr` included (the operator was asked to leave
+  WireGuard as it is). The `kurulum/` guard stays: profiles the script downloaded may still be in
+  `kurulum/wireguard/`, with their private keys.
+- **Amends:** DD-124, DD-130, DD-132, DD-143 (each ends with a note).
+
 ### DD-306: An encrypted backup of what a rebuilt server needs, and its restore on a clean install (v2-292, 3.8.0)
 
 - **Why:** the server now carries the operator's tunnels and their Git data (2026-12-12). Neither comes from the
@@ -4897,6 +4909,7 @@ failure with an early, named one.
       was offered again and no unit failed.
   - **Open:** `pppp` had not handshaken since the `wg0` restart. Its tunnel was
     probably off or the phone asleep; the user checks it on the phone.
+- **Note (DD-307, 2026-12-13):** `wireguard.command` is retired; Konsol's Bağlantı → WireGuard calls `master-wg` instead.
 
 ### DD-125: A smaller footprint — no Docker recommends, no kept apt downloads, no debian-keyring (2026-09-14)
 
@@ -5095,6 +5108,7 @@ failure with an early, named one.
       `[Interface]` lines kept, mode 600, the unit still active on its port.
     - `wg0` (key and peers) was unchanged; the test interface and files were
       removed afterwards.
+- **Note (DD-307, 2026-12-13):** `wireguard.command` is retired; Konsol changes a device's DNS and regenerates a network's key (`master-wg dns`, `reset --onay`).
 
 ### DD-131: WireGuard client DNS default — Cloudflare IPv4 first, one IPv6 third (2026-09-14)
 
@@ -5202,6 +5216,7 @@ failure with an early, named one.
       388-byte profile byte for byte.
     - `wg0` (4 peers, 4 profiles) was untouched, and the test interface and
       files were removed.
+- **Note (DD-307, 2026-12-13):** `wireguard.command` is retired; Konsol shows the QR picture (`master-wg png`); nothing comes to the Mac.
 
 ### DD-133: A WireGuard web panel on the tailnet, built on master-wg (2026-09-15)
 
@@ -6404,8 +6419,8 @@ failure with an early, named one.
   upload queue beside the browser (one file at a time whatever the folder, progress and cancel, a name
   the folder already holds skipped before anything is sent). `POST /api/upload` and its no-overwrite
   rename are unchanged.
-- **Note (DD-306, 2026-12-13):** the server's backup is `obhut yedek` (`yedek.command`); `wireguard.command` still
-  keeps only the device profiles and QR pictures the operator downloads.
+- **Note (DD-306, 2026-12-13):** the server's backup is `obhut yedek` (`yedek.command`).
+- **Note (DD-307, 2026-12-13):** `wireguard.command` is retired; Konsol is the only way to manage devices.
 
 ### DD-144: The user area is a fixed /srv, not an asked-for path (2026-09-16)
 

@@ -497,8 +497,6 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   device profiles, which no plan restores). A network closed on its own keeps its registry line, keys and
   profiles but no UDP port, forwarding or NAT: opening or closing it applies the firewall again; stopping
   WireGuard as a whole removes every port.
-- `wireguard.command` (repository root, macOS) drives the same tool over SSH for the operator; it refuses
-  a server whose `master-wg version` differs from the repository's build.
 
 ### 3.11 Podman
 

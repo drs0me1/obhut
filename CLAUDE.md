@@ -8,8 +8,8 @@ The project is named **Obhut** (repository `drs0me1/obhut`, **DD-255**); paths, 
 commands on the server keep their earlier `master-stack`/`debian-server-installer` names.
 Active code lives under `Data/`; the repository root holds the server bootstrap
 `kur.sh` (run on the server: `curl -fsSL https://raw.githubusercontent.com/drs0me1/obhut/main/kur.sh | sudo bash`,
-**DD-228**), `wireguard.command` (WireGuard devices over SSH) and `onar.command` (SSH "Denetle ve onar",
-**DD-239**), plus the Git-ignored `kurulum/` (the SSH host they and `yedek.command` use, backups `yedek.command` downloads into `kurulum/yedek/`, and downloaded
+**DD-228**), `onar.command` (SSH "Denetle ve onar", **DD-239**) and `yedek.command` (the backup over SSH,
+**DD-306**), plus the Git-ignored `kurulum/` (the SSH host they use, backups `yedek.command` downloads into `kurulum/yedek/`, and downloaded
 WireGuard device profiles/QR codes), this file and `README.md`. The repository is public: never commit host
 addresses, real domains, credentials or personal paths. Bare paths in this file and in `Data/docs/` (`install.sh`,
 `config/defaults.env`, `tests/`, `CHANGELOG.md`, …) are relative to `Data/`.
@@ -72,17 +72,16 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
   anything there. The installer asks for no accounts, and Konsol has none: scripted checks reach
   the backend through its socket as the local caller (`sudo obhut`).
   Folder shares are managed in Konsol (Dosyalar → Paylaşımlar). Add and
-  remove test peers with `master-wg`/`wireguard.command` (never print a
+  remove test peers with `master-wg` (never print a
   profile; QR codes of test peers only). Answer the
   re-run questions with their defaults and `E` at the confirmation, and report
   what was used. Other hosts are not covered.
   Non-default config values still need the user.
 - **Never open, print or copy `kurulum/kurulum.env`** — it holds the
-  operator's SSH host for `wireguard.command` and `onar.command`, not service passwords. Downloaded device
-  profiles contain private keys and must also stay
+  operator's SSH host for `onar.command` and `yedek.command`, not service passwords. Device profiles
+  downloaded earlier into `kurulum/wireguard/` contain private keys and must also stay
   private. There is no Tailscale auth key any more
-  (**DD-147**): the node joins through the login link. Running `wireguard.command`
-  with the operator's folder is allowed only when the user asks for it in chat.
+  (**DD-147**): the node joins through the login link.
 - **Relay only the Tailscale login URL** (`https://login.tailscale.com/a/...`)
   and wait; it expires if left unused.
 - That authorization does **not** cover: local Mac outside this repo;
@@ -130,11 +129,10 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 |------|---------|
 | `kur.sh` (root) | Server bootstrap (**DD-228**): downloads the repository archive (`main`, or `KUR_REF=<commit\|tag\|branch>`; `KUR_URL` takes an archive of a tree not on GitHub yet, `https://` or a `file://` path on the server), places the runtime tree in `/root/debian-server-installer` atomically and starts `install.sh` on the terminal. Konsol's "Güncelle" runs it through `master-guncelle`, pinned to a commit and its `V2_VERSION` (`KUR_GUNCELLE`, **DD-233**) |
 | `.claude/` (root) | Claude Code's project setup: `settings.json` asks before `git push`, `git reset --hard`, tag deletion and history rewrites, and wires two hooks: `hooks/kurulum-koru.py` refuses a tool call that names `kurulum/` or its `kurulum.env` (also a command line that only mentions it: write such text with the file tools; a recursive search or archive of the repository root from the shell is not seen, so never run one there), `hooks/kabuk-denetle.py` runs `bash -n` and shellcheck on a shell script right after it is edited. Skills: `sinama` (the full local check round of `Data/tests/README.md`) and `nrm-dene` (the working tree on the test host through `kur.sh`, only when the user asks). Agent: `obhut-denetci` (a read-only review of a change against these rules before a commit) |
-| `kurulum/kurulum.env` (root) | `SSH_HOST` of `wireguard.command`, `onar.command` and `yedek.command`, Git-ignored, mode 600; template `Data/config/kurulum.env.example` |
-| `wireguard.command` (root) | WireGuard device menu over SSH (**DD-124**, **DD-143**): pick a network, list/add/remove/QR, 7) DNS change, 8) regenerate the network after typing `onayla`; it runs the server's `master-wg` and refuses a server whose build differs from the checkout's. The server's backup is `yedek.command`'s (**DD-306**); this menu keeps only explicitly downloaded device profiles and QR codes on the Mac |
+| `kurulum/kurulum.env` (root) | `SSH_HOST` of `onar.command` and `yedek.command`, Git-ignored, mode 600; template `Data/config/kurulum.env.example` |
 | `yedek.command` (root) | The backup over SSH (**DD-306**): 1) runs `obhut yedek` and downloads the file into `kurulum/yedek/` (checked against the server's SHA-256), 2) uploads one and runs `obhut geri-yukle` (clean install only). Streaming needs root or passwordless sudo on the server |
 | `onar.command` (root) | "Denetle ve onar" over SSH when Konsol cannot be reached (**DD-239**): runs `master-onar` (or `master-onar --denetle`) on the server |
-| `kurulum/wireguard/` (root) | Only what `wireguard.command` downloads on request: device profiles and their QR pictures (**DD-132**), mode 600. The installer never reads this folder and nothing is sent to the server (**DD-143**) |
+| `kurulum/wireguard/` (root) | Device profiles and QR pictures the retired `wireguard.command` downloaded (**DD-307**), if any are left: private keys, never read. Nothing writes here any more |
 | `Data/install.sh` | Orchestrator, stages 0–7: gates and the one input (the generation gate `check_generation`, the domain, one confirmation), packages (with Podman, `catatonit`, `wireguard-tools`, `qrencode`, `unar`, `gpg`, `zstd`), Tailscale, addresses and the user area, tools and units, firewall, dnsmasq + Caddy + Konsol + the built-ins and the download service (`master_indirme.py kur`), verification. `V2_VERSION` (build), `OBHUT_SURUM` (release), `OBHUT_NESIL` (generation) |
 | `Data/common.sh` | Shared helpers (OS gate, atomic writes, templates, locks, retries) |
 | `Data/config/defaults.env` | Ports, paths and chain names of the base, WireGuard's `WG_*` keys, the download service's `INDIRME_*` keys (unit, image tag, state and settings folders, bridge, subnet, web and torrent ports), the container guard's `KONTEYNER_*` keys, the generation gate's `NESIL_FILE` and `ESKI_NESIL_IZLERI`; `VPN_BLOCK_DEST4/6` is the firewall's and the container guard's vocabulary |

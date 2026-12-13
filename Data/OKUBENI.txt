@@ -23,10 +23,8 @@ Kurulum
 
 Repo kökünde (Mac'te):
   kur.sh                     sunucuda çalışan kurulum başlatıcısı (yukarıdaki satır)
-  wireguard.command          WireGuard menüsü: ağ seç, listele, ekle, çıkar, QR, DNS, ağı yeniden üret
   onar.command               Konsol'a ulaşılamazsa: SSH ile sunucuyu denetler ve onarır
-  kurulum/kurulum.env        wireguard.command ve onar.command girdisi: yalnız SSH_HOST (git dışı)
-  kurulum/wireguard/         yalnız istediğinizde inen cihaz profilleri (.conf) ve QR resimleri (.png) (git dışı)
+  kurulum/kurulum.env        onar.command ve yedek.command girdisi: yalnız SSH_HOST (git dışı)
   Diğer her şey Data/ altındadır; elle çalıştırılmaz.
   Girdi dosyası bir kez hazırlanır:
     mkdir -p kurulum && cp Data/config/kurulum.env.example kurulum/kurulum.env
@@ -99,18 +97,7 @@ WireGuard (yerleşik, kurulumdan sonra kapalı)
   Uç nokta sunucunun WAN IPv4'üdür; kurulumda sunucuda tespit edilir. Sunucunun IP'si değişirse kurulumu
     yeniden çalıştırın ve cihazlara yeni profil verin.
   Sunucu yeniden kurulursa WireGuard boş gelir: ağı yeniden kurar, cihazları yeniden eklersiniz.
-  wireguard.command (Mac'te, çift tık) aynı ağlarla çalışır; sunucudaki kurulumla bu repo aynı yapıda olmalı:
-    1) liste (son el sıkışma, trafik) 2) ekle 3) çıkar 4) QR göster 5) çıkış
-    6) ağ seç 7) DNS değiştir 8) ağı yeniden üret
-  Ekle: ad, DNS, keepalive, MTU sorulur (köşeli parantezdeki varsayılan için Enter). Sunucu anahtarı ve IP'yi
-    üretir, bağlantılar kopmadan uygular, QR kodu terminale basar; profil kurulum/wireguard/<ad>.conf, QR
-    resmi <ad>.png olarak Mac'e iner. QR resmi de profil gibi gizli anahtarı taşır: kimseyle paylaşmayın.
-  7) DNS değiştir: anahtar ve IP aynı kalır; yeni QR'ı cihazda okutun (eski tüneli silin).
-  8) ağı yeniden üret: seçili ağa yeni sunucu anahtarı; o ağdaki bütün peer'lar ve profiller silinir, geri
-     alınamaz. onayla yazınca çalışır (büyük/küçük harf fark etmez); cihazları 2) ekle ile yeniden ekleyin.
   Sunucu anahtarı ve peer listesi sunucuda yaşar; yedeği sudo obhut yedek (yedek.command) alır.
-  Bu Mac WireGuard'a bağlıyken wireguard.command sunucuya ulaşamaz (SSH tünelden kapalı): menüyü
-    kullanmadan önce Mac'te WireGuard'ı kapatın. Ağ yoksa menü sizi Konsol'a yönlendirir.
 
 Yerel adlar (Konsol → Bağlantı → Yerel adlar)
   Kendi kayıtlarınızı ekleyin ya da kapatın; isterseniz genel sorguları seçtiğiniz üst DNS'e yönlendirin
