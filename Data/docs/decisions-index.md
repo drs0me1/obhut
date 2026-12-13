@@ -184,7 +184,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-178 | Seed qBittorrent integration, not user preferences | retired by DD-272 (rebuild phase 1) | archive/design-decisions-retired.md |
 | DD-179 | Per-folder HTTP WAN opt-in with separate admission budgets | retired by DD-295 (generation 3) | archive/design-decisions-retired.md |
 | DD-180 | Private sockets, shared login limits, disk reserve, sandboxed unrar, firewall-first WireGuard | live; qBittorrent reach amended 2026-10-05; amended by DD-267; amended by DD-272; amended by DD-295 | design-decisions.md |
-| DD-181 | Remember WebDAV logins, idle rollback timer, quieter journal, compressed Konsol | live; amended by DD-267; amended by DD-272 | design-decisions.md |
+| DD-181 | Remember WebDAV logins, idle rollback timer, quieter journal, compressed Konsol | live; amended by DD-267; amended by DD-272; amended by DD-304 | design-decisions.md |
 | DD-182 | Capped rollback, WAN address change, watchdog resets, damaged history, health card | live; amended by DD-267 | design-decisions.md |
 | DD-183 | No archive jobs page; results in Günlük, running job as a bar | superseded by DD-267 | archive/design-decisions-retired.md |
 | DD-184 | Tailscale and Caddy join unattended upgrades, at night | live | design-decisions.md |
@@ -237,6 +237,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-231 | Home widgets in 1×1 and 2×2 cells; live rates split from application traffic | superseded by DD-267 | archive/design-decisions-retired.md |
 | DD-233 | Konsol "Güncelle" button: GitHub version check, pinned commit, unattended re-run in its own unit | v2-212; amended by DD-267; amended by DD-272; amended by DD-277; amended by DD-295 | design-decisions.md |
 | DD-232 | Finder-style Files window (icons, right-hand places/detail column, no dock) and a two-card sidebar | superseded by DD-267 | archive/design-decisions-retired.md |
+| DD-304 | The share recovery timer on the clock (`OnCalendar=*:*:0/30`) with `ConditionPathExists=` on the interrupted change's snapshot: no process when there is nothing to finish | v2-290, 3.6.1 | design-decisions.md |
 | DD-303 | Konsol's card layout: Genel's figure tiles, service cards whose head is the link and connection rows (Dikkat only when needed); İndirme and Git in two columns with restart and stop in a "⋯" menu | v2-289, 3.6.0 | design-decisions.md |
 | DD-302 | Konsol's five sections again: İndirme and Git are the tabs of Servisler (`#/servisler`, `?sekme=git`); `#/indirme` and `#/git` land on Genel | v2-288, 3.5.0 | design-decisions.md |
 | DD-301 | The Git server (Gitea) as the base's second container: pinned image, own bridge and account, `127.0.0.1:GIT_WEB_PORT` behind `git.<domain>`'s device check, locked `app.ini` only where none exists; Konsol's sixth section Git; the hub's built-in target `obhut` reaches only that port | v2-287, 3.4.0; amended by DD-302 | design-decisions.md |

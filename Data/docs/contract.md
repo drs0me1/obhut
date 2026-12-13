@@ -883,7 +883,7 @@ boot); a transient timer runs `systemctl reboot` 5 s later and the page reloads 
 | `master-indirme.service` (Quadlet) | `Wants`/`After` `network-online.target master-firewall.service`, no `Requires=` on the firewall; the guard check and the bind anchor in `ExecStartPre`; `WantedBy=multi-user.target` (§4.1) | `always`, 10 s |
 | `refresh-tailnet-config.timer` | `OnBootSec=2min`, nightly 03:00 with up to 55 min delay | — |
 | `master-duvar-denetim.timer` | `OnBootSec=10min`, hourly | — |
-| `master-share-network.timer` | 30 s after boot and after each run | — |
+| `master-share-network.timer` | every 30 s on the clock (`OnCalendar=*:*:0/30`); the service starts only while `SHARE_STATE_FILE.pending` exists (**DD-304**) | — |
 | `master-settings-guard.timer` | every 2 s while a change is pending; once 15 s after boot | — |
 | `apt-daily-upgrade.timer` (drop-in) | `APT_UPGRADE_TIME` with up to 30 min delay | — |
 | `wg-quick@wgN.service` (drop-in) | `Wants`/`After` `master-firewall`; `ExecStartPre=+master-firewall --check` | the package's; a failed enabled network is reopened by the address refresh |

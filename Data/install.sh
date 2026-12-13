@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-289"
+V2_VERSION="2026.12.13-v2-290"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.6.0"
+OBHUT_SURUM="3.6.1"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -863,7 +863,7 @@ stage_4() {
         SBIN_DIR="$SBIN_DIR" STATE_FILE="$STATE_FILE"
     atomic_write "$UNIT_DIR/master-settings-guard.timer" 0644 <"$V2_ROOT/systemd/master-settings-guard.timer"
     render_template "$V2_ROOT/systemd/master-share-network.service" "$UNIT_DIR/master-share-network.service" 0644 \
-        SBIN_DIR="$SBIN_DIR" STATE_FILE="$STATE_FILE"
+        SBIN_DIR="$SBIN_DIR" STATE_FILE="$STATE_FILE" SHARE_PENDING="$SHARE_STATE_FILE.pending"
     atomic_write "$UNIT_DIR/master-share-network.timer" 0644 <"$V2_ROOT/systemd/master-share-network.timer"
     ensure_wireguard
     atomic_write "$SBIN_DIR/master-firewall" 0755 <"$V2_ROOT/scripts/firewall.sh"

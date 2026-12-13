@@ -2,8 +2,9 @@
 Description=Finish an interrupted WebDAV share change
 
 [Timer]
-OnBootSec=30s
-OnUnitInactiveSec=30s
+# DD-304: on the clock, not after the last run. The service starts only when an interrupted change left its
+# .pending file; a run its condition skips would stop a timer counted from the last run.
+OnCalendar=*:*:0/30
 AccuracySec=1s
 
 [Install]

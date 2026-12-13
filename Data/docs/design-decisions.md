@@ -31,6 +31,23 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-304: The share recovery timer starts a process only when there is something to finish (v2-290, 3.6.1)
+
+- **Why:** a look at the live server's load (2026-12-13) found `master-share-network` starting Python every 31 s
+  (about 86 ms each, 2,800 times a day) to find, nearly always, no interrupted change. The guard acts only when
+  `SHARE_STATE_FILE.pending` exists.
+- **What:** the service has `ConditionPathExists=` on that file, so systemd skips the run without a process; the
+  timer is on the clock (`OnCalendar=*:*:0/30`) instead of `OnBootSec`/`OnUnitInactiveSec`. Measured on the
+  test host with throwaway units: a timer counted from the last run stopped after condition-skipped runs and
+  missed the file when it appeared; the calendar timer skipped five runs in 22 s and ran as soon as the file
+  existed.
+- **Kept:** the guard's own checks (the locks of a change in progress, a pending settings change), the 30 s
+  recovery time and the quiet journal (DD-181).
+- **Measured and left as they are:** the server idles at 99.8 %; with Konsol open the backend uses about 3.6 %
+  of a core, half of it the full firewall check in each health read (every 30 s, about 0.5 s of CPU); the clock
+  check asks `timedatectl`, which starts `systemd-timedated` on each health read but works with timesyncd and
+  chrony alike.
+
 ### DD-303: Konsol's card layout: figure tiles, service cards, two columns and a "⋯" menu (v2-289, 3.6.0)
 
 - **Why:** on the live server most cards ended in a lone "go to section" button, Genel had two primary buttons,
@@ -2585,6 +2602,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   `/api/wg/state`, building the settings view from one `iptables-save`.
 - **Amended by DD-267 (v2-250):** Konsol's archive jobs, and with them the niced job threads, are gone.
 - **Amended by DD-272 (v2-255, the rebuild):** qBittorrent's CPU priority went with its package.
+- **Amended by DD-304 (3.6.1):** the share recovery timer is a calendar timer and its service starts only
+  when an interrupted change left its snapshot.
 
 ### DD-180: Private sockets, shared login limits, disk reserve, sandboxed unrar, firewall-first WireGuard (v2-154)
 

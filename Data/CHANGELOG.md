@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.6.1] — 2026-12-13
+
+Build v2-290: a quieter share recovery timer (DD-304).
+
+- The timer that finishes an interrupted share change no longer starts a process every 30 s: it runs only when
+  such a change left its snapshot.
+
 ## [3.6.0] — 2026-12-13
 
 Build v2-289: Konsol's card layout (DD-303).
