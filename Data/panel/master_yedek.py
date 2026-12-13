@@ -9,10 +9,13 @@ One file, encrypted with a passphrase (gpg, AES-256) over a zstd-compressed tar:
   wireguard/         WG_CONF_DIR whole: the networks file, keys, device profiles, the stopped marker
   tunel/             the tunnel hub's state.json and tls/ (agents pin its certificate)
   git/imaj           Gitea's pinned image
-  git/veri/          GIT_DATA_DIR whole but Gitea's tmp, log and sessions; Gitea is stopped while it is read
+  git/veri/          GIT_DATA_DIR whole but Gitea's tmp, log and sessions (its database holds the accounts,
+                     tokens and OAuth applications, conf/app.ini the keys they need); Gitea is stopped while it is read
+  paylasim/          the folder shares' registry (addresses, accounts, scrypt hashes, policies)
+  indirme/           the download service's pinned image and qBittorrent's settings (QBIT_FILES)
 
-Not in it: downloads, the download service's settings, folder shares, Tailscale's identity, state.env (the
-installer writes it again). Restore runs on a clean install with the same local domain only; it places the
+Not in it: downloads, qBittorrent's torrent list, logs and GeoIP file, Tailscale's identity, state.env (the
+installer writes it again). A share's folder is made again, empty, where it was and the share bound to it. Restore runs on a clean install with the same local domain only; it places the
 files, and the caller (obhut) re-runs the installer, which applies them, and then checks the result.
 
 `sudo obhut yedek`, `sudo obhut geri-yukle DOSYA` and `sudo obhut yedek-denetle` call it (master_obhut.py);
@@ -43,6 +46,7 @@ import time
 import master_git
 import master_indirme
 import master_settings
+import master_shares
 from master_indirme import IndirmeError as YedekError, require, run
 
 FORMAT = 1
@@ -52,6 +56,9 @@ GIT_SKIP = ("gitea/tmp", "gitea/log", "gitea/sessions")
 MIN_PASSPHRASE = 12
 MAX_PASSPHRASE = 1024
 JOB_FILE = ".durum.json"
+# qBittorrent's settings, under INDIRME_CONFIG_DIR/qBittorrent; not BT_backup (the torrents), logs or GeoDB.
+QBIT_FILES = ("qBittorrent.conf", "qBittorrent-data.conf", "categories.json", "watched_folders.json",
+              "web_clientdata.json", "rss/feeds.json", "rss/download_rules.json")
 
 
 # -- the pieces
@@ -83,6 +90,34 @@ def hub_counts(path):
     return {"ajanlar": len(state.get("agents") or []), "kurallar": len(state.get("rules") or [])}
 
 
+def share_count(env):
+    try:
+        return len(master_shares.load(env["SHARE_STATE_FILE"])["items"])
+    except FileNotFoundError:
+        return 0
+
+
+def gitea_counts(db):
+    """{"kullanicilar", "tokenlar"} in Gitea's database, {} when it cannot be read."""
+    try:
+        conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+        try:
+            return {"kullanicilar": conn.execute("SELECT COUNT(*) FROM user").fetchone()[0],
+                    "tokenlar": conn.execute("SELECT COUNT(*) FROM access_token").fetchone()[0]}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+
+
+def optional_parts(env):
+    """(source, name in the archive): files that are left out when they do not exist."""
+    qbit = Path(env["INDIRME_CONFIG_DIR"]) / "qBittorrent"
+    return ([(env["SHARE_STATE_FILE"], "paylasim/webdav.json"),
+             (master_indirme.state_dir(env) / "imaj", "indirme/imaj")]
+            + [(qbit / name, "indirme/qBittorrent/" + name) for name in QBIT_FILES])
+
+
 def manifest(env):
     config = master_indirme.read_env(env["CONFIG_FILE"]) if Path(env["CONFIG_FILE"]).exists() else {}
     return {
@@ -91,7 +126,10 @@ def manifest(env):
         "obhut": {"nesil": env.get("OBHUT_NESIL", ""), "surum": env.get("OBHUT_SURUM", ""), "yapi": env.get("V2_VERSION", "")},
         "alan_adi": env.get("LOCAL_DOMAIN", ""),
         "genel_ad": config.get("GENEL_AD", ""),
-        "git": {"kanal": master_git.channel(env), "imaj": master_git.pinned(env), "depolar": master_git.repositories(env) or 0},
+        "git": dict({"kanal": master_git.channel(env), "imaj": master_git.pinned(env), "depolar": master_git.repositories(env) or 0},
+                    **gitea_counts(Path(env["GIT_DATA_DIR"]) / "gitea" / "gitea.db")),
+        "paylasim": share_count(env),
+        "indirme": {"kanal": master_indirme.channel(env), "imaj": master_indirme.pinned(env)},
         "tunel": hub_counts(tunnel_dir(env) / "state.json"),
         "wireguard": {"acik": open_networks(env), "durduruldu": Path(env["WG_STOPPED_FILE"]).exists()},
     }
@@ -241,6 +279,9 @@ def write_archive(env, info, passphrase, out, step=lambda text: None):
                                  (tunnel_dir(env) / "tls", "tunel/tls"), (master_git.pin_file(env), "git/imaj")):
                     if Path(src).exists():  # only ayarlar.json may be missing; yedek() checked the rest
                         tar.add(os.path.realpath(src), arcname=arc, filter=plain)
+                for src, arc in optional_parts(env):
+                    if os.path.isfile(src) and not os.path.islink(src):
+                        tar.add(src, arcname=arc, filter=plain)
                 was_active = run(["systemctl", "is-active", "--quiet", git_unit], check=False)[0] == 0
                 step("Git verisi okunuyor (Git sunucusu duruyor)")
                 if was_active:
@@ -429,6 +470,7 @@ def require_clean(env):
     nets = Path(env["WG_NETWORKS_FILE"])
     require(not nets.exists() or not nets.read_text(encoding="utf-8").strip(),
             "Bu sunucuda WireGuard ağları var; geri yükleme yalnız temiz kurulumda yapılır.")
+    require(share_count(env) == 0, "Bu sunucuda klasör paylaşımları var; geri yükleme yalnız temiz kurulumda yapılır.")
 
 
 def replace_tree(src, dst):
@@ -458,6 +500,25 @@ def lock_down(root):
             os.chmod(os.path.join(base, name), 0o600)
 
 
+def share_folder(root, path, owner):
+    """The shared folder at path under root, made (empty, the downloads account's) where it is missing; its
+    identity. No step follows a link."""
+    fd = master_shares.open_dir(root, [])
+    try:
+        for name in path:
+            try:
+                nxt = os.open(name, master_shares.DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(name, 0o775, dir_fd=fd)
+                os.chown(name, *owner, dir_fd=fd, follow_symlinks=False)
+                nxt = os.open(name, master_shares.DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        return master_shares.identity(fd)
+    finally:
+        os.close(fd)
+
+
 def place(env, staged, info):
     """Puts the backup's files where this install keeps them; the services stay stopped. Everything that can
     fail without writing (the account, the hub's folder, the image) is settled before the first write."""
@@ -468,7 +529,20 @@ def place(env, staged, info):
     use_pin = pin.exists() and info["git"]["kanal"] == master_git.channel(env) and bool(info["git"].get("imaj"))
     if use_pin and run(["podman", "image", "exists", info["git"]["imaj"]], check=False)[0] != 0:
         run(["podman", "pull", "--quiet", info["git"]["imaj"]], timeout=master_indirme.PULL_SECONDS)
-    for unit in [master_git.service(env), env["TUNEL_UNIT"] + ".service"]:
+    shares = None
+    if (staged / "paylasim" / "webdav.json").exists():
+        try:
+            shares = master_shares.load(str(staged / "paylasim" / "webdav.json"))
+            for item in shares["items"]:
+                master_shares.parts(item["path"])
+        except (master_shares.ShareError, ValueError) as err:
+            raise YedekError("Yedekteki paylaşım kaydı okunamadı: %s" % err) from err
+        shares["root"] = env["SERVER_ROOT"]  # paths are relative to the root; this install's is the one that counts
+    qpin = staged / "indirme" / "imaj"
+    use_qpin = qpin.exists() and info.get("indirme", {}).get("kanal") == master_indirme.channel(env) and bool(info["indirme"].get("imaj"))
+    if use_qpin and run(["podman", "image", "exists", info["indirme"]["imaj"]], check=False)[0] != 0:
+        run(["podman", "pull", "--quiet", info["indirme"]["imaj"]], timeout=master_indirme.PULL_SECONDS)
+    for unit in [master_git.service(env), env["TUNEL_UNIT"] + ".service", master_indirme.service(env), master_shares.UNIT]:
         run(["systemctl", "stop", unit], timeout=120, check=False)
     for name, target in (("config.env", env["CONFIG_FILE"]), ("ayarlar.json", env["SETTINGS_FILE"])):
         src = staged / "ayarlar" / name
@@ -499,6 +573,22 @@ def place(env, staged, info):
     data = Path(env["GIT_DATA_DIR"])
     replace_tree(staged / "git" / "veri", data)
     chown_tree(data, uid, gid)
+    downloads = (int(env["DOWNLOADS_UID"]), int(env["DOWNLOADS_GID"]))
+    if shares is not None:
+        for item in shares["items"]:
+            item["identity"] = share_folder(env["SERVER_ROOT"], master_shares.parts(item["path"]), downloads)
+        master_shares.atomic(env["SHARE_STATE_FILE"], shares)
+        os.chmod(env["SHARE_STATE_FILE"], 0o600)
+    if use_qpin:
+        master_settings.atomic(master_indirme.state_dir(env) / "imaj", qpin.read_bytes(), 0o600)
+    qbit = Path(env["INDIRME_CONFIG_DIR"]) / "qBittorrent"
+    for name in QBIT_FILES:
+        src = staged / "indirme" / "qBittorrent" / name
+        if src.is_file() and not src.is_symlink():
+            for folder in [p for p in (qbit / name).parents if p == qbit or qbit in p.parents][::-1]:
+                folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+                os.chown(folder, *downloads)
+            master_settings.atomic(qbit / name, src.read_bytes(), 0o640, downloads)
     for iface in info["wireguard"].get("acik") or []:
         run(["systemctl", "enable", "--quiet", "wg-quick@%s.service" % iface], check=False)
 
@@ -552,6 +642,12 @@ def denetle(env, expected=None):
         rows.append(("Gitea veritabanı", False, "okunamadı: %s" % err))
         return rows
     rows.append(("Gitea veritabanı", whole, "bütün" if whole else "integrity_check başarısız"))
+    have, want = gitea_counts(db), {k: v for k, v in (expected or {}).get("git", {}).items() if k in ("kullanicilar", "tokenlar")}
+    if have:
+        rows.append(("Gitea hesapları", all(have[k] == v for k, v in want.items()),
+                     "%d kullanıcı, %d token" % (have["kullanicilar"], have["tokenlar"])
+                     + ("" if all(have[k] == v for k, v in want.items()) else
+                        " (yedekte %d kullanıcı, %d token)" % (want.get("kullanicilar", 0), want.get("tokenlar", 0)))))
     lfs = data / "git" / "lfs"
     missing = [o for o in oids if not (lfs / o[0:2] / o[2:4] / o[4:]).is_file()]
     rows.append(("LFS dosyaları", not missing, "%d dosyanın hepsi yerinde" % len(oids) if not missing else "%d dosya eksik" % len(missing)))
@@ -560,7 +656,35 @@ def denetle(env, expected=None):
     rows.append(("Tünel merkezi", want is None or want == counts,
                  "%d ajan, %d tünel kayıtlı" % (counts["ajanlar"], counts["kurallar"])
                  + ("" if want in (None, counts) else " (yedekte %d ajan, %d tünel)" % (want["ajanlar"], want["kurallar"]))))
+    rows.append(share_row(env, (expected or {}).get("paylasim")))
     return rows
+
+
+def share_row(env, want):
+    """The shares and whether each still finds its folder."""
+    try:
+        data = master_shares.load(env["SHARE_STATE_FILE"])
+    except FileNotFoundError:
+        data = {"items": [], "root": env["SERVER_ROOT"]}
+    except (master_shares.ShareError, OSError, ValueError) as err:
+        return ("Paylaşımlar", False, "kayıt okunamadı: %s" % err)
+    lost = []
+    for item in data["items"]:
+        try:
+            fd = master_shares.open_dir(data["root"], master_shares.parts(item["path"]))
+            try:
+                ok = master_shares.identity(fd) == item["identity"]
+            finally:
+                os.close(fd)
+        except (OSError, master_shares.ShareError):
+            ok = False
+        if not ok:
+            lost.append(item["path"])
+    count = len(data["items"])
+    text = "%d paylaşım" % count + (", klasörü bulunamayan: " + ", ".join(lost) if lost else ", klasörlerin hepsi yerinde")
+    if want is not None and want != count:
+        text += " (yedekte %d)" % want
+    return ("Paylaşımlar", not lost and want in (None, count), text)
 
 
 def main():

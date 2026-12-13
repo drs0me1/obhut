@@ -36,7 +36,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
 - **Why:** the server now carries the operator's tunnels and their Git data (2026-12-12). Neither comes from the
   installer: a lost disk would lose every repository and strand every agent. The operator asked for one backup of
   the settings, all of Gitea, the tunnel hub with its agents and tunnels, and WireGuard's files, kept on the Mac,
-  from which another server is rebuilt to work as this one did. Downloads and folder shares are not needed.
+  from which another server is rebuilt to work as this one did. Downloads are not needed.
 - **What:** `sudo obhut yedek` writes one file into `YEDEK_DIR` (0700 root; the newest `YEDEK_TUT` kept): a tar
   through `zstd` into `gpg --symmetric` (AES-256, a passphrase of at least 12 characters asked twice on the
   terminal, handed to gpg on a pipe, a throwaway gpg home). Inside: `manifest.json` (generation, build, local
@@ -63,9 +63,18 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   without it, and only with `Sec-Fetch-Site: same-origin`, as Files' download already is (the name matches the
   backup pattern, the file is opened in `YEDEK_DIR` with `O_NOFOLLOW` and must be regular); Caddy does not compress
   it, so the browser sees its size. Restore, upload and delete stay on the terminal and `yedek.command`.
+- **Shares and qBittorrent (v2-293, 3.9.0):** the operator asked not to make the shares again and to keep
+  qBittorrent's settings. The backup adds `SHARE_STATE_FILE` and, under `indirme/`, the download service's pin and
+  qBittorrent's settings files (`QBIT_FILES`: its configuration, categories, watched folders, RSS feeds and rules),
+  not `BT_backup`, logs or GeoDB. A share is bound to its folder's device, inode and birth time (DD-192), which a
+  new disk cannot keep: the restore makes each shared folder again where it is missing (empty, the downloads
+  account's, no step following a link) and writes the folder's new identity into the registry, so the id (the
+  address), account, scrypt hash and policy come back unchanged. The installer's re-run starts WebDAV with it.
+  Gitea's accounts, tokens and OAuth applications were already in it (its database and `app.ini`); the manifest
+  now counts users, tokens and shares, and the check compares them. A clean install has no share.
 - **Not in it:** Tailscale's identity (the new node joins with its login link; the restore prints the exit-node and
-  DNS steps), `state.env` (host-derived), downloads, the download service, shares. No schedule: the operator takes
-  a backup when they want one.
+  DNS steps), `state.env` (host-derived), downloads, qBittorrent's torrents. A share's address by Tailscale IP
+  (`<ip>:SHARE_PORT`) changes with the node's address. No schedule: the operator takes a backup when they want one.
 - **Reverses:** DD-122's "no replacement" and DD-143's "no server backup or restore": both held while every
   file came from the installer or the workstation; the Git data and the hub's state do not.
 - **Amends:** DD-180 and DD-259 ("the CSRF gate keeps no exception"): the backup's download (GET only) is the one

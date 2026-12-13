@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.9.0] — 2026-12-13
+
+Build v2-293: the backup keeps the folder shares and qBittorrent's settings (DD-306).
+
+- The backup now holds the folder shares (their addresses, accounts, passwords and policies) and qBittorrent's
+  settings and pinned image. A restore brings every share back at the same `paylas.` address with the same
+  account and password; a shared folder that is missing is made again, empty, where it was.
+- Torrents, qBittorrent's log and its GeoIP file stay out, as do the downloads themselves.
+- The manifest counts Gitea's users and tokens (already in the backup with its database), and the check after a
+  restore compares them and the shares with the backup.
+
 ## [3.8.0] — 2026-12-13
 
 Build v2-292: a backup and its restore (DD-306).

@@ -110,8 +110,8 @@ onBeforeUnmount(() => clearInterval(pollTimer));
         </div>
       </div>
       <p class="card-text">
-        Ayarlar, Git sunucusunun tüm verisi, tünel merkezi (makineler ve tüneller) ve WireGuard dosyaları tek bir şifreli dosyada.
-        İndirilenler ve paylaşımlar yedeğe girmez. Sunucuda en yeni {{ data?.tut ?? 2 }} yedek tutulur.
+        Ayarlar, Git sunucusunun tüm verisi (hesaplar ve tokenlar dahil), tünel merkezi (makineler ve tüneller), WireGuard
+        dosyaları, paylaşımlar ve İndirme'nin ayarları tek bir şifreli dosyada. İndirilenler ve torrentler yedeğe girmez. Sunucuda en yeni {{ data?.tut ?? 2 }} yedek tutulur.
       </p>
       <p v-if="data && !data.kurulu" class="notice notice-warning" role="note" data-testid="backup-missing">
         <Icon name="alert" class="notice-icon" /><span>Yedek kurulu değil; kurulumu terminalden bir kez yeniden çalıştırın.</span>

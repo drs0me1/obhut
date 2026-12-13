@@ -888,15 +888,19 @@ boot); a transient timer runs `systemctl reboot` 5 s later and the page reloads 
 - `sudo obhut yedek` asks a passphrase (at least 12 characters, twice, on the terminal) and writes
   `YEDEK_DIR/obhut-yedek-<date>-<release>.tar.zst.gpg` (0600 in a 0700 root folder; the newest `YEDEK_TUT`
   stay). It holds `config.env`, `ayarlar.json`, `WG_CONF_DIR`, the tunnel hub's `state.json` and `tls/`, Gitea's
-  image pin and `GIT_DATA_DIR` without `gitea/tmp`, `gitea/log` and `gitea/sessions`, with a `manifest.json`.
+  image pin and `GIT_DATA_DIR` without `gitea/tmp`, `gitea/log` and `gitea/sessions` (Gitea's accounts and tokens
+  with it), the folder shares' registry, the download service's pin and qBittorrent's settings (not its torrents,
+  logs or GeoIP file), with a `manifest.json`.
   It refuses while a settings change is pending or the installer's lock is held, and when one of those parts
   is missing. Gitea is stopped while its data is read and started again however the backup ends; a failed
   start is an error.
-- Not in it: Tailscale's identity, `state.env`, downloads, the download service's settings, folder shares.
+- Not in it: Tailscale's identity, `state.env`, downloads, qBittorrent's torrents.
 - `sudo obhut geri-yukle DOSYA` runs on a clean install of the same generation with the same local domain and
-  refuses a server with a repository, an agent or a WireGuard network, a backup of a newer build or a newer
-  Gitea, and a wrong passphrase. After the operator confirms the manifest it stops Gitea and the hub, places the
-  files (the Git data owned by `GIT_ACCOUNT`, the hub's files by its unit's user), enables the WireGuard networks
+  refuses a server with a repository, an agent, a WireGuard network or a folder share, a backup of a newer build or a newer
+  Gitea, and a wrong passphrase. After the operator confirms the manifest it stops Gitea, the hub, the download
+  service and WebDAV, places the files (the Git data owned by `GIT_ACCOUNT`, the hub's files by its unit's user,
+  qBittorrent's by the downloads account), makes each shared folder that is missing (empty) and binds the share to
+  it, enables the WireGuard networks
   that were open, re-runs the installer and runs the check. It then names the manual steps: the Tailscale
   exit-node approval and tailnet DNS server, and the public name's A record.
 - Konsol's Sistem → Yedek takes a backup (the passphrase twice; the root backend hands it to `master_yedek.py al`,
@@ -905,7 +909,7 @@ boot); a transient timer runs `systemctl reboot` 5 s later and the page reloads 
   is refused while an update or a repair runs, and they and the reboot wait for a backup. Restoring is only
   `obhut geri-yukle`.
 - `sudo obhut yedek-denetle`: `git fsck` of every repository, sqlite's `integrity_check` of `gitea.db`, every
-  LFS object of the database on disk, the hub's counts; after a restore, the counts are compared with the
+  LFS object of the database on disk, Gitea's users and tokens, the hub's counts, each share's folder; after a restore, the counts are compared with the
   backup's manifest.
 - `yedek.command` (repository root) does the same over SSH from the Mac; the file lands in the Git-ignored
   `kurulum/yedek/` only when its SHA-256 matches the server's. Streaming the file needs root or passwordless

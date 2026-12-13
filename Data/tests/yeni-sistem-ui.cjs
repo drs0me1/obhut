@@ -407,7 +407,7 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
     assert.match(await list.locator(`[data-yedek="${B1}"] .cell-note`).first().innerText(), /^.+ \(60 dakika önce\) · 5,0 GB$/);
     assert.equal(await list.locator(`[data-yedek="${B1}"] .backup-digest`).innerText(), "ab".repeat(32));
     assert.equal(await list.locator(`[data-yedek="${B0}"] .backup-digest`).innerText(), "—", "no digest beside it");
-    assert.match(await page.getByTestId("backup").locator(".card-text").innerText(), /İndirilenler ve paylaşımlar yedeğe girmez\. Sunucuda en yeni 2 yedek tutulur\./);
+    assert.match(await page.getByTestId("backup").locator(".card-text").innerText(), /İndirilenler ve torrentler yedeğe girmez\. Sunucuda en yeni 2 yedek tutulur\./);
     const [download] = await Promise.all([page.waitForEvent("download"), list.getByRole("link", { name: "İndir: " + B1 }).click()]);
     assert.equal(download.suggestedFilename(), B1);
     assert.equal(gets("yedek/dosya/" + B1).length, 1, "a plain link the backend streams");

@@ -30,8 +30,12 @@ def make_install(root, domain="ev"):
         "WG_STOPPED_FILE": str(root / "wireguard" / ".durduruldu"), "TUNEL_UNIT": "master-tunel",
         "GIT_UNIT": "master-git", "GIT_IMAGE": "docker.io/gitea/gitea:28.2.0", "GIT_ACCOUNT": "master-git",
         "GIT_STATE_DIR": str(root / "git-state"), "GIT_DATA_DIR": str(root / "git-data"),
-        "YEDEK_DIR": str(root / "yedek"), "YEDEK_TUT": "2", "DOWNLOADS_UID": "-1",
+        "YEDEK_DIR": str(root / "yedek"), "YEDEK_TUT": "2", "DOWNLOADS_UID": "-1", "DOWNLOADS_GID": "-1",
+        "SERVER_ROOT": str(root / "srv"), "SHARE_STATE_FILE": str(root / "webdav.json"),
+        "INDIRME_UNIT": "master-indirme", "INDIRME_IMAGE": "ghcr.io/linuxserver/qbittorrent:latest",
+        "INDIRME_STATE_DIR": str(root / "indirme-state"), "INDIRME_CONFIG_DIR": str(root / "indirme"),
     }
+    (root / "srv").mkdir()
     (root / "run").mkdir()
     (root / "hub").mkdir()
     (root / "git-data").mkdir()
@@ -67,7 +71,31 @@ def fill_source(root, env):
     for skip in ("tmp", "log", "sessions"):
         (data / "gitea" / skip).mkdir()
         (data / "gitea" / skip / "junk").write_text("x")
+    media = root / "srv" / "media"
+    media.mkdir()
+    fd = os.open(media, os.O_RDONLY)
+    ident = yedek.master_shares.identity(fd)
+    os.close(fd)
+    Path(env["SHARE_STATE_FILE"]).write_text(json.dumps({
+        "schema": 5, "limits": {}, "root": env["SERVER_ROOT"], "blocked": [".cop"], "items": [{
+            "id": "a" * 24, "created": 1, "changed": 1, "path": "media", "identity": ident, "name": "media",
+            "username": "tv", "enabled": True, "permission": "ro", "expires": None, "salt": "00", "hash": "11"}]}))
+    Path(env["INDIRME_STATE_DIR"]).mkdir()
+    (Path(env["INDIRME_STATE_DIR"]) / "imaj").write_text("ghcr.io/linuxserver/qbittorrent@sha256:" + "b" * 64 + "\n")
+    qbit = Path(env["INDIRME_CONFIG_DIR"]) / "qBittorrent"
+    (qbit / "rss").mkdir(parents=True)
+    (qbit / "BT_backup").mkdir()
+    (qbit / "logs").mkdir()
+    (qbit / "qBittorrent.conf").write_text("[Preferences]\nWebUI\\Password_PBKDF2=x\n")
+    (qbit / "categories.json").write_text('{"film": {}}')
+    (qbit / "rss" / "feeds.json").write_text("{}")
+    (qbit / "BT_backup" / "t.torrent").write_text("torrent")
+    (qbit / "logs" / "qbittorrent.log").write_text("log")
     db = sqlite3.connect(data / "gitea" / "gitea.db")
+    db.execute("CREATE TABLE user (id INTEGER)")
+    db.execute("CREATE TABLE access_token (id INTEGER)")
+    db.executemany("INSERT INTO user VALUES (?)", [(1,), (2,)])
+    db.execute("INSERT INTO access_token VALUES (1)")
     db.execute("CREATE TABLE lfs_meta_object (oid TEXT)")
     db.execute("INSERT INTO lfs_meta_object VALUES (?)", (oid,))
     db.commit()
@@ -154,6 +182,19 @@ class RoundTrip(unittest.TestCase):
             self.assertFalse((d / "git-data" / "gitea" / skip).exists(), skip)
         self.assertTrue((Path(self.dst["GIT_STATE_DIR"]) / "imaj").read_text().startswith("docker.io/gitea/gitea:28.2.0 "))
         self.assertIn(["systemctl", "enable", "--quiet", "wg-quick@wg0.service"], rec.calls)
+        # Shares come back bound to a new, empty folder; qBittorrent's settings and pin, not its torrents or log.
+        self.assertEqual((info["paylasim"], info["git"]["kullanicilar"], info["git"]["tokenlar"]), (1, 2, 1))
+        self.assertTrue((d / "srv" / "media").is_dir())
+        reg = json.loads(Path(self.dst["SHARE_STATE_FILE"]).read_text())
+        self.assertEqual((reg["items"][0]["id"], reg["items"][0]["hash"]), ("a" * 24, "11"))
+        self.assertEqual(Path(self.dst["SHARE_STATE_FILE"]).stat().st_mode & 0o777, 0o600)
+        qbit = d / "indirme" / "qBittorrent"
+        self.assertIn("Password_PBKDF2", (qbit / "qBittorrent.conf").read_text())
+        self.assertTrue((qbit / "rss" / "feeds.json").is_file())
+        self.assertFalse((qbit / "BT_backup").exists() or (qbit / "logs").exists())
+        self.assertIn("b" * 64, (d / "indirme-state" / "imaj").read_text())
+        for unit in ("master-indirme.service", "master-paylasim.service"):
+            self.assertIn(["systemctl", "stop", unit], rec.calls)
         self.assertEqual(list(Path(self.dst["YEDEK_DIR"]).glob(".geri-yukle-*")), [], "the staging folder is removed")
         if shutil.which("gpg"):
             with self.assertRaisesRegex(yedek.YedekError, "parola yanlış"):
@@ -163,6 +204,10 @@ class RoundTrip(unittest.TestCase):
         with patch.object(yedek, "run", Recorder()), patch.object(yedek, "tunnel_dir", lambda env: d / "hub"):
             rows = yedek.denetle(self.dst, info)
             self.assertTrue(all(ok for _, ok, _ in rows), rows)
+            self.assertIn(("Gitea hesapları", True, "2 kullanıcı, 1 token"), rows)
+            self.assertIn(("Paylaşımlar", True, "1 paylaşım, klasörlerin hepsi yerinde"), rows)
+            (d / "srv" / "media").rmdir()
+            self.assertIn(("Paylaşımlar", False, "1 paylaşım, klasörü bulunamayan: media"), yedek.denetle(self.dst, info))
             info["git"]["depolar"] = 2
             self.assertIn(("Git depoları", False, "1 depo, git fsck temiz (yedekte 2)"), yedek.denetle(self.dst, info))
             shutil.rmtree(d / "git-data" / "git" / "lfs")
@@ -180,6 +225,10 @@ class RoundTrip(unittest.TestCase):
         with self.assertRaisesRegex(yedek.YedekError, "Git depoları var"):
             self.restore(path)
         shutil.rmtree(self.dst_root / "git-data" / "git")
+        shutil.copy(self.src["SHARE_STATE_FILE"], self.dst["SHARE_STATE_FILE"])
+        with self.assertRaisesRegex(yedek.YedekError, "klasör paylaşımları var"):
+            self.restore(path)
+        os.unlink(self.dst["SHARE_STATE_FILE"])
         # The operator says no: nothing moves.
         self.assertIsNone(self.restore(path, ask=lambda info: False)[0])
         self.assertFalse((self.dst_root / "wireguard" / "wg0.conf").exists())
