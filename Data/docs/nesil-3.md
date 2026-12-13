@@ -81,7 +81,7 @@ Taken from the unit generation 2 generated on the test host (Podman 5.4.2, runni
 | **Genel** | What needs attention (each with its tab), the download service, the open shares, Tailscale and WireGuard, the server's resources and facts (DD-298) |
 | **Servisler** | İndirme and Git in tabs (DD-302). İndirme: qBittorrent's state, "Aç", start / stop / restart, the torrent port switch, the log, the image update, CPU / memory / network |
 | **Dosyalar** | Sunucu klasörleri (with "Buraya çıkar" on an archive), Çöp kutusu, Paylaşımlar (Tailscale only), Depolama |
-| **Bağlantı** | Tailscale (the device, the exit node), WireGuard (networks, devices, QR codes), Yerel adlar |
+| **Bağlantı** | Tailscale (the device, the exit node), WireGuard (networks, devices, QR codes), Yerel adlar, Genel ad (DD-305), Tüneller (DD-299) |
 | **Sistem** | Sağlık (check and repair), Güncellemeler, Sunucu (with restart), Yedek (DD-306) |
 
 ### 4.3 What stays underneath

@@ -107,3 +107,28 @@ func TestCandidatesKeepsCurrentAfterListCleared(t *testing.T) {
 		t.Fatalf("current listeden düşse de parmak iziyle aday kalmalı: %+v", got)
 	}
 }
+
+// DD-305: the hub's list carries the name and the server's IP. An expired name leaves the IP to dial; after the
+// server moves, the agent comes in by the name, and the new list puts the new IP in the old one's place.
+func TestCandidatesFollowTheServersIP(t *testing.T) {
+	cfg := Config{HubURL: "wss://tx.example.com:443", Fingerprint: "sha256:hub"}
+	name := proto.HubAddr{URL: "wss://tx.example.com:443", Fingerprint: "sha256:hub"}
+	oldIP := proto.HubAddr{URL: "wss://203.0.113.7:443", Fingerprint: "sha256:hub"}
+	newIP := proto.HubAddr{URL: "wss://198.51.100.9:443", Fingerprint: "sha256:hub"}
+	urls := func(st hubState) string {
+		var out []string
+		for _, a := range candidateAddrs(cfg, st) {
+			out = append(out, a.URL)
+		}
+		return strings.Join(out, " ")
+	}
+	// The name has expired: the old IP is still in the list (and the last that worked).
+	if got := urls(hubState{Current: oldIP.URL, CurrentFP: "sha256:hub", Addrs: []proto.HubAddr{name, oldIP}}); got != oldIP.URL+" "+name.URL {
+		t.Fatalf("ad düştüğünde: %s", got)
+	}
+	// Moved: the old IP fails, the name connects and the hub's new list replaces the old one.
+	got := urls(hubState{Current: name.URL, Addrs: []proto.HubAddr{name, newIP}})
+	if got != name.URL+" "+newIP.URL || strings.Contains(got, oldIP.URL) {
+		t.Fatalf("taşındıktan sonra: %s", got)
+	}
+}

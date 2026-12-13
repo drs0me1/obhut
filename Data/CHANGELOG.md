@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.10.0] — 2026-12-13
+
+Build v2-294: the public name in Konsol (DD-305).
+
+- Bağlantı → Genel ad shows the public name, the address its DNS record gives and the server's own, and changes or
+  removes it after asking: the name is saved only when it already points at this server; the tunnel hub restarts
+  (tunnels drop for a few seconds) and the server's WireGuard profiles take the new endpoint. `sudo obhut genel-ad`
+  does the same and shares its code.
+- The tunnel hub sends agents the server's IP address as a second fallback after the public name. Agents replace
+  the list on every connection, so the IP follows the server: an expired name still leaves the IP, and after a
+  move agents connect by the name and learn the new IP. Agents need no update.
+
 ## [3.9.0] — 2026-12-13
 
 Build v2-293: the backup keeps the folder shares and qBittorrent's settings (DD-306).

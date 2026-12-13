@@ -178,6 +178,23 @@ function namesApply(body) {
   return { body: { pending: null, committed: true } };
 }
 const isNames = (body) => Boolean(body.dns || body.domain);
+// DD-305: Genel ad. A name is accepted only when it resolves to the server (the backend asks DNS; here a fixed table).
+const genel = { ad: "", wan: "203.0.113.7", cozum: [], dogru: false };
+const DNS = { "tunnel.example.com": ["203.0.113.7"], "eski.example.com": ["198.51.100.1"] };
+const genelPosts = [];
+h.handlers["/api/konsol/genel-ad"] = ({ method, body }) => {
+  if (method === "GET") return { body: { ...genel } };
+  if (method !== "POST") return undefined;
+  genelPosts.push(body);
+  const ad = body.ad.trim().toLowerCase().replace(/\.$/, "");
+  if (ad && !(DNS[ad] || []).includes(genel.wan)) {
+    return { status: 400, body: { error: `${ad} bu sunucunun genel IPv4 adresini göstermiyor (${(DNS[ad] || []).join(", ") || "kayıt yok"}).` } };
+  }
+  const degisti = ad !== genel.ad;
+  Object.assign(genel, { ad, cozum: ad ? DNS[ad] : [], dogru: Boolean(ad) });
+  return { body: { ...genel, degisti, profiller: degisti ? 2 : 0 } };
+};
+
 h.handlers["/api/konsol/ayarlar/plan"] = ({ method, body }) => {
   if (method !== "POST") return undefined;
   if (forced.length) return forced.shift();
@@ -834,10 +851,10 @@ const panel = (page) => page.locator(".modal-sheet");
     page = await open();
     await page.goto(url("#/baglanti"));
     assert.equal(await page.locator("main h1").innerText(), "Bağlantı");
-    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale, WireGuard, yerel adlar ve tüneller.");
+    assert.equal(await page.getByTestId("page-desc").innerText(), "Tailscale, WireGuard, yerel adlar, genel ad ve tüneller.");
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Bağlantı"]);
     const vpnTabs = page.getByRole("tablist", { name: "Bağlantı bölümleri" }).getByRole("tab");
-    assert.deepEqual(await vpnTabs.allInnerTexts(), ["Tailscale", "WireGuard", "Yerel adlar", "Tüneller"]);
+    assert.deepEqual(await vpnTabs.allInnerTexts(), ["Tailscale", "WireGuard", "Yerel adlar", "Genel ad", "Tüneller"]);
     assert.equal(await page.getByRole("tab", { selected: true }).innerText(), "Tailscale");
     // Tailscale: the check's state in words, its detail, the addresses and the two names, read-only.
     const ts = page.getByTestId("tailscale-tab");
@@ -887,10 +904,49 @@ const panel = (page) => page.locator(".modal-sheet");
     await page.waitForURL((u) => u.hash === "#/baglanti?sekme=tuneller");
     await page.getByTestId("tunnels").waitFor();
     await page.keyboard.press("ArrowLeft");
+    await page.waitForURL((u) => u.hash === "#/baglanti?sekme=genel-ad");
+    await page.getByTestId("public-name").waitFor();
+    await page.keyboard.press("ArrowLeft");
     await page.waitForURL((u) => u.hash === "#/baglanti?sekme=adlar");
     await page.getByTestId("local-names").waitFor();
     await page.keyboard.press("Home");
     await page.waitForURL((u) => u.hash === "#/baglanti");
+    await page.context().close();
+
+    // ================= Genel ad (DD-305): none yet, a name elsewhere refused in the sheet, a name here saved, removed.
+    page = await open();
+    await page.goto(url("#/baglanti?sekme=genel-ad"));
+    const pub = page.getByTestId("public-name");
+    await pub.getByTestId("public-name-value").filter({ hasText: "Yok" }).waitFor();
+    assert.equal(await pub.getByTestId("public-name-wan").innerText(), "203.0.113.7");
+    assert.equal(await pub.getByTestId("public-name-pill").count(), 0);
+    assert.equal(await page.getByTestId("public-name-remove").count(), 0, "nothing to remove");
+    assert.equal(await page.getByTestId("public-name-save").isDisabled(), true, "empty: nothing to save");
+    await page.getByTestId("public-name-input").fill("eski.example.com");
+    await page.getByTestId("public-name-save").click();
+    const pubSheet = page.getByRole("dialog");
+    assert.equal(await pubSheet.getByRole("heading").first().innerText(), "Genel ad eski.example.com olsun mu?");
+    assert.match(await pubSheet.innerText(), /tüneller birkaç saniye kesilir/);
+    expectedFailures = ["/api/konsol/genel-ad"];
+    await pubSheet.getByTestId("public-name-go").click();
+    await pubSheet.getByTestId("public-name-error").filter({ hasText: "198.51.100.1" }).waitFor();
+    expectedFailures = [];
+    await pubSheet.getByRole("button", { name: "Vazgeç" }).click();
+    await page.getByTestId("public-name-input").fill("Tunnel.Example.com.");
+    await page.getByTestId("public-name-save").click();
+    await pubSheet.getByTestId("public-name-go").click();
+    await pub.getByTestId("public-name-note").filter({ hasText: "Genel ad tunnel.example.com oldu" }).waitFor();
+    assert.match(await pub.getByTestId("public-name-note").innerText(), /2 WireGuard profili güncellendi/);
+    assert.equal(await pub.getByTestId("public-name-value").innerText(), "tunnel.example.com");
+    assert.equal(await pub.getByTestId("public-name-dns").innerText(), "203.0.113.7");
+    assert.equal(await pub.getByTestId("public-name-pill").innerText(), "Bu sunucuyu gösteriyor");
+    await noStyles(page, "genel-ad");
+    await shot(page, "1440-light-genel-ad.png", true);
+    await page.getByTestId("public-name-remove").click();
+    assert.equal(await pubSheet.getByRole("heading").first().innerText(), "Genel ad kaldırılsın mı?");
+    await pubSheet.getByTestId("public-name-go").click();
+    await pub.getByTestId("public-name-note").filter({ hasText: "Genel ad kaldırıldı" }).waitFor();
+    assert.deepEqual(genelPosts, [{ ad: "eski.example.com" }, { ad: "tunnel.example.com" }, { ad: "" }]);
     await page.context().close();
 
     // ================= Yerel adlar: the managed names read-only, the records (draft → plan → apply), forwarding
@@ -1121,11 +1177,12 @@ const panel = (page) => page.locator(".modal-sheet");
       await page.context().close();
     }
 
-    // Tailscale and Yerel adlar at every width in both themes.
+    // Tailscale, Yerel adlar and Genel ad at every width in both themes.
     for (const colorScheme of ["light", "dark"]) {
       for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true], [320, 640, true]]) {
         page = await open({ colorScheme, viewport: { width, height }, ...(mobile ? { isMobile: true, hasTouch: true, reducedMotion: "reduce" } : {}) });
-        for (const [name, hash, ready] of [["tailscale", "#/baglanti", "[data-ad=indir]"], ["adlar", "#/baglanti?sekme=adlar", '[data-kayit="yazici.ev"]']]) {
+        for (const [name, hash, ready] of [["tailscale", "#/baglanti", "[data-ad=indir]"], ["adlar", "#/baglanti?sekme=adlar", '[data-kayit="yazici.ev"]'],
+                                          ["genel-ad", "#/baglanti?sekme=genel-ad", "[data-testid=public-name-wan]"]]) {
           await page.goto(url(hash));
           await page.locator(ready).waitFor();
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -1154,7 +1211,8 @@ const panel = (page) => page.locator(".modal-sheet");
       "with their owners Konsol, İndirme, Paylaşımlar and Temel, IPv4 and IPv6 in one row, the operator's records added with their checks, " +
       "edited, switched and deleted as a draft with the leave guard, forwarding to a provider or up to four own servers, the exact plan and " +
       "apply bodies committed at once, a refused plan asked again, the local domain's checks, its plan with 300 s, the banner's links to the " +
-      "new and old addresses, confirmation only from the new address, everything held while it waits, Geri al; a failed read), 1440/390/320 " +
+      "new and old addresses, confirmation only from the new address, everything held while it waits, Geri al; a failed read), Genel ad " +
+      "(none, a name elsewhere refused in the sheet, a name here saved with the hub and WireGuard note, removed), 1440/390/320 " +
       "in light and dark. Screenshots: " + h.shots);
   } finally {
     await h.stop();

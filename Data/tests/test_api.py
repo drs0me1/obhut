@@ -72,7 +72,7 @@ def schema_refs(value, found):
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
-        self.assertEqual(len(names), 50, "generation 3 with Tüneller (DD-299), Git (DD-301) and Yedek (DD-306)")
+        self.assertEqual(len(names), 52, "generation 3 with Tüneller (DD-299), Git (DD-301), Yedek (DD-306) and Genel ad (DD-305)")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -176,7 +176,8 @@ class RouteReplyTests(Fixture):
             "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881", "TUNEL_SOCKET": root / "tunel.sock",
             "GIT_UNIT": "master-git", "GIT_IMAGE": "registry.example/code/gitea:1.0.0", "GIT_STATE_DIR": root / "git",
             "GIT_DATA_DIR": root / "git-veri", "YEDEK_DIR": root / "yedek", "YEDEK_TUT": "2",
-            "YEDEK_UNIT": "master-yedek.service"}
+            "YEDEK_UNIT": "master-yedek.service", "CONFIG_FILE": root / "config.env"}
+        (root / "config.env").write_text("LOCAL_DOMAIN=test\n")
         (root / "run").mkdir(exist_ok=True)
         (root / "yedek").mkdir()
         (root / "yedek" / SAMPLES["yedek"]).write_bytes(b"sifreli")
@@ -205,10 +206,15 @@ class RouteReplyTests(Fixture):
         self.addCleanup(patch.stopall)
 
     def fake_run(self, argv, **_kwargs):
-        """systemd-run (the repair, the update and the reboot start as units) and journalctl; nothing else runs."""
+        """systemd-run (the repair, the update and the reboot start as units), journalctl, and the public name's hub restart
+        and master-wg endpoint; nothing else runs."""
         self.commands.append(list(argv))
         if argv[0] == "journalctl":
             return subprocess.CompletedProcess(argv, 0, "2026-12-11T10:00:00+0000 sunucu master-onar[1]: tamam\n".encode(), b"")
+        if argv[:2] == ["systemctl", "restart"]:
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        if argv[-1] == "endpoint":
+            return subprocess.CompletedProcess(argv, 0, "tunnel.example.com\t2\n", "")
         self.assertEqual(argv[0], "systemd-run", argv)
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
@@ -410,6 +416,12 @@ class RouteReplyTests(Fixture):
         self.assertEqual([f["ad"] for f in self.answer("yedek")["dosyalar"]], [SAMPLES["yedek"]])
         self.assertEqual(self.answer("yedek_al", body={"parola": "on-iki-karakter"}), {"ok": True})
         self.assertEqual(self.answer("yedek_dosya", headers={"Sec-Fetch-Site": "same-origin"}), b"sifreli")
+        with patch.object(panel.master_tunel, "resolve4", return_value=["203.0.113.7"]):
+            self.assertEqual(self.answer("genel_ad")["ad"], "")
+            done = self.answer("genel_ad_degistir", body={"ad": "Tunnel.Example.com."})
+            self.assertEqual((done["ad"], done["dogru"], done["degisti"], done["profiller"]), ("tunnel.example.com", True, True, 2))
+            self.assertEqual(self.commands[-2:], [["systemctl", "restart", "master-tunel.service"], [str(self.root / "sbin" / "master-wg"), "endpoint"]])
+            self.assertIn("GENEL_AD=tunnel.example.com", (self.root / "config.env").read_text())
         self.stream()
         self.assertEqual(self.covered, {r.name for r in master_api.ROUTES})
         # The starts ran as their own units, nothing else.

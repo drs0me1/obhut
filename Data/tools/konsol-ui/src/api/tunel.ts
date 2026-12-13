@@ -2,7 +2,7 @@
 // passes the hub's own shapes through; a new or reinstalled machine's reply carries only its install commands
 // (a one-time code, 15 minutes), never its token. Paths and shapes come from sema.ts; {name} and {kural} are
 // filled in encoded.
-import { YOLLAR, type Tunel, type TunelAjani, type TunelKuralIstegi, type TunelKurulum, type TunelTanima } from "./sema";
+import { YOLLAR, type GenelAd, type GenelAdSonucu, type Tunel, type TunelAjani, type TunelKuralIstegi, type TunelKurulum, type TunelTanima } from "./sema";
 import { getJson, postJson } from "./http";
 import { isObject, isText, shaped } from "./konsol";
 
@@ -61,4 +61,14 @@ export async function updateRule(id: string, rule: TunelKuralIstegi): Promise<vo
 
 export async function removeRule(id: string): Promise<void> {
   await postJson(at(YOLLAR.tunel_kural_kaldir, { kural: id }), {});
+}
+
+/** DD-305: the public name, the server's WAN IPv4 and where the name points now. */
+export async function readPublicName(): Promise<GenelAd> {
+  return shaped<GenelAd>(await getJson(YOLLAR.genel_ad), (d) => isText(d.ad) && isText(d.wan) && Array.isArray(d.cozum));
+}
+
+/** Sets the public name ("" removes it); the hub restarts and the server's WireGuard profiles follow it. */
+export async function setPublicName(ad: string): Promise<GenelAdSonucu> {
+  return shaped<GenelAdSonucu>(await postJson(YOLLAR.genel_ad_degistir, { ad }), (d) => isText(d.ad) && typeof d.degisti === "boolean");
 }

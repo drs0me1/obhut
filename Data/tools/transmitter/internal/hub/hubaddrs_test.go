@@ -54,19 +54,28 @@ func helloAndNext(t *testing.T, h *Hub) (proto.Msg, bool) {
 	}
 }
 
-// DD-305: an agent learns the public name with the hub's own pin; an address by IP sends no list.
-func TestHubAddrsCarryTheNameWithThePin(t *testing.T) {
-	h := newTestHub(t, Config{PublicURL: "wss://tunnel.example.com:443"})
+// DD-305: an agent learns the public name and then the listener's IP, both with the hub's own pin.
+func TestHubAddrsCarryTheNameAndTheIPWithThePin(t *testing.T) {
+	h := newTestHub(t, Config{PublicURL: "wss://tunnel.example.com:443", Listen: "203.0.113.7:443"})
 	m, ok := helloAndNext(t, h)
-	if !ok || m.T != proto.THubAddrs || len(m.HubAddrs) != 1 {
-		t.Fatalf("adres listesi bekleniyordu: %+v", m)
+	if !ok || m.T != proto.THubAddrs || len(m.HubAddrs) != 2 {
+		t.Fatalf("iki adreslik liste bekleniyordu: %+v", m)
 	}
-	if a := m.HubAddrs[0]; a.URL != "wss://tunnel.example.com:443" || a.Fingerprint != h.fp {
-		t.Fatalf("ad ya da parmak izi yanlış: %+v", a)
+	for i, want := range []string{"wss://tunnel.example.com:443", "wss://203.0.113.7:443"} {
+		if a := m.HubAddrs[i]; a.URL != want || a.Fingerprint != h.fp {
+			t.Fatalf("%d. adres ya da parmak izi yanlış: %+v", i, a)
+		}
 	}
 
-	h = newTestHub(t, Config{PublicURL: "wss://203.0.113.7:443"})
-	if m, ok := helloAndNext(t, h); ok {
-		t.Fatalf("IP adresinde liste gönderilmemeli: %+v", m)
+	// Without a name the IP alone; a listener on every address or on loopback names no IP to send.
+	h = newTestHub(t, Config{PublicURL: "wss://203.0.113.7:443", Listen: "203.0.113.7:443"})
+	if m, ok := helloAndNext(t, h); !ok || len(m.HubAddrs) != 1 || m.HubAddrs[0].URL != "wss://203.0.113.7:443" {
+		t.Fatalf("yalnız IP bekleniyordu: %+v", m)
+	}
+	for _, listen := range []string{":443", "0.0.0.0:443", "127.0.0.1:443"} {
+		h = newTestHub(t, Config{PublicURL: "wss://203.0.113.7:443", Listen: listen})
+		if m, ok := helloAndNext(t, h); ok {
+			t.Fatalf("%s için liste gönderilmemeli: %+v", listen, m)
+		}
 	}
 }

@@ -58,16 +58,22 @@ type Hub struct {
 // hubURL is the address agents dial.
 func (h *Hub) hubURL() string { return strings.TrimRight(h.cfg.PublicURL, "/") }
 
-// hubAddrs is the list a connecting agent keeps as its fallback (DD-305): the public name, when the
-// address agents dial is one, pinned by this hub's own fingerprint. The certificate is self-signed and
-// names no host, so an entry without the pin would ask for CA verification and never connect. A server
-// rebuilt elsewhere from a backup serves the same certificate, so only the name's DNS record changes.
+// hubAddrs is the list a connecting agent keeps as its fallback (DD-305), every entry pinned by this hub's
+// own fingerprint: the public name, when the address agents dial is one, then the listener's own IP
+// address. The agent replaces its list on every connection, so the IP follows the server: an expired name
+// still leaves the IP, and after a move the agents that come in by the name learn the new IP. The
+// certificate is self-signed and names no host, so an entry without the pin would never connect.
 func (h *Hub) hubAddrs() []proto.HubAddr {
-	u, err := url.Parse(h.hubURL())
-	if err != nil || u.Hostname() == "" || net.ParseIP(u.Hostname()) != nil {
-		return nil
+	var out []proto.HubAddr
+	if u, err := url.Parse(h.hubURL()); err == nil && u.Hostname() != "" && net.ParseIP(u.Hostname()) == nil {
+		out = append(out, proto.HubAddr{URL: h.hubURL(), Fingerprint: h.fp})
 	}
-	return []proto.HubAddr{{URL: h.hubURL(), Fingerprint: h.fp}}
+	if host, port, err := net.SplitHostPort(h.cfg.Listen); err == nil {
+		if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() && !ip.IsLoopback() {
+			out = append(out, proto.HubAddr{URL: "wss://" + net.JoinHostPort(host, port), Fingerprint: h.fp})
+		}
+	}
+	return out
 }
 
 // httpsURL is the hub address for install scripts (wss → https).

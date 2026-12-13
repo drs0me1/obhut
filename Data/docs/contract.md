@@ -534,10 +534,12 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   `WAN_IPV4`, writes it as `GENEL_AD` into `config.env` (the installer keeps it on a re-run), restarts the hub
   and gives the stored WireGuard device profiles the name as their endpoint host (`master-wg endpoint`);
   `--kaldir` removes it. The unit reads `config.env` as an `EnvironmentFile`: with a name, new agents' install
-  commands and environment use `wss://<name>:TUNEL_PORT`, and every agent that connects receives the name with
-  the hub's fingerprint as its fallback address (agents keep it in `hubs.json`). The certificate names no public host,
+  commands and environment use `wss://<name>:TUNEL_PORT`, and every agent that connects receives the name and
+  then `wss://WAN_IPV4:TUNEL_PORT`, each with the hub's fingerprint, as its fallback addresses (agents keep the
+  latest list in `hubs.json`, replaced on every connection, so the IP follows the server). The certificate names no public host,
   so the pin is what an agent checks. A server rebuilt elsewhere with the hub's `tls/` and state needs only the
-  name's DNS record changed.
+  name's DNS record changed. Konsol's Bağlantı → Genel ad shows the name, its A record's addresses and `WAN_IPV4`,
+  and sets or removes it with the same rules after asking (`GET`/`POST /api/konsol/genel-ad`).
 
 ### 3.13 The Git server (Gitea)
 
@@ -748,7 +750,7 @@ Five sections (nesil-3.md 4.2, DD-298, DD-302); `/` and any other address open G
 | Genel | The health checks that need attention (shown only when one does), each with a link to its tab; four figure tiles (CPU, memory, disk, uptime); a card for the download service, the Git server and the shares, whose head leads to its tab; Tailscale, WireGuard and the tunnels as rows leading to their tabs; the server's facts (DD-303). It reads only and runs nothing |
 | Servisler | Two tabs (DD-302), each in two columns with restart and stop in a "⋯" menu (DD-303). İndirme: the download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4). Git: the Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count, who reaches it and its pinned image (§3.13) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
-| Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Tüneller (§3.12) |
+| Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Genel ad (§3.12, DD-305), Tüneller (§3.12) |
 | Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7), Yedek: take and download a backup (§7.6) |
 
 A timed change shows as a banner with its countdown and Onayla/Geri al. The interface loads no script of

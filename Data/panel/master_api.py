@@ -118,6 +118,10 @@ SCHEMAS = {
     "Yedek": obj({"kurulu": BOOL, "calisiyor": BOOL, "is": null(ref("YedekIsi")), "dosyalar": arr(ref("YedekDosyasi")),
                   "tut": INT}),
     "YedekIstegi": obj({"parola": STR}),
+    # DD-305: the public name (Bağlantı → Genel ad).
+    "GenelAd": obj({"ad": STR, "wan": STR, "cozum": arr(STR), "dogru": BOOL}),
+    "GenelAdSonucu": obj({"ad": STR, "wan": STR, "cozum": arr(STR), "dogru": BOOL, "degisti": BOOL, "profiller": INT}),
+    "GenelAdIstegi": obj({"ad": STR}),
     # DD-295: the download service (qBittorrent).
     "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
                     "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
@@ -335,6 +339,12 @@ ROUTES = (
           "Cihaz profili (indirme; gizli anahtarı taşır, yalnız açıkça istenince)", STR, content="text/plain"),
     Route("GET", "/api/konsol/wireguard/nets/{iface}/peers/{name}/qr.png", "wireguard_qr",
           "Cihaz profilinin QR kodu (PNG indirme; gizli anahtarı taşır, yalnız açıkça istenince)", STR, content="image/png"),
+    # DD-305: Genel ad (Bağlantı): the name tunnel agents and WireGuard devices dial; "" removes it.
+    Route("GET", "/api/konsol/genel-ad", "genel_ad", "Genel ad: kayıtlı ad, sunucunun genel IPv4'ü ve adın DNS'te gösterdiği adresler",
+          ref("GenelAd")),
+    Route("POST", "/api/konsol/genel-ad", "genel_ad_degistir",
+          "Genel adı değiştirir ya da kaldırır (tünel merkezi yeniden başlar, WireGuard profilleri güncellenir)",
+          ref("GenelAdSonucu"), request=ref("GenelAdIstegi")),
     # DD-299: Tüneller (Bağlantı); every change is the tunnel hub's, the audit line tunel-<verb>.
     Route("GET", "/api/konsol/tunel", "tunel", "Tünel merkezi: makineler (ajanlar) ve tüneller (kurallar)", ref("Tunel")),
     Route("POST", "/api/konsol/tunel/ajanlar", "tunel_ajan_ekle",

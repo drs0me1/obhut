@@ -1451,6 +1451,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.audit(self.request_user, "tunel-" + verb, detail, True)
         self.json(self.route.status, body)
 
+    def api_genel_ad(self, query):
+        self.json(200, master_tunel.public_view(read_env(self.panel.args.state)))
+
+    def api_genel_ad_degistir(self, user, data):
+        env = read_env(self.panel.args.state)
+        try:
+            name, changed, count = master_tunel.set_public_name(env, data["ad"], env.get("SBIN_DIR", ""))
+        except master_tunel.TunelError as err:
+            self.audit(user, "genel-ad", data["ad"].strip()[:253] or "-", False)
+            self.error(err.status, str(err))
+            return
+        if changed:
+            self.audit(user, "genel-ad", name or "-", True)
+        self.json(200, dict(master_tunel.public_view(env), degisti=changed, profiller=count))
+
     def api_tunel(self, query):
         self.tunel_call(None, "", master_tunel.state)
 

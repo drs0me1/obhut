@@ -2204,6 +2204,106 @@
         }
       }
     },
+    "/api/konsol/genel-ad": {
+      "get": {
+        "operationId": "genel_ad",
+        "summary": "Genel ad: kayıtlı ad, sunucunun genel IPv4'ü ve adın DNS'te gösterdiği adresler",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenelAd"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "genel_ad_degistir",
+        "summary": "Genel adı değiştirir ya da kaldırır (tünel merkezi yeniden başlar, WireGuard profilleri güncellenir)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenelAdSonucu"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenelAdIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/konsol/tunel": {
       "get": {
         "operationId": "tunel",
@@ -3869,6 +3969,80 @@
         },
         "required": [
           "parola"
+        ],
+        "additionalProperties": false
+      },
+      "GenelAd": {
+        "type": "object",
+        "properties": {
+          "ad": {
+            "type": "string"
+          },
+          "wan": {
+            "type": "string"
+          },
+          "cozum": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dogru": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ad",
+          "wan",
+          "cozum",
+          "dogru"
+        ],
+        "additionalProperties": false
+      },
+      "GenelAdSonucu": {
+        "type": "object",
+        "properties": {
+          "ad": {
+            "type": "string"
+          },
+          "wan": {
+            "type": "string"
+          },
+          "cozum": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dogru": {
+            "type": "boolean"
+          },
+          "degisti": {
+            "type": "boolean"
+          },
+          "profiller": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ad",
+          "wan",
+          "cozum",
+          "dogru",
+          "degisti",
+          "profiller"
+        ],
+        "additionalProperties": false
+      },
+      "GenelAdIstegi": {
+        "type": "object",
+        "properties": {
+          "ad": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad"
         ],
         "additionalProperties": false
       },

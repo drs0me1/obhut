@@ -89,12 +89,25 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
 - **What:** `sudo obhut genel-ad <name>` (refused unless the name's A record is `WAN_IPV4`) writes `GENEL_AD` into
   `config.env`. The hub's unit reads `config.env` as an `EnvironmentFile` and puts the name in place of the
   address's host; the listener stays on `WAN_IPV4`. On every agent's hello the hub sends the name with its own
-  fingerprint as a `hub_addrs` list, which agents already keep in `hubs.json` and fall back to. `master-wg` uses
+  fingerprint as a `hub_addrs` list, which agents already keep in `hubs.json` and fall back to (since v2-294
+  followed by the listener's IP, below). `master-wg` uses
   the name as the endpoint host and `master-wg endpoint` rewrites the stored device profiles.
 - **The pin matters:** the hub's certificate is self-signed and names no public host. An entry without the fingerprint
   would ask the agent for CA verification and never connect, so the hub always sends `h.fp` with the name.
-- **Not doing:** the stored address list, its API and the migration flow DD-300 removed; a Konsol screen for the
-  name (it is set once, over SSH); certificates or anything served under the name.
+- **Konsol (v2-294, 3.10.0):** the operator asked for a place to change the name. Bağlantı → Genel ad shows it, the
+  addresses its A record gives and `WAN_IPV4`, and sets or removes it through `GET`/`POST /api/konsol/genel-ad`
+  after a sheet that says what follows (the hub restarts and tunnels drop for a few seconds; devices keep their
+  old profile until given the new one). The rules are `obhut genel-ad`'s, in one function both call
+  (`master_tunel.set_public_name`). The name only gives agents and WireGuard an address; Konsol and the shares stay
+  on the tailnet.
+- **The IP as a second fallback (v2-294, 3.10.0):** the operator asked that agents keep the server's IP too, and
+  that it follow the server. `hub_addrs` is now the name (when there is one) and then `wss://<the listener's
+  IPv4>:TUNEL_PORT`, both with the pin; a listener on every address or on loopback names no IP. Agents replace
+  their list on every connection (unchanged agent code), so the IP is never a stored setting: an expired name
+  leaves the IP while the server stays put, and after a move agents connect by the name and receive the new IP in
+  the old one's place. Agents installed before the change need no update.
+- **Not doing:** the stored address list, its API and the migration flow DD-300 removed; certificates or anything
+  served under the name.
 - **Amends:** DD-300 (the hub sends one fallback address again) and the contract's "no internet names" line.
 
 ### DD-304: The share recovery timer starts a process only when there is something to finish (v2-290, 3.6.1)

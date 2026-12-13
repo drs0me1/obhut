@@ -133,7 +133,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 | `panel/master_webdav.py` | The unprivileged WebDAV server on `127.0.0.1:SHARE_PORT` | The registry's writer |
 | `panel/master_olaylar.py` | One producer for every Server-Sent Events stream | Topics' content |
 | `panel/master_update.py` | The update offer (GitHub, generation, build number) and the update unit's state | Installer code |
-| `panel/master_tunel.py` | Konsol's client for the tunnel hub's management socket `TUNEL_SOCKET`: machines and tunnels, the hub's refusals passed through, a new machine's token kept from the browser | The hub's agent port; tunnels themselves |
+| `panel/master_tunel.py` | Konsol's client for the tunnel hub's management socket `TUNEL_SOCKET`: machines and tunnels, the hub's refusals passed through, a new machine's token kept from the browser; the public name (DD-305) that `obhut genel-ad` and Bağlantı → Genel ad set | The hub's agent port; tunnels themselves |
 | `panel/master_wireguard.py` | Konsol's WireGuard routes over `master-wg`; the `wireguard` settings section's checks and plan text | Keys in listings |
 | `panel/master_container_network.py` | The container guard's nft table (the download service's bridge, its torrent permit, and WAN DNAT to any other container dropped, **DD-294**): apply and exact check | Netavark's NAT; other tables |
 | `panel/master_container_binds.py` | The unit's `ExecStartPre`/`ExecStopPost`: pin the downloads folder onto its anchor | Which folder is bound (the unit names it) |

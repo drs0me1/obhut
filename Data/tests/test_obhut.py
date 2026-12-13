@@ -16,6 +16,7 @@ import test_resources
 DATA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DATA / "panel"))
 import master_obhut as obhut  # noqa: E402
+import master_tunel  # noqa: E402
 
 
 class FakeKonsol:
@@ -140,7 +141,7 @@ class PublicNameTests(unittest.TestCase):
                 line.split("=", 1) for line in Path(path).read_text().splitlines() if "=" in line)
         out, err = io.StringIO(), io.StringIO()
         with patch.object(obhut, "read_env", side_effect=env), patch.object(obhut, "Konsol"), \
-             patch.object(obhut, "resolve4", return_value=list(found)), \
+             patch.object(master_tunel, "resolve4", return_value=list(found)), \
              patch.object(obhut.subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout="tunnel.example.com\t1\n", stderr="")) as systemctl, patch.object(obhut, "run_tool", return_value=0) as tool, \
              patch.object(obhut.os, "geteuid", return_value=0), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = obhut.main(["genel-ad", *argv])

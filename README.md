@@ -118,7 +118,7 @@ over SSH. Konsol can be installed as an app from the browser.
 |---|---|
 | **İndirme** (Downloads) | qBittorrent: its state, start, stop, restart, the torrent port, the image and its update, the log, and the link to its own interface |
 | **Dosyalar** (Files) | Sunucu klasörleri (with "Buraya çıkar" on a RAR archive), Çöp kutusu, **Paylaşımlar** (one WebDAV account per folder, read-only or read-write, expiry), Depolama |
-| **VPN** | Tailscale, WireGuard (networks, devices, QR codes and profiles), Yerel adlar (local names and the domain) |
+| **VPN** | Tailscale, WireGuard (networks, devices, QR codes and profiles), Yerel adlar (local names and the domain), Genel ad (the public name tunnel agents and WireGuard devices dial), Tüneller |
 | **Sistem** (System) | Sağlık (health and repair), Güncellemeler, Sunucu (with reboot), Yedek (take and download a backup) |
 
 ## Repository structure

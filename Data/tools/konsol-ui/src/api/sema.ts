@@ -230,6 +230,26 @@ export interface YedekIstegi {
   parola: string;
 }
 
+export interface GenelAd {
+  ad: string;
+  wan: string;
+  cozum: string[];
+  dogru: boolean;
+}
+
+export interface GenelAdSonucu {
+  ad: string;
+  wan: string;
+  cozum: string[];
+  dogru: boolean;
+  degisti: boolean;
+  profiller: number;
+}
+
+export interface GenelAdIstegi {
+  ad: string;
+}
+
 export interface Indirme {
   adres: string;
   durum: string;
@@ -620,6 +640,8 @@ export const YOLLAR = {
   wireguard_cihaz_durum: "/api/konsol/wireguard/nets/{iface}/peers/{name}/durum",
   wireguard_profil: "/api/konsol/wireguard/nets/{iface}/peers/{name}/profile",
   wireguard_qr: "/api/konsol/wireguard/nets/{iface}/peers/{name}/qr.png",
+  genel_ad: "/api/konsol/genel-ad",
+  genel_ad_degistir: "/api/konsol/genel-ad",
   tunel: "/api/konsol/tunel",
   tunel_ajan_ekle: "/api/konsol/tunel/ajanlar",
   tunel_ajan_kur: "/api/konsol/tunel/ajanlar/{name}/kur",
