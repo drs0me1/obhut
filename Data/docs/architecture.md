@@ -29,7 +29,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 |---|---|
 | Who connects | This server (loopback and Konsol's socket), Tailscale devices, WireGuard devices (to the internet only), the internet (SSH, Tailscale, WireGuard, the torrent port, the tunnel hub's agents on `TUNEL_PORT`) |
 | Gate | The firewall (`MASTER-SETTINGS`, `MASTER-INPUT`, WireGuard's `MASTER-FORWARD`/`MASTER-NAT`, the container guard's nft table), Caddy (local names, Konsol's device check), dnsmasq (local names) |
-| Obhut | Konsol (the built interface, the root backend on a socket, `sudo obhut`), the download service (`master_indirme.py`), the Git server (`master_git.py`, **DD-301**), Files (the file backend with RAR extraction), folder WebDAV, WireGuard (`master-wg`), the settings transaction, health and repair (`master-onar`), update (`master-guncelle`), the tunnel hub (`master-tunel`, **DD-299**, **DD-300**) |
+| Obhut | Konsol (the built interface, the root backend on a socket, `sudo obhut`), the download service (`master_indirme.py`), the Git server (`master_git.py`, **DD-301**), Files (the file backend with RAR extraction), folder WebDAV, WireGuard (`master-wg`), the settings transaction, health and repair (`master-onar`), update (`master-guncelle`), the tunnel hub (`master-tunel`, **DD-299**, **DD-300**), the backup (`obhut yedek`, `master_yedek.py`, **DD-306**) |
 | The container | qBittorrent under one Quadlet unit, on its own bridge `INDIRME_BRIDGE` |
 | Base | Debian 13, Ubuntu 24.04 or 26.04; `kur.sh` → `install.sh`; Tailscale; Podman |
 
@@ -128,6 +128,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 | `panel/master_settings.py` | The settings transaction (`dns`, `domain`, `wireguard`): validate, plan, apply, confirm, roll back, the guard; the DNS projection and the tailnet allowlist for the firewall | Arbitrary commands; secrets |
 | `panel/master_indirme.py` | The download service: its two Quadlet files, qBittorrent's seed settings, pull and pin, the torrent switch, the image check and update, the read model and the log filter; the guard's input row | Any other container |
 | `panel/master_git.py` | The Git server (DD-301): its two Quadlet files, pull and pin of the release tag, the locked `app.ini` only where none exists, its row for the container guard, the start/stop worker and the view (state, version, repository count) |
+| `panel/master_yedek.py` | The backup and its restore (DD-306): the encrypted file, the clean-install check, placing the files, the check after a restore; Konsol's run (`al`, as `YEDEK_UNIT`), the listing and the job's progress | A schedule, a restore from Konsol, Tailscale's identity |
 | `panel/master_shares.py` | The folder-share registry (schema 5) and its changes, with the restart and its rollback; the 30 s guard that finishes an interrupted change | Plain passwords |
 | `panel/master_webdav.py` | The unprivileged WebDAV server on `127.0.0.1:SHARE_PORT` | The registry's writer |
 | `panel/master_olaylar.py` | One producer for every Server-Sent Events stream | Topics' content |
@@ -177,6 +178,7 @@ facts only; the WAN address is detected again on every run.
 | `INDIRME_CONFIG_DIR` (`/var/lib/master-stack/indirme/`, 0750, the Files account) | `master_indirme.py` (seed), qBittorrent | qBittorrent's `/config`: `qBittorrent/qBittorrent.conf` and its own state |
 | `KONTEYNER_BIRIM_DIR` (`/etc/containers/systemd/`) | `master_indirme.py`, `master_git.py` | `master-indirme.container`, `master-indirme.network`, `master-git.container`, `master-git.network` |
 | `GIT_STATE_DIR` (`/etc/master-stack/git/`, 0700) | `master_git.py` | `imaj` (the tag and the pinned `repo@sha256:…`) |
+| `YEDEK_DIR` (`/var/backups/obhut/`, 0700 root) | `master_yedek.py` | the newest `YEDEK_TUT` backups (`obhut-yedek-*.tar.zst.gpg`, 0600) with their `.sha256`, Konsol's last run (`.durum.json`) and, during a restore, its private staging folder |
 | `GIT_DATA_DIR` (`/var/lib/master-stack/git/`, 0750, `GIT_ACCOUNT`) | Gitea | Gitea's `/data`: `gitea/conf/app.ini` (never shown), the SQLite database, `git/repositories`, LFS, packages |
 | `/var/lib/containers/storage/` | Podman | the pinned image and its layers |
 | `TUNEL_LIB_DIR` (`/usr/local/lib/master-stack/transmitter/`) | installer (`ensure_tunel`) | the hub's program and the agents' programs it hands out, with `SHA256SUMS` |

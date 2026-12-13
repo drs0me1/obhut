@@ -1,4 +1,4 @@
-// Sistem's reads and actions (DD-266, phase 4a): repair and its log, the update and the reboot. Paths and shapes come from sema.ts (generated from
+// Sistem's reads and actions (DD-266, phase 4a): repair and its log, the update, the reboot and the backup (DD-306). Paths and shapes come from sema.ts (generated from
 // panel/master_api.py); a reply without its expected shape is an error, and a list item without its
 // expected fields is left out.
 import {
@@ -7,6 +7,7 @@ import {
   type GuncellemeBasladi,
   type Onarim,
   type OnarimBasladi,
+  type Yedek,
   type YenidenBaslatma,
 } from "./sema";
 import { ApiError, KONSOL_HEADERS, getJson, postJson } from "./http";
@@ -59,4 +60,24 @@ export async function startUpdate(surum: string, commit: string): Promise<Guncel
 
 export async function reboot(): Promise<YenidenBaslatma> {
   return shaped(await postJson(YOLLAR.yeniden_baslat, {}), (v) => isNumber(v.sure));
+}
+
+/** The backups on the server and the last backup run; a listed file without its fields is left out. */
+export async function readBackups(): Promise<Yedek> {
+  const value = shaped<Yedek>(await getJson(YOLLAR.yedek), (v) => typeof v.kurulu === "boolean" && Array.isArray(v.dosyalar));
+  const job = value.is;
+  return {
+    ...value,
+    is: isObject(job) && isText(job.durum) ? job : null,
+    dosyalar: value.dosyalar.filter((f) => isObject(f) && isText(f.ad) && isNumber(f.boyut) && isNumber(f.tarih)),
+  };
+}
+
+export async function startBackup(parola: string): Promise<void> {
+  await postJson(YOLLAR.yedek_al, { parola });
+}
+
+/** A backup's download address: a plain link (the backend lets this read through without X-Konsol, same origin only). */
+export function backupUrl(name: string): string {
+  return YOLLAR.yedek_dosya.replace("{yedek}", encodeURIComponent(name));
 }

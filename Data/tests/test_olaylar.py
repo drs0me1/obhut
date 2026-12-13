@@ -131,10 +131,10 @@ class JobsTests(Fixture):
                          [("hata", "İndirme başarısız", now - 30), ("tamam", "", now - 60)])
         self.assertEqual(self.jobs(now=now + panel.JOB_KEEP_SECONDS + 60), [])
 
-    def test_only_the_update_and_the_repair_are_jobs(self):
+    def test_only_the_update_the_repair_and_the_backup_are_jobs(self):
         self.assertEqual(self.jobs(), [])
         self.assertFalse(hasattr(self.p, "containers"), "no application or Podman operations any more")
-        self.assertEqual(master_api.SCHEMAS["Islem"]["properties"]["tur"]["enum"], ["guncelleme", "onarim"])
+        self.assertEqual(master_api.SCHEMAS["Islem"]["properties"]["tur"]["enum"], ["guncelleme", "onarim", "yedek"])
 
 
 class PendingTests(Fixture):

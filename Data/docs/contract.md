@@ -147,7 +147,7 @@ folder and the runtime folder exist.
 | Stage | Work |
 |---|---|
 | 0 | The gates and the domain above; the confirmation; `NESIL_FILE`; `config.env` (`LOCAL_DOMAIN`, `TIMEZONE`, and `GENEL_AD` when set) |
-| 1 | Restart managers suspended for apt (`NEEDRESTART_SUSPEND=1`, **DD-103**); `apt-get update` that tolerates an unreachable Caddy repository on a host that has Caddy (**DD-253**); `full-upgrade` on every run; the base packages (`ca-certificates curl ethtool iproute2 procps kmod iptables nftables coreutils util-linux diffutils jq dnsutils unattended-upgrades python3`, **DD-153**); the nft check, now mandatory; `podman netavark aardvark-dns catatonit`, `wireguard-tools qrencode` and `unar` (**DD-296**) without recommends; `podman info`; the timezone; unattended-upgrades (§3.1) |
+| 1 | Restart managers suspended for apt (`NEEDRESTART_SUSPEND=1`, **DD-103**); `apt-get update` that tolerates an unreachable Caddy repository on a host that has Caddy (**DD-253**); `full-upgrade` on every run; the base packages (`ca-certificates curl ethtool iproute2 procps kmod iptables nftables coreutils util-linux diffutils jq dnsutils unattended-upgrades python3 gpg gpg-agent zstd`, **DD-153**, the last three for the backup, **DD-306**); the nft check, now mandatory; `podman netavark aardvark-dns catatonit`, `wireguard-tools qrencode` and `unar` (**DD-296**) without recommends; `podman info`; the timezone; unattended-upgrades (§3.1) |
 | 2 | Tailscale's repository (suite from `os-release`, its `Release` probed first, **DD-106**), the UDP buffer floor and BBR before the package (**DD-18**, **DD-111**), the package, forwarding sysctls, the UDP GRO unit, the login with its 410 recovery, the exit-node and SSH preferences, online within `TS_ONLINE_DEADLINE_SECONDS` (§3.2) |
 | 3 | WAN and Tailscale addresses detected and `state.env` written; the user area's folders created and its ownership repaired (§3.3) |
 | 4 | The backend modules and tools into `SBIN_DIR` (`master_indirme.py`, the container guard and bind helpers among them); the settings guard and share timers; WireGuard's tool, `wg-quick@` drop-in, kernel module and `WG_CONF_DIR`; the firewall, address refresh and hourly firewall check units; the settings guard timer enabled |
@@ -749,7 +749,7 @@ Five sections (nesil-3.md 4.2, DD-298, DD-302); `/` and any other address open G
 | Servisler | Two tabs (DD-302), each in two columns with restart and stop in a "⋯" menu (DD-303). İndirme: the download service: its state and actions, its address, its use while it runs (CPU as a share of the server, memory, network speed and totals, read from the unit's cgroup and the service's bridge), the torrent switch, the image and its update, its log (§4). Git: the Git server: its state and actions, its address ("Gitea'yı aç"), its version and repository count, who reaches it and its pinned image (§3.13) |
 | Dosyalar | Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama (§3.8, §3.9) |
 | Bağlantı | Tailscale (with the exit node's approval, also a health check that warns until the admin console approves it), WireGuard (§3.10), Yerel adlar (§3.4), Tüneller (§3.12) |
-| Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7) |
+| Sistem | Sağlık with "Denetle ve onar", Güncellemeler, Sunucu with "Yeniden başlat" (§7), Yedek: take and download a backup (§7.6) |
 
 A timed change shows as a banner with its countdown and Onayla/Geri al. The interface loads no script of
 anyone else's, inserts names as text only and never stores a password in the browser.
@@ -770,7 +770,9 @@ address in `X-Forwarded-For` (a client's own value is overwritten).
 ### 6.4 Backend gates (DD-180)
 
 Both backends refuse a Host other than `panel.<domain>` (DNS rebinding) and require `X-Konsol: 1` and a
-same-origin `Sec-Fetch-Site` on `/api/*` (CSRF). The root backend also refuses a path with empty, `.` or
+same-origin `Sec-Fetch-Site` on `/api/*` (CSRF); the root backend lets one read through without `X-Konsol`,
+the backup's download link (`GET /api/konsol/yedek/dosya/{name}`), and only with `Sec-Fetch-Site: same-origin`
+(DD-306). The root backend also refuses a path with empty, `.` or
 `..` segments, accepts only GET, HEAD and POST, checks each connecting process's credentials on its socket
 (root or Caddy's group), reads a body only up to 64 KiB within 30 s, and answers with `no-store`, its own
 CSP, `nosniff`, `DENY` and no referrer. Caddy opens at most 16 connections to the socket.
@@ -871,13 +873,43 @@ The server's state and recovery over SSH, as root, through Konsol's socket as th
 answer, the core units from systemd and a pointer to `obhut onar`), `denetle` and `onar` (`master-onar`),
 `guncelle [--evet]` (only a newer build of the same generation), `indirme durum | baslat | durdur |
 yeniden-baslat | torrent-ac | torrent-kapat` (§4.3), `geri-al` (rolls back a pending change) and
-`genel-ad [AD | --kaldir]` (the public name, §3.12).
+`genel-ad [AD | --kaldir]` (the public name, §3.12), and the backup (§7.6): `yedek`, `geri-yukle DOSYA`,
+`yedek-denetle`.
 
 ### 7.5 Reboot (DD-246)
 
 Sistem → Sunucu → "Yeniden başlat" (a typed word in the interface) is refused while an update or a repair
 runs or a settings change is being applied (one waiting for its confirmation is rolled back after the
 boot); a transient timer runs `systemctl reboot` 5 s later and the page reloads once the server answers.
+
+
+### 7.6 Backup and restore (`obhut yedek`, DD-306)
+
+- `sudo obhut yedek` asks a passphrase (at least 12 characters, twice, on the terminal) and writes
+  `YEDEK_DIR/obhut-yedek-<date>-<release>.tar.zst.gpg` (0600 in a 0700 root folder; the newest `YEDEK_TUT`
+  stay). It holds `config.env`, `ayarlar.json`, `WG_CONF_DIR`, the tunnel hub's `state.json` and `tls/`, Gitea's
+  image pin and `GIT_DATA_DIR` without `gitea/tmp`, `gitea/log` and `gitea/sessions`, with a `manifest.json`.
+  It refuses while a settings change is pending or the installer's lock is held, and when one of those parts
+  is missing. Gitea is stopped while its data is read and started again however the backup ends; a failed
+  start is an error.
+- Not in it: Tailscale's identity, `state.env`, downloads, the download service's settings, folder shares.
+- `sudo obhut geri-yukle DOSYA` runs on a clean install of the same generation with the same local domain and
+  refuses a server with a repository, an agent or a WireGuard network, a backup of a newer build or a newer
+  Gitea, and a wrong passphrase. After the operator confirms the manifest it stops Gitea and the hub, places the
+  files (the Git data owned by `GIT_ACCOUNT`, the hub's files by its unit's user), enables the WireGuard networks
+  that were open, re-runs the installer and runs the check. It then names the manual steps: the Tailscale
+  exit-node approval and tailnet DNS server, and the public name's A record.
+- Konsol's Sistem → Yedek takes a backup (the passphrase twice; the root backend hands it to `master_yedek.py al`,
+  run as `YEDEK_UNIT`, in a 0600 file under `RUNTIME_DIR` that the worker reads and removes first) and lists the
+  backups with their size and the SHA-256 written beside each (`NAME.sha256`). "İndir" streams the file. A backup
+  is refused while an update or a repair runs, and they and the reboot wait for a backup. Restoring is only
+  `obhut geri-yukle`.
+- `sudo obhut yedek-denetle`: `git fsck` of every repository, sqlite's `integrity_check` of `gitea.db`, every
+  LFS object of the database on disk, the hub's counts; after a restore, the counts are compared with the
+  backup's manifest.
+- `yedek.command` (repository root) does the same over SSH from the Mac; the file lands in the Git-ignored
+  `kurulum/yedek/` only when its SHA-256 matches the server's. Streaming the file needs root or passwordless
+  `sudo` on the server.
 
 ---
 

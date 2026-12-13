@@ -72,7 +72,7 @@ SCHEMAS = {
     "Saglik": obj({"status": ref("SaglikDurumu"),
                    "checks": arr(obj({"id": STR, "name": STR, "status": ref("SaglikDurumu"), "detail": STR})),
                    "read_at": INT}),
-    "Islem": obj({"tur": enum("guncelleme", "onarim"), "id": STR, "ad": STR,
+    "Islem": obj({"tur": enum("guncelleme", "onarim", "yedek"), "id": STR, "ad": STR,
                   "durum": enum("calisiyor", "tamam", "hata"), "adim": STR, "bitis": null(INT)}),
     "Islemler": obj({"items": arr(ref("Islem"))}),
     "BekleyenDegisiklik": obj({"id": STR, "phase": enum("applying", "awaiting", "committed", "rollback", "stuck"),
@@ -111,6 +111,13 @@ SCHEMAS = {
     "AyarSonucu": obj({"pending": null(ref("BekleyenDegisiklik")), "committed": BOOL}, optional=("committed",)),
     "IslemKimligi": open_obj({"id": STR, "confirm": STR}),
     "Tamam": open_obj({"ok": BOOL}),
+    # DD-306: the backup (Sistem → Yedek): taking it and downloading it; restoring stays on the terminal.
+    "YedekDosyasi": obj({"ad": STR, "boyut": INT, "tarih": INT, "sha256": STR}),
+    "YedekIsi": obj({"durum": enum("calisiyor", "tamam", "hata"), "adim": STR, "mesaj": STR, "baslangic": INT,
+                     "bitis": null(INT), "dosya": STR}),
+    "Yedek": obj({"kurulu": BOOL, "calisiyor": BOOL, "is": null(ref("YedekIsi")), "dosyalar": arr(ref("YedekDosyasi")),
+                  "tut": INT}),
+    "YedekIstegi": obj({"parola": STR}),
     # DD-295: the download service (qBittorrent).
     "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
                     "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
@@ -219,6 +226,7 @@ PATH_PARAMS = {
     "iface": {"type": "string", "pattern": "^wg[0-9]$"},
     "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"},
     "kural": {"type": "string", "pattern": "^r[0-9a-f]{8}$"},
+    "yedek": {"type": "string", "pattern": "^obhut-yedek-[0-9]{8}-[0-9]{4}-[0-9A-Za-z.]{1,20}\\.tar\\.zst\\.gpg$"},
 }
 JSON = "application/json"
 
@@ -274,6 +282,14 @@ ROUTES = (
           ref("YenidenBaslatma"), request=ref("Bos"), status=202),
     Route("GET", "/api/konsol/onarim/gunluk", "onarim_gunlugu", "Denetim ve onarım günlüğü (72s ya da 7g, düz metin)",
           STR, query={"sure": STR}, content="text/plain"),
+    # DD-306: Sistem → Yedek.
+    Route("GET", "/api/konsol/yedek", "yedek", "Sunucudaki yedekler ve son yedek işi", ref("Yedek")),
+    Route("POST", "/api/konsol/yedek", "yedek_al",
+          "Yedek alır (parolayla şifreli; Git sunucusu verisi okunurken durur)", ref("Tamam"), request=ref("YedekIstegi"),
+          status=202),
+    Route("GET", "/api/konsol/yedek/dosya/{yedek}", "yedek_dosya",
+          "Yedeği indirir (bağlantıyla açılır: X-Konsol istemez, yalnız aynı kökenden)", STR,
+          content="application/octet-stream"),
     # DD-295: İndirme.
     Route("GET", "/api/konsol/indirme", "indirme", "İndirme servisi: durumu, adresi, imajı, torrent portu, kullanımı", ref("Indirme")),
     Route("POST", "/api/konsol/indirme/eylem", "indirme_eylem",

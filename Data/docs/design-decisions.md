@@ -31,6 +31,47 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-306: An encrypted backup of what a rebuilt server needs, and its restore on a clean install (v2-292, 3.8.0)
+
+- **Why:** the server now carries the operator's tunnels and their Git data (2026-12-12). Neither comes from the
+  installer: a lost disk would lose every repository and strand every agent. The operator asked for one backup of
+  the settings, all of Gitea, the tunnel hub with its agents and tunnels, and WireGuard's files, kept on the Mac,
+  from which another server is rebuilt to work as this one did. Downloads and folder shares are not needed.
+- **What:** `sudo obhut yedek` writes one file into `YEDEK_DIR` (0700 root; the newest `YEDEK_TUT` kept): a tar
+  through `zstd` into `gpg --symmetric` (AES-256, a passphrase of at least 12 characters asked twice on the
+  terminal, handed to gpg on a pipe, a throwaway gpg home). Inside: `manifest.json` (generation, build, local
+  domain, public name, Gitea's channel and digest, counts, the open WireGuard networks), `config.env`,
+  `ayarlar.json`, `WG_CONF_DIR`, the hub's `state.json` and `tls/`, Gitea's image pin and `GIT_DATA_DIR` without
+  its `tmp`, `log` and `sessions`. Gitea is stopped while its data is read (sqlite and LFS stay consistent) and
+  started again on any end, a dropped SSH session included. A missing part fails the backup.
+- **Restore:** `sudo obhut geri-yukle DOSYA` runs only on a clean install with the same local domain (no repository,
+  agent or WireGuard network yet), refuses another generation, a newer Obhut build or a newer Gitea, shows the
+  manifest and asks; it places the files (lookups and the image pull first, so a failure writes nothing), enables
+  the open networks, re-runs the installer and checks: `git fsck` of every repository, sqlite's
+  `integrity_check`, every LFS object on disk, and the counts against the manifest. The hub's certificate comes
+  back, so agents' pinned fingerprints still match; with the public name (DD-305) moved in DNS they reconnect.
+- **`yedek.command`:** the Mac side over SSH, like `onar.command`: takes a backup and downloads it into the
+  Git-ignored `kurulum/yedek/` (checked against the server's SHA-256), or uploads one and runs the restore.
+- **Konsol (Sistem → Yedek):** the operator asked to take and download a backup from Konsol as well. "Yedek al"
+  asks the passphrase twice; the root backend writes it to a 0600 file in `RUNTIME_DIR` (tmpfs) and starts
+  `master_yedek.py al` as `YEDEK_UNIT`, which reads and removes the file first, so the passphrase is never in an
+  argv, a unit property, the journal or the audit line. Its progress is `YEDEK_DIR/.durum.json`, shown in İşlemler
+  as the `yedek` job; the update, the repair and the reboot wait for it and it waits for them. Each backup's
+  SHA-256 is written beside it once (`NAME.sha256`, `shasum -c` format), so a listing never hashes several GB.
+  "İndir" is a plain link the backend streams in 1 MiB pieces: several GB cannot pass through `fetch` and a blob.
+  A link cannot send `X-Konsol`, so `GET /api/konsol/yedek/dosya/{name}` is the root backend's one read let through
+  without it, and only with `Sec-Fetch-Site: same-origin`, as Files' download already is (the name matches the
+  backup pattern, the file is opened in `YEDEK_DIR` with `O_NOFOLLOW` and must be regular); Caddy does not compress
+  it, so the browser sees its size. Restore, upload and delete stay on the terminal and `yedek.command`.
+- **Not in it:** Tailscale's identity (the new node joins with its login link; the restore prints the exit-node and
+  DNS steps), `state.env` (host-derived), downloads, the download service, shares. No schedule: the operator takes
+  a backup when they want one.
+- **Reverses:** DD-122's "no replacement" and DD-143's "no server backup or restore": both held while every
+  file came from the installer or the workstation; the Git data and the hub's state do not.
+- **Amends:** DD-180 and DD-259 ("the CSRF gate keeps no exception"): the backup's download (GET only) is the one
+  exception, limited as above. Meanwhile Servisler → Git may only stop Gitea: starting it would let it write while
+  its data is read.
+
 ### DD-305: An optional public name for the tunnel agents and WireGuard (v2-291, 3.7.0)
 
 - **Why:** a backup is only useful if the restored server can be reached. Agents dial `wss://WAN_IPV4:443` and
@@ -1298,7 +1339,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   gets 503 and the page polls `kaynaklar`, `saglik`, `etkinlik` and `bekleyen`. Caddy does not
   compress the stream (`@sikistir`), so small events are not held back.
 - **The page reads the stream with `fetch`, not `EventSource`:** `EventSource` cannot send the
-  `X-Konsol` header, and the CSRF gate (DD-180) keeps no exception.
+  `X-Konsol` header, and the CSRF gate (DD-180) keeps no exception (DD-306: except the backup's download link).
 - **The shell (`tools/konsol-ui` → `console/yeni/`):** Vue 3 + TypeScript + Vite with exact pins and no
   install scripts; the build is committed and `console/yeni/kaynak.sha256` (the digest of the sources,
   recomputed by `kaynak-ozeti.sh` with POSIX tools) ties it to them. It has the sections, the palette,
@@ -2698,6 +2739,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   order hold.
 - **Generation 3 (DD-295, 2026-12-11):** Konsol's sign-in limits went with the account (WebDAV's stay); RAR
   extraction is `unar` inside the Files service's sandbox (DD-296).
+- **Amended by DD-306 (v2-292):** the root backend's CSRF gate lets one GET through without `X-Konsol`, the
+  backup's download link, and only with `Sec-Fetch-Site: same-origin`.
 
 ### DD-1: Atomic staging-chain swap for firewall rules
 
@@ -4633,6 +4676,8 @@ failure with an early, named one.
 - **Not doing:** a replacement that archives `kurulum/`. The user keeps the
   folder on the workstation and does not want it copied elsewhere.
 - **Supersedes:** DD-112 and DD-114 (the tool they describe no longer exists).
+- **Note (DD-306, 2026-12-13):** reversed for generation 3: the Git data and the tunnel hub's state come from no
+  installer, so `obhut yedek` backs them up. `container-backup` stays retired.
 
 ### DD-123: WireGuard changes are applied the kernel WireGuard way, without a restart (2026-09-14)
 
@@ -6337,6 +6382,8 @@ failure with an early, named one.
   upload queue beside the browser (one file at a time whatever the folder, progress and cancel, a name
   the folder already holds skipped before anything is sent). `POST /api/upload` and its no-overwrite
   rename are unchanged.
+- **Note (DD-306, 2026-12-13):** the server's backup is `obhut yedek` (`yedek.command`); `wireguard.command` still
+  keeps only the device profiles and QR pictures the operator downloads.
 
 ### DD-144: The user area is a fixed /srv, not an asked-for path (2026-09-16)
 

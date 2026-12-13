@@ -12,12 +12,14 @@ says how to repair.
     sudo obhut indirme durum | baslat | durdur | yeniden-baslat | torrent-ac | torrent-kapat
     sudo obhut geri-al
     sudo obhut genel-ad [AD | --kaldir]
+    sudo obhut yedek | geri-yukle DOSYA | yedek-denetle
 
 Python standard library only; operator text is Turkish.
 """
 import argparse
 import contextlib
 import fcntl
+import getpass
 import http.client
 import json
 import os
@@ -288,6 +290,87 @@ def cmd_genel_ad(konsol, args):
     return 0
 
 
+# -- backup (DD-306)
+def human(size):
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return "%.1f %s" % (size, unit) if unit != "B" else "%d B" % size
+        size /= 1024
+
+
+def ask_passphrase(twice):
+    if not sys.stdin.isatty():
+        raise ObhutError("Parola terminalden sorulur; komutu bir terminalde çalıştırın (ssh -t).")
+    first = getpass.getpass("Yedek parolası: ")
+    if twice and getpass.getpass("Parola (yeniden): ") != first:
+        raise ObhutError("Parolalar aynı değil.")
+    return first
+
+
+def show_rows(rows):
+    for name, ok, text in rows:
+        print("  %s %s: %s" % ("✓" if ok else "✗", name, text))
+    return 0 if all(ok for _, ok, _ in rows) else 1
+
+
+def cmd_yedek(konsol, args):
+    import master_yedek
+    env = read_env(STATE)
+    print("Yedek parolası en az %d karakter olmalı; parola olmadan yedek açılmaz, saklayın." % master_yedek.MIN_PASSPHRASE)
+    passphrase = ask_passphrase(True)
+    print("Yedek alınıyor; Git sunucusu verisi okunurken birkaç dakika durur…")
+    try:
+        path, size, digest = master_yedek.yedek(env, passphrase)
+    except master_yedek.YedekError as err:
+        raise ObhutError(str(err)) from err
+    print("Yedek: %s (%s)" % (path, human(size)))
+    print("SHA-256: %s" % digest)
+    return 0
+
+
+def cmd_geri_yukle(konsol, args):
+    import master_yedek
+    env = read_env(STATE)
+    passphrase = ask_passphrase(False)
+
+    def ask(info):
+        git, hub, wg = info["git"], info["tunel"], info["wireguard"]
+        print("Yedek: %s · Obhut %s · alan adı %s · genel ad %s" % (info["olusturma"], info["obhut"]["surum"],
+              info["alan_adi"], info.get("genel_ad") or "yok"))
+        print("  Git %s, %d depo · tünel %d ajan, %d tünel · WireGuard açık ağlar: %s"
+              % (git["kanal"].rsplit(":", 1)[-1], git["depolar"], hub["ajanlar"], hub["kurallar"], ", ".join(wg["acik"]) or "yok"))
+        return input("Bu yedek bu sunucuya yüklensin mi? [e/H]: ").strip().lower() in ("e", "evet")
+
+    print("Yedek açılıyor ve denetleniyor…")
+    try:
+        info = master_yedek.geri_yukle(env, args.dosya, passphrase, ask)
+    except master_yedek.YedekError as err:
+        raise ObhutError(str(err)) from err
+    if info is None:
+        print("Vazgeçildi; hiçbir şey değişmedi.")
+        return 0
+    installer = os.path.join(env.get("KURULUM_DIR", ""), "install.sh")
+    if not os.path.isfile(installer):
+        raise ObhutError("Dosyalar yerleşti ama kurulum ağacı bulunamadı; kurulumu yeniden çalıştırın (kur.sh), "
+                         "ardından: sudo obhut yedek-denetle")
+    print("Dosyalar yerleşti. Kurulum yeniden çalışıp ayarları uygulayacak; onay sorusuna E yanıtı verin.")
+    if subprocess.call(["bash", installer]) != 0:
+        raise ObhutError("Kurulum hatayla bitti; günlüğüne bakın, sonra: sudo obhut yedek-denetle")
+    print("Denetim:")
+    code = show_rows(master_yedek.denetle(env, info))
+    if info.get("genel_ad"):
+        print("Genel ad %s: DNS'teki A kaydını bu sunucunun genel IP'sine çevirin; ajanlar ve WireGuard cihazları "
+              "sonra kendiliğinden bağlanır." % info["genel_ad"])
+    print("Tailscale yönetim panelinde: bu sunucuyu exit node olarak onaylayın ve '%s' adlarının DNS sunucusunu "
+          "yeni Tailscale adresine çevirin." % info["alan_adi"])
+    return code
+
+
+def cmd_yedek_denetle(konsol, args):
+    import master_yedek
+    return show_rows(master_yedek.denetle(read_env(STATE)))
+
+
 def parser():
     p = argparse.ArgumentParser(prog="obhut", description="Sunucunun durumu ve kurtarma (root).")
     sub = p.add_subparsers(dest="komut", required=True, metavar="komut")
@@ -307,6 +390,11 @@ def parser():
     s.add_argument("ad", nargs="?", help="ör. tunel.example.com; boş: geçerli adı gösterir")
     s.add_argument("--kaldir", action="store_true", help="adı kaldırır; genel IP kullanılır")
     s.set_defaults(run=cmd_genel_ad)
+    sub.add_parser("yedek", help="ayarların, Git'in, tünellerin ve WireGuard'ın şifreli yedeği").set_defaults(run=cmd_yedek)
+    s = sub.add_parser("geri-yukle", help="yedeği temiz bir kuruluma yükler ve kurulumu yeniden çalıştırır")
+    s.add_argument("dosya")
+    s.set_defaults(run=cmd_geri_yukle)
+    sub.add_parser("yedek-denetle", help="Git depolarını, veritabanını ve LFS dosyalarını denetler").set_defaults(run=cmd_yedek_denetle)
     return p
 
 

@@ -119,14 +119,14 @@ over SSH. Konsol can be installed as an app from the browser.
 | **İndirme** (Downloads) | qBittorrent: its state, start, stop, restart, the torrent port, the image and its update, the log, and the link to its own interface |
 | **Dosyalar** (Files) | Sunucu klasörleri (with "Buraya çıkar" on a RAR archive), Çöp kutusu, **Paylaşımlar** (one WebDAV account per folder, read-only or read-write, expiry), Depolama |
 | **VPN** | Tailscale, WireGuard (networks, devices, QR codes and profiles), Yerel adlar (local names and the domain) |
-| **Sistem** (System) | Sağlık (health and repair), Güncellemeler, Sunucu (with reboot) |
+| **Sistem** (System) | Sağlık (health and repair), Güncellemeler, Sunucu (with reboot), Yedek (take and download a backup) |
 
 ## Repository structure
 
 | Path | Role |
 |---|---|
 | `kur.sh` | Server bootstrap: downloads a version, places the runtime files, starts the installer |
-| `wireguard.command`, `onar.command` | Mac helpers over SSH: the WireGuard device menu; check and repair |
+| `wireguard.command`, `onar.command`, `yedek.command` | Mac helpers over SSH: the WireGuard device menu; check and repair; take, download and restore a backup |
 | `Data/install.sh`, `Data/common.sh` | The installer (packages, Tailscale, firewall, Caddy and dnsmasq, Konsol, the built-ins, the download service, verification) and its helpers |
 | `Data/config/defaults.env` | Ports, paths and chain names, defined once |
 | `Data/templates/`, `Data/systemd/` | Caddy and dnsmasq templates; units, timers and drop-ins |

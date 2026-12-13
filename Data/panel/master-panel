@@ -53,6 +53,7 @@ import master_shares
 import master_update
 import master_tunel
 import master_wireguard
+import master_yedek
 
 SAMPLE_SECONDS = 10.0
 # The base's tools run with this PATH and LC_ALL only, nothing else from this backend's environment.
@@ -62,6 +63,9 @@ MAX_BODY = 65536
 # byte at a time would otherwise hold one of Caddy's upstream connections for good.
 BODY_SECONDS = 30
 API_HEADER = "X-Konsol"
+# DD-306: a backup is downloaded with a plain link (several GB: no fetch, no blob), which cannot send X-Konsol.
+# Only this GET is let through without it, and only from the panel's own page (Sec-Fetch-Site: same-origin).
+BACKUP_DOWNLOAD = next(r.path for r in master_api.ROUTES if r.name == "yedek_dosya").split("{")[0]
 # Günlükte işlemi yapan: hesap yok, istek Konsol'dan gelir (adres ayrıca yazılır).
 ACTOR = "konsol"
 CSP = ("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -279,6 +283,8 @@ class Panel:
             blocked = ""
             if env.get("SETTINGS_PENDING_FILE") and os.path.exists(env["SETTINGS_PENDING_FILE"]):
                 blocked = "Konsol'da bekleyen bir ayar işlemi var; önce onaylayın ya da geri alın."
+            elif self.unit_active(env.get("YEDEK_UNIT", "") or "-"):
+                blocked = "Yedek alınıyor; bitince yeniden deneyin."
             commit, version = self.updates.check_start(env, data, self.unit_active(unit), blocked)
             tool = os.path.join(env.get("SBIN_DIR", ""), "master-guncelle")
             argv = ["systemd-run", "--unit=" + unit, "--collect", "--quiet",
@@ -345,6 +351,8 @@ class Panel:
                 raise master_update.UpdateError(409, "Onarım zaten sürüyor.")
             if self.unit_active(env.get("GUNCELLEME_UNIT", "") or "-"):
                 raise master_update.UpdateError(409, "Güncelleme sürüyor; bitince yeniden deneyin.")
+            if self.unit_active(env.get("YEDEK_UNIT", "") or "-"):
+                raise master_update.UpdateError(409, "Yedek alınıyor; bitince yeniden deneyin.")
             tool = os.path.join(env.get("SBIN_DIR", ""), "master-onar")
             argv = ["systemd-run", "--unit=" + unit, "--collect", "--quiet",
                     "--description=Konsol: " + ("denetle ve onar" if kip == "onar" else "denetle"),
@@ -359,6 +367,74 @@ class Panel:
         with self.health_lock:
             self.health_cache = (0.0, None)  # the next health read shows the result
         return kip
+
+    # -- DD-306: the backup. Taken by master_yedek.py as YEDEK_UNIT; bringing one back is the terminal's (sudo obhut).
+    def backup_info(self):
+        env = read_env(self.args.state)
+        unit, folder = env.get("YEDEK_UNIT", ""), env.get("YEDEK_DIR", "")
+        running = bool(unit) and self.unit_active(unit)
+        return {"kurulu": bool(unit and folder), "calisiyor": running,
+                "is": master_yedek.job_view(env, running) if folder else None,
+                "dosyalar": master_yedek.backups(env) if folder else [], "tut": num_or(env.get("YEDEK_TUT"), 2)}
+
+    def backup_start(self, passphrase):
+        """Starts the backup as its own unit. The passphrase goes in a root-only file in RUNTIME_DIR (tmpfs) that the
+        worker reads and removes first: never in argv, unit properties, the journal or the audit line."""
+        env = read_env(self.args.state)
+        unit, runtime = env.get("YEDEK_UNIT", ""), env.get("RUNTIME_DIR", "")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}\.service", unit) or not env.get("YEDEK_DIR") or not runtime.startswith("/"):
+            raise master_update.UpdateError(503, "Yedek kurulu değil; kurulumu terminalden bir kez yeniden çalıştırın.")
+        problem = master_yedek.passphrase_problem(passphrase)
+        if problem:
+            raise master_update.UpdateError(400, problem)
+        with self.install_lock:
+            for other, why in ((unit, "Yedek zaten alınıyor."), (env.get("GUNCELLEME_UNIT", ""), "Güncelleme sürüyor; bitince yeniden deneyin."),
+                               (env.get("ONARIM_UNIT", ""), "Onarım sürüyor; bitince yeniden deneyin.")):
+                if other and self.unit_active(other):
+                    raise master_update.UpdateError(409, why)
+            if env.get("SETTINGS_PENDING_FILE") and os.path.exists(env["SETTINGS_PENDING_FILE"]):
+                raise master_update.UpdateError(409, "Konsol'da bekleyen bir ayar işlemi var; önce onaylayın ya da geri alın.")
+            secret = os.path.join(runtime, "yedek-parola")
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(secret)  # a worker that never started
+            try:
+                fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(passphrase.encode("utf-8"))
+            except OSError as err:
+                with contextlib.suppress(OSError):
+                    os.unlink(secret)
+                raise master_update.UpdateError(503, "Yedek başlatılamadı (%s)." % err.__class__.__name__) from None
+            argv = ["systemd-run", "--unit=" + unit, "--collect", "--quiet", "--description=Konsol: yedek al",
+                    "--property=RuntimeMaxSec=7200", "--setenv=PYTHONDONTWRITEBYTECODE=1", "/usr/bin/python3",
+                    os.path.join(env.get("SBIN_DIR", ""), "master_yedek.py"), "--state", self.args.state, "al", secret]
+            try:
+                proc = subprocess.run(argv, capture_output=True, timeout=20, env=self.env(), stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired) as err:
+                proc = None
+                problem = "Yedek başlatılamadı (%s)." % err.__class__.__name__
+            if proc is None or proc.returncode != 0:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(secret)
+                if proc is not None:
+                    lines = [l for l in proc.stderr.decode("utf-8", "replace").splitlines() if l.strip()]
+                    problem = "Yedek başlatılamadı: %s" % (lines[-1] if lines else "systemd-run %d" % proc.returncode)
+                raise master_update.UpdateError(502, problem)
+
+    def backup_open(self, name):
+        """A backup to download: a regular file in YEDEK_DIR, opened without following a link. (fd, size) or None."""
+        folder = read_env(self.args.state).get("YEDEK_DIR", "")
+        if not folder.startswith("/"):
+            return None
+        try:
+            fd = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return None
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            return None
+        return fd, st.st_size
 
     # -- DD-295: the download service. This backend reads; every change and every Podman call is a worker's.
     def indirme_worker(self, action):
@@ -428,7 +504,8 @@ class Panel:
         is being applied; the reboot is a transient timer a few seconds out, so this answer still reaches the page."""
         env = read_env(self.args.state)
         with self.install_lock:
-            for unit, why in ((env.get("GUNCELLEME_UNIT", ""), "Güncelleme sürüyor"), (env.get("ONARIM_UNIT", ""), "Onarım sürüyor")):
+            for unit, why in ((env.get("GUNCELLEME_UNIT", ""), "Güncelleme sürüyor"), (env.get("ONARIM_UNIT", ""), "Onarım sürüyor"),
+                              (env.get("YEDEK_UNIT", ""), "Yedek alınıyor")):
                 if unit and self.unit_active(unit):
                     raise master_update.UpdateError(409, why + "; bitince yeniden deneyin.")
             # A change waiting for its confirmation is rolled back after the boot (another boot id); one being applied
@@ -863,6 +940,12 @@ class Panel:
                                   "durum": report["durum"],
                                   "adim": str(steps[-1].get("ad", "")) if steps and not done else "",
                                   "bitis": ended if done else None})
+        if env.get("YEDEK_UNIT") and env.get("YEDEK_DIR"):
+            job = master_yedek.job_view(env, self.unit_active(env["YEDEK_UNIT"]))
+            done = job is not None and job["durum"] != "calisiyor"
+            if job and (not done or (job["bitis"] and now - job["bitis"] <= JOB_KEEP_SECONDS)):
+                items.append({"tur": "yedek", "id": "yedek", "ad": "Yedek", "durum": job["durum"],
+                              "adim": job["mesaj"] if done else job["adim"], "bitis": job["bitis"] if done else None})
         return {"items": items}
 
 
@@ -982,7 +1065,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         if self.path.startswith("/api/"):
             site = self.headers.get("Sec-Fetch-Site")
-            if self.headers.get(API_HEADER) != "1" or (site and site not in ("same-origin", "none")):
+            link = self.command == "GET" and self.path.startswith(BACKUP_DOWNLOAD) and site == "same-origin"
+            if (self.headers.get(API_HEADER) != "1" and not link) or (site and site not in ("same-origin", "none")):
                 self.error(403, "istek reddedildi (yalnız panel sayfasından)")
                 return None
         return ACTOR
@@ -1133,6 +1217,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.error(err.status, str(err))
 
     def api_git_eylem(self, user, data):
+        env = read_env(self.panel.args.state)
+        # DD-306: the backup reads Gitea's data stopped; only stopping it is allowed meanwhile.
+        if data["eylem"] != "durdur" and self.panel.unit_active(env.get("YEDEK_UNIT", "") or "-"):
+            self.error(409, "Yedek alınıyor; Git sunucusu yedek bitince kendiliğinden başlar.")
+            return
         code, result = self.panel.git_worker(data["eylem"])
         self.audit(user, "git", data["eylem"], code == 200)
         self.json(code, result)
@@ -1181,6 +1270,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.audit(user, "onarim", kip, True)
         self.json(202, {"kip": kip})
+
+    # -- DD-306: Sistem → Yedek
+    def api_yedek(self, query):
+        self.json(200, self.panel.backup_info())
+
+    def api_yedek_al(self, user, data):
+        try:
+            self.panel.backup_start(data["parola"])
+        except master_update.UpdateError as err:
+            self.error(err.status, str(err))
+            return
+        self.audit(user, "yedek-al", "-", True)
+        self.json(202, {"ok": True})
+
+    def api_yedek_dosya(self, query):
+        name = self.params["yedek"]
+        opened = self.panel.backup_open(name)
+        if opened is None:
+            self.error(404, "Yedek bulunamadı.")
+            return
+        fd, size = opened
+        with os.fdopen(fd, "rb") as fh:
+            self.send_response(200)
+            for key, value in (("Content-Type", "application/octet-stream"), ("Content-Length", str(size)),
+                               ("Content-Disposition", 'attachment; filename="%s"' % name), ("Cache-Control", "no-store"),
+                               ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
+                               ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer")):
+                self.send_header(key, value)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            self.audit(self.request_user, "yedek-indir", name, True)
+            remaining = size
+            try:
+                while remaining > 0:
+                    chunk = fh.read(min(1 << 20, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except OSError:
+                self.close_connection = True
+            if remaining:
+                self.close_connection = True
 
     def api_kaynaklar(self, query):
         self.json(200, self.panel.system())

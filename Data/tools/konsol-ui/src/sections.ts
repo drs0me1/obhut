@@ -54,7 +54,7 @@ export const SECTIONS: readonly Section[] = [
     id: "sistem",
     title: "Sistem",
     short: "Sistem",
-    description: "Obhut'un kendisi: sağlık, sürüm ve sunucu.",
+    description: "Obhut'un kendisi: sağlık, sürüm, sunucu ve yedek.",
     icon: "server",
     keywords: "sağlık onarım kaydı güncelleme sürüm sunucu yeniden başlat",
   },
@@ -97,6 +97,7 @@ export const SYSTEM_TABS = [
   { id: "saglik", label: "Sağlık", keywords: "sağlık denetim onarım denetle onar master-onar onarım kaydı" },
   { id: "guncellemeler", label: "Güncellemeler", keywords: "güncelleme sürüm yeni sürüm github yükselt" },
   { id: "sunucu", label: "Sunucu", keywords: "sunucu çekirdek işletim sistemi yeniden başlat reboot açık kalma" },
+  { id: "yedek", label: "Yedek", keywords: "yedek yedekle yedek al geri yükle şifreli parola" },
 ] as const;
 
 export type SystemTab = (typeof SYSTEM_TABS)[number]["id"];

@@ -1070,6 +1070,24 @@ EOF
     grep -qF '"master-duvar-denetim.timer"' "$V2_ROOT/panel/master-panel"
 }
 
+@test "the backup is installed with its packages; yedek.command reads only SSH_HOST (DD-306)" {
+    local install="$V2_ROOT/install.sh" cmd="$V2_ROOT/../yedek.command"
+    grep -qF 'atomic_write "$SBIN_DIR/master_yedek.py" 0755 <"$V2_ROOT/panel/master_yedek.py"' "$install"
+    grep -qF 'dnsutils unattended-upgrades python3 gpg gpg-agent zstd' "$install"
+    for key in YEDEK_DIR YEDEK_TUT YEDEK_UNIT; do grep -qx "$key=\$$key" "$install"; grep -q "^$key=" "$V2_ROOT/config/defaults.env"; done
+    grep -qx 'KURULUM_DIR=$V2_ROOT' "$install"
+    bash -n "$cmd"
+    [ -x "$cmd" ]
+    grep -qF "index(\$0, \"SSH_HOST=\") == 1" "$cmd"
+    [ "$(grep -c 'kurulum.env' "$cmd")" -le 3 ]
+    run ! grep -qE '>> *"\$INPUT_FILE"' "$cmd"
+    # The download is kept only when its SHA-256 matches the server's.
+    grep -qF '[[ "$got" == "$digest" ]]' "$cmd"
+    # gpg reads the passphrase from a pipe, never from its command line or the environment.
+    grep -qF '"--passphrase-fd", str(fd)' "$V2_ROOT/panel/master_yedek.py"
+    run ! grep -qE -- '--passphrase[ "=]|--passphrase-file' "$V2_ROOT/panel/master_yedek.py"
+}
+
 @test "watch-tailnet-addr is removed; refresh timer remains" {
     [ ! -e "$V2_ROOT/scripts/watch-tailnet-addr" ]
     [ ! -e "$V2_ROOT/systemd/watch-tailnet-addr.service" ]
@@ -1689,8 +1707,8 @@ EOF
     top="$(cd "$V2_ROOT/.." && pwd)"
     [ -f "$top/kur.sh" ]
     copies=( "$top"/*.command )
-    # DD-239: onar.command is the SSH fallback for "Denetle ve onar".
-    [ "$(printf '%s\n' "${copies[@]##*/}" | sort | tr '\n' ' ')" = 'onar.command wireguard.command ' ]
+    # DD-239: onar.command is the SSH fallback for "Denetle ve onar"; DD-306: yedek.command the backup.
+    [ "$(printf '%s\n' "${copies[@]##*/}" | sort | tr '\n' ' ')" = 'onar.command wireguard.command yedek.command ' ]
     [ ! -e "$V2_ROOT/app" ]
     [ ! -e "$V2_ROOT/dev/export-installer.sh" ]
     # DD-122: the backup tool is retired; nothing of it may come back.
@@ -2837,9 +2855,9 @@ EOF
     # Exported with the runtime, Caddy on the tailnet only, nothing on the WireGuard edge.
     grep -qE '^    local items="[^"]*(^| )panel( |")' "$V2_ROOT/../kur.sh"
     [ ! -e "$V2_ROOT/templates/Caddyfile.wg" ]
-    # No backup feature in the backend, its unit or Konsol's sources (the page's CSP is checked with the build).
-    run ! grep -qiE 'yedek|backup' "$V2_ROOT/panel/master-panel" "$unit"
-    run ! grep -rqiE 'yedek|backup' "$V2_ROOT/tools/konsol-ui/src"
+    # DD-306: Konsol takes and downloads a backup; restoring one stays on the terminal (no route, no page action).
+    run ! grep -qiE 'geri.yukle' "$V2_ROOT/panel/master-panel" "$unit"
+    run ! grep -rqiE 'geri.yukle\(|restoreBackup|uploadBackup' "$V2_ROOT/tools/konsol-ui/src"
     run ! grep -q 'WG_BACKUP_MARK' "$V2_ROOT/config/defaults.env" "$V2_ROOT/install.sh" "$V2_ROOT/../wireguard.command"
     # Stage 0 refuses a wg0 or WebDAV port that a panel network already uses.
     # DD-143: port çakışması artık ağı kuran yerde denetlenir (master-wg net-add).
@@ -4423,7 +4441,7 @@ EOF
     run ! grep -qE 'container_helper|master_(erisim|inspector|compose|kube|yaml|podman_api|applications|generator)' <<<"$stage"
     grep -qF '[[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1' <<<"$(grep -A3 'for panel_module in' <<<"$stage")"
     # The event stream is never compressed (the encoder would hold small events back); everything else is.
-    grep -qx $'\t@sikistir not path /api/konsol/olaylar' "$caddy"
+    grep -qxF $'\t@sikistir not path /api/konsol/olaylar /api/konsol/yedek/dosya/*' "$caddy"
     grep -qx $'\tencode @sikistir zstd gzip' "$caddy"
     [ "$(grep -c 'encode zstd gzip' "$caddy")" -eq 0 ]
     # Heartbeats well inside the backend's 180 s socket timeout; streams leave most of Caddy's 16

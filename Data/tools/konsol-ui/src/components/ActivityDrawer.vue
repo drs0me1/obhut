@@ -22,7 +22,7 @@ watch(open, (isOpen) => {
   if (isOpen) void nextTick(() => closeButton.value?.focus());
 });
 
-const KINDS: Record<Islem["tur"], string> = { guncelleme: "Güncelleme", onarim: "Onarım" };
+const KINDS: Record<Islem["tur"], string> = { guncelleme: "Güncelleme", onarim: "Onarım", yedek: "Yedek" };
 const STATES: Record<Islem["durum"], string> = { calisiyor: "Çalışıyor", tamam: "Tamamlandı", hata: "Hata" };
 const kind = (j: Islem) => KINDS[j.tur] ?? j.tur;
 const state = (j: Islem) => STATES[j.durum] ?? j.durum;

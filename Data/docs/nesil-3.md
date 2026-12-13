@@ -46,7 +46,7 @@ Taken by the operator on 2026-12-11.
 | **N4** | Podman stays; no Docker, no Portainer |
 | **N5** | WireGuard stays as it is (DD-272, DD-291) |
 | **N6** | RAR extraction in Dosyalar; the tool is chosen after a test on the test host |
-| **N7** | No backup or restore of server state (DD-143 stands) |
+| **N7** | No backup or restore of server state (DD-143 stands); reversed by DD-306 (3.8.0) once the server carried the Git data and tunnels |
 | **N8** | No Konsol account: the tailnet is the only gate |
 | **N9** | Sistem dosyaları, the firewall rule editor and İşlem geçmişi go; Yerel adlar stays |
 | **N10** | The torrent port is closed at install and opened by a switch in İndirme |
@@ -82,7 +82,7 @@ Taken from the unit generation 2 generated on the test host (Podman 5.4.2, runni
 | **Servisler** | İndirme and Git in tabs (DD-302). İndirme: qBittorrent's state, "Aç", start / stop / restart, the torrent port switch, the log, the image update, CPU / memory / network |
 | **Dosyalar** | Sunucu klasörleri (with "Buraya çıkar" on an archive), Çöp kutusu, Paylaşımlar (Tailscale only), Depolama |
 | **Bağlantı** | Tailscale (the device, the exit node), WireGuard (networks, devices, QR codes), Yerel adlar |
-| **Sistem** | Sağlık (check and repair), Güncellemeler, Sunucu (with restart) |
+| **Sistem** | Sağlık (check and repair), Güncellemeler, Sunucu (with restart), Yedek (DD-306) |
 
 ### 4.3 What stays underneath
 

@@ -171,6 +171,35 @@ class PublicNameTests(unittest.TestCase):
         self.assertEqual(self.config.read_text(), before)
 
 
+class BackupCommandTests(unittest.TestCase):
+    """DD-306: the passphrase comes from the terminal only, twice for a backup; a refused restore changes nothing."""
+
+    def test_the_passphrase_is_asked_on_a_terminal_and_twice(self):
+        with patch.object(obhut.sys.stdin, "isatty", return_value=False):
+            code, out, _ = run(["yedek"], FakeKonsol({}))
+        self.assertEqual(code, 1)
+        self.assertIn("terminal", out + _)
+        import master_yedek
+        with patch.object(obhut.sys.stdin, "isatty", return_value=True), \
+             patch.object(obhut.getpass, "getpass", side_effect=["bir-uzun-parola", "baska-uzun-parola"]), \
+             patch.object(master_yedek, "yedek") as backup:
+            code, _, err = run(["yedek"], FakeKonsol({}))
+        self.assertEqual(code, 1)
+        self.assertIn("Parolalar aynı değil", err)
+        backup.assert_not_called()
+
+    def test_a_restore_the_operator_declines_runs_no_installer(self):
+        import master_yedek
+        with patch.object(obhut.sys.stdin, "isatty", return_value=True), \
+             patch.object(obhut.getpass, "getpass", return_value="bir-uzun-parola"), \
+             patch.object(master_yedek, "geri_yukle", return_value=None), \
+             patch.object(obhut.subprocess, "call") as installer:
+            code, out, _ = run(["geri-yukle", "/tmp/x.tar.zst.gpg"], FakeKonsol({}))
+        self.assertEqual(code, 0)
+        self.assertIn("Vazgeçildi", out)
+        installer.assert_not_called()
+
+
 class SocketTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="obhut-socket-")

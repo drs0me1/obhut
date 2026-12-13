@@ -49,7 +49,7 @@ export interface Saglik {
 }
 
 export interface Islem {
-  tur: "guncelleme" | "onarim";
+  tur: "guncelleme" | "onarim" | "yedek";
   id: string;
   ad: string;
   durum: "calisiyor" | "tamam" | "hata";
@@ -200,6 +200,34 @@ export interface IslemKimligi {
 export interface Tamam {
   ok?: boolean;
   [key: string]: unknown;
+}
+
+export interface YedekDosyasi {
+  ad: string;
+  boyut: number;
+  tarih: number;
+  sha256: string;
+}
+
+export interface YedekIsi {
+  durum: "calisiyor" | "tamam" | "hata";
+  adim: string;
+  mesaj: string;
+  baslangic: number;
+  bitis: number | null;
+  dosya: string;
+}
+
+export interface Yedek {
+  kurulu: boolean;
+  calisiyor: boolean;
+  is: YedekIsi | null;
+  dosyalar: YedekDosyasi[];
+  tut: number;
+}
+
+export interface YedekIstegi {
+  parola: string;
 }
 
 export interface Indirme {
@@ -569,6 +597,9 @@ export const YOLLAR = {
   guncelleme_baslat: "/api/konsol/guncelleme",
   yeniden_baslat: "/api/konsol/yeniden-baslat",
   onarim_gunlugu: "/api/konsol/onarim/gunluk",
+  yedek: "/api/konsol/yedek",
+  yedek_al: "/api/konsol/yedek",
+  yedek_dosya: "/api/konsol/yedek/dosya/{yedek}",
   indirme: "/api/konsol/indirme",
   indirme_eylem: "/api/konsol/indirme/eylem",
   indirme_imaj: "/api/konsol/indirme/imaj",

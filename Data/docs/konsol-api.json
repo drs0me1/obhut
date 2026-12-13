@@ -894,6 +894,154 @@
         }
       }
     },
+    "/api/konsol/yedek": {
+      "get": {
+        "operationId": "yedek",
+        "summary": "Sunucudaki yedekler ve son yedek işi",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Yedek"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "yedek_al",
+        "summary": "Yedek alır (parolayla şifreli; Git sunucusu verisi okunurken durur)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tamam"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "İstek biçimi geçersiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YedekIstegi"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/konsol/yedek/dosya/{yedek}": {
+      "get": {
+        "operationId": "yedek_dosya",
+        "summary": "Yedeği indirir (bağlantıyla açılır: X-Konsol istemez, yalnız aynı kökenden)",
+        "parameters": [
+          {
+            "name": "X-Konsol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "yedek",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^obhut-yedek-[0-9]{8}-[0-9]{4}-[0-9A-Za-z.]{1,20}\\.tar\\.zst\\.gpg$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/octet-stream": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {
+            "description": "Host, köken ya da X-Konsol denetimi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hata"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/konsol/indirme": {
       "get": {
         "operationId": "indirme",
@@ -2923,7 +3071,8 @@
             "type": "string",
             "enum": [
               "guncelleme",
-              "onarim"
+              "onarim",
+              "yedek"
             ]
           },
           "id": {
@@ -3604,6 +3753,124 @@
         },
         "required": [],
         "additionalProperties": true
+      },
+      "YedekDosyasi": {
+        "type": "object",
+        "properties": {
+          "ad": {
+            "type": "string"
+          },
+          "boyut": {
+            "type": "integer"
+          },
+          "tarih": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad",
+          "boyut",
+          "tarih",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "YedekIsi": {
+        "type": "object",
+        "properties": {
+          "durum": {
+            "type": "string",
+            "enum": [
+              "calisiyor",
+              "tamam",
+              "hata"
+            ]
+          },
+          "adim": {
+            "type": "string"
+          },
+          "mesaj": {
+            "type": "string"
+          },
+          "baslangic": {
+            "type": "integer"
+          },
+          "bitis": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dosya": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "durum",
+          "adim",
+          "mesaj",
+          "baslangic",
+          "bitis",
+          "dosya"
+        ],
+        "additionalProperties": false
+      },
+      "Yedek": {
+        "type": "object",
+        "properties": {
+          "kurulu": {
+            "type": "boolean"
+          },
+          "calisiyor": {
+            "type": "boolean"
+          },
+          "is": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YedekIsi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dosyalar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/YedekDosyasi"
+            }
+          },
+          "tut": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kurulu",
+          "calisiyor",
+          "is",
+          "dosyalar",
+          "tut"
+        ],
+        "additionalProperties": false
+      },
+      "YedekIstegi": {
+        "type": "object",
+        "properties": {
+          "parola": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parola"
+        ],
+        "additionalProperties": false
       },
       "Indirme": {
         "type": "object",

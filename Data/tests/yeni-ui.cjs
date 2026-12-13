@@ -565,7 +565,7 @@ const focused = (page) => page.evaluate(() => {
     assert.deepEqual(await palette.locator(".palette-group-name").allInnerTexts(), ["Sayfalar", "Eylemler"]);
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-0"] .palette-label').allInnerTexts(),
       ["Genel", "Servisler", "Servisler → Git", "Dosyalar", "Dosyalar → Çöp kutusu", "Dosyalar → Paylaşımlar", "Dosyalar → Depolama",
-        "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Bağlantı → Tüneller", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu"], "each section, then its other tabs");
+        "Bağlantı", "Bağlantı → WireGuard", "Bağlantı → Yerel adlar", "Bağlantı → Tüneller", "Sistem", "Sistem → Güncellemeler", "Sistem → Sunucu", "Sistem → Yedek"], "each section, then its other tabs");
     assert.deepEqual(await palette.locator('[aria-labelledby="palet-grup-1"] .palette-label').allInnerTexts(), ["Tema: sistem", "Tema: açık", "Tema: koyu", "İşlemleri göster"]);
     await shot(page, "1440-light-palette.png");
     await input.fill("İŞ");

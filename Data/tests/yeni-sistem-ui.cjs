@@ -1,6 +1,6 @@
 /* Konsol's Sistem (DD-258, DD-266; rebuild phase 5, A7; generation 3, docs/nesil-3.md): Sağlık with "Denetle ve
-   onar" and its Onarım kaydı, Güncellemeler with Obhut's own version and the update run, and Sunucu with the facts
-   and the reboot, in the committed build under Data/console/yeni, with the production CSP and fixture replies for
+   onar" and its Onarım kaydı, Güncellemeler with Obhut's own version and the update run, Sunucu with the facts
+   and the reboot, and Yedek (DD-306) with the backups, their download links and a backup run, in the committed build under Data/console/yeni, with the production CSP and fixture replies for
    every endpoint they read or post to (yeni-harness.cjs). Also the top bar's problem count leading here and the
    palette's entries. Fails on any console error, CSP violation or page error. Never contacts a server.
    PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node Data/tests/yeni-sistem-ui.cjs */
@@ -38,6 +38,11 @@ const data = {
   etkinlik: { items: [] },
   onarim: repairState(),
 };
+const B1 = "obhut-yedek-20261213-0300-3.8.0.tar.zst.gpg", B0 = "obhut-yedek-20261212-0300-3.8.0.tar.zst.gpg";
+const backups = (o = {}) => ({ kurulu: true, calisiyor: false, is: null, tut: 2, dosyalar: [
+  { ad: B1, boyut: 5368709120, tarih: NOW - 3600, sha256: "ab".repeat(32) },
+  { ad: B0, boyut: 5100000000, tarih: NOW - DAY - 3600, sha256: "" }], ...o });
+data.yedek = backups();
 
 let expectedFailures = [];
 const h = require("./yeni-harness.cjs").create({ name: "konsol-yeni-sistem-ui", url: process.env.KONSOL_URL || "http://127.0.0.1:8773", data,
@@ -52,6 +57,10 @@ h.handlers["/api/konsol/onarim/gunluk"] = ({ query }) =>
   logReplies.shift() ?? { contentType: "text/plain; charset=utf-8", body: query.get("sure") === "7g" ? LOG7 : LOG72 };
 const updateReplies = [];
 h.handlers["/api/konsol/guncelleme"] = ({ method, body }) => (method === "POST" ? updateReplies.shift() ?? { status: 202, body: { surum: body.surum } } : undefined);
+const backupReplies = [];
+h.handlers["/api/konsol/yedek"] = ({ method }) => (method === "POST" ? backupReplies.shift() ?? { status: 202, body: { ok: true } } : undefined);
+h.unsigned = (p) => p.startsWith("/api/konsol/yedek/dosya/");
+for (const name of [B1, B0]) h.handlers["/api/konsol/yedek/dosya/" + name] = () => ({ contentType: "application/octet-stream", body: "sifreli" });
 const rebootReplies = [];
 h.handlers["/api/konsol/yeniden-baslat"] = ({ method }) => (method === "POST" ? rebootReplies.shift() ?? { status: 202, body: { sure: 5 } } : undefined);
 
@@ -83,8 +92,8 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
     await page.goto(url("#/sistem"));
     assert.equal(await page.locator("main h1").innerText(), "Sistem");
     const tabs = page.getByRole("tablist", { name: "Sistem bölümleri" }).getByRole("tab");
-    assert.deepEqual(await tabs.allInnerTexts(), ["Sağlık", "Güncellemeler", "Sunucu"], "no Görünüm: the theme is the top bar's");
-    assert.equal(await page.getByTestId("page-desc").innerText(), "Obhut'un kendisi: sağlık, sürüm ve sunucu.");
+    assert.deepEqual(await tabs.allInnerTexts(), ["Sağlık", "Güncellemeler", "Sunucu", "Yedek"], "no Görünüm: the theme is the top bar's");
+    assert.equal(await page.getByTestId("page-desc").innerText(), "Obhut'un kendisi: sağlık, sürüm, sunucu ve yedek.");
     assert.deepEqual(await page.locator('.sidebar .nav-item[aria-current="page"] .nav-label').allInnerTexts(), ["Sistem"]);
     // Only the checks that need attention are listed under the counts; the healthy ones wait behind the toggle.
     const checks = page.getByTestId("checks");
@@ -230,7 +239,7 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
     await page.waitForURL((u) => u.hash === "#/sistem?sekme=guncellemeler");
     assert.equal(await activeText(page), "Güncellemeler");
     await page.keyboard.press("End");
-    await page.waitForURL((u) => u.hash === "#/sistem?sekme=sunucu");
+    await page.waitForURL((u) => u.hash === "#/sistem?sekme=yedek");
     await page.keyboard.press("Home");
     await page.waitForURL((u) => u.hash === "#/sistem");
     await page.context().close();
@@ -389,6 +398,63 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
     data.kaynaklar = { ...data.kaynaklar, uptime: 5 * DAY + 3600 };
     await page.context().close();
 
+    // ================= Yedek (DD-306): the backups newest first, a plain download link, the passphrase twice, the run
+    page = await newPage();
+    await page.goto(url("#/sistem?sekme=yedek"));
+    const list = page.getByTestId("backup-list");
+    await list.locator(".backup-item").first().waitFor();
+    assert.deepEqual(await list.locator(".backup-item").evaluateAll((rows) => rows.map((r) => r.dataset.yedek)), [B1, B0]);
+    assert.match(await list.locator(`[data-yedek="${B1}"] .cell-note`).first().innerText(), /^.+ \(60 dakika önce\) · 5,0 GB$/);
+    assert.equal(await list.locator(`[data-yedek="${B1}"] .backup-digest`).innerText(), "ab".repeat(32));
+    assert.equal(await list.locator(`[data-yedek="${B0}"] .backup-digest`).innerText(), "—", "no digest beside it");
+    assert.match(await page.getByTestId("backup").locator(".card-text").innerText(), /İndirilenler ve paylaşımlar yedeğe girmez\. Sunucuda en yeni 2 yedek tutulur\./);
+    const [download] = await Promise.all([page.waitForEvent("download"), list.getByRole("link", { name: "İndir: " + B1 }).click()]);
+    assert.equal(download.suggestedFilename(), B1);
+    assert.equal(gets("yedek/dosya/" + B1).length, 1, "a plain link the backend streams");
+    await page.getByTestId("backup-open").click();
+    sheet = page.getByRole("dialog", { name: "Yedek alınsın mı?" });
+    await sheet.waitFor();
+    assert(await sheet.getByTestId("backup-pass").evaluate((el) => el === document.activeElement), "the passphrase has focus");
+    await sheet.getByTestId("backup-go").click();
+    await sheet.locator(".field-error").filter({ hasText: "Parola en az 12 karakter olmalı." }).waitFor();
+    await sheet.getByTestId("backup-pass").fill("on-iki-karakter");
+    await sheet.getByTestId("backup-pass2").fill("on-iki-karakteR");
+    await sheet.getByTestId("backup-go").click();
+    await sheet.locator(".field-error").filter({ hasText: "İki parola aynı değil." }).waitFor();
+    assert.equal(posts("yedek").length, 0, "nothing is sent before the form is right");
+    await sheet.getByTestId("backup-pass2").fill("on-iki-karakter");
+    expectedFailures = ["/api/konsol/yedek"];
+    backupReplies.push({ status: 409, body: { error: "Onarım sürüyor; bitince yeniden deneyin." } });
+    await sheet.getByTestId("backup-go").click();
+    await sheet.getByTestId("backup-error").filter({ hasText: "Onarım sürüyor; bitince yeniden deneyin." }).waitFor();
+    expectedFailures = [];
+    data.yedek = backups({ calisiyor: true, is: { durum: "calisiyor", adim: "Git verisi okunuyor (Git sunucusu duruyor)", mesaj: "", baslangic: NOW, bitis: null, dosya: "" } });
+    await sheet.getByTestId("backup-go").click();
+    await sheet.waitFor({ state: "detached" });
+    assert.deepEqual(posts("yedek"), [{ parola: "on-iki-karakter" }, { parola: "on-iki-karakter" }]);
+    await page.getByTestId("backup-stage").filter({ hasText: "Git verisi okunuyor (Git sunucusu duruyor)" }).waitFor();
+    assert(await page.getByTestId("backup-open").isDisabled(), "one run at a time");
+    // The run's end: the list is read again (every 5 s while it runs) and shows the new backup first.
+    const B2 = "obhut-yedek-20261213-0900-3.8.0.tar.zst.gpg";
+    data.yedek = backups({ is: { durum: "tamam", adim: "", mesaj: B2 + " yazıldı", baslangic: NOW, bitis: NOW + 300, dosya: B2 } });
+    data.yedek.dosyalar = [{ ad: B2, boyut: 5400000000, tarih: NOW + 300, sha256: "cd".repeat(32) }, data.yedek.dosyalar[0]];
+    await list.locator(`[data-yedek="${B2}"]`).waitFor({ timeout: 8000 });
+    await page.getByTestId("backup-stage").waitFor({ state: "detached" });
+    assert(await page.getByTestId("backup-open").isEnabled());
+    await page.context().close();
+    // A failed run is said in its words; a backup not installed locks the button.
+    data.yedek = backups({ is: { durum: "hata", adim: "", mesaj: "Yedek yarıda kaldı; yeniden alın.", baslangic: NOW, bitis: NOW + 60, dosya: "" } });
+    page = await newPage();
+    await page.goto(url("#/sistem?sekme=yedek"));
+    await page.getByTestId("backup-failed").filter({ hasText: "Son yedek alınamadı: Yedek yarıda kaldı; yeniden alın." }).waitFor();
+    data.yedek = backups({ kurulu: false, dosyalar: [] });
+    await page.reload();
+    await page.getByTestId("backup-missing").waitFor();
+    assert(await page.getByTestId("backup-open").isDisabled());
+    assert.equal(await page.getByTestId("backup-list").locator(".empty-title").innerText(), "Henüz yedek yok");
+    await page.context().close();
+    data.yedek = backups();
+
     // ================= no Görünüm: an old tab address shows Sağlık; the theme is the top bar's (yeni-ui.cjs)
     page = await newPage();
     await page.goto(url("#/sistem?sekme=gorunum"));
@@ -450,6 +516,7 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
       ["saglik", "#/sistem", "[data-testid=repair-problems]"],
       ["guncellemeler", "#/sistem?sekme=guncellemeler", "[data-testid=update-facts]"],
       ["sunucu", "#/sistem?sekme=sunucu", "[data-bilgi=root]"],
+      ["yedek", "#/sistem?sekme=yedek", "[data-testid=backup-download]"],
     ];
     const SHEETS = [["onarim-kaydi", "#/sistem?kayit=72s", "[data-testid=repair-log-text]"]];
     for (const colorScheme of ["light", "dark"]) {
@@ -490,7 +557,8 @@ const reloaded = (page) => page.evaluate(() => window.__eski !== true).catch(() 
       "Güncellemeler (Obhut's versions and builds, no application images, Yeniden denetle with ?yenile=1, the confirmation's words, a " +
       "refusal, the run's stage through islemler, an earlier run ignored, the reload after success, a failed run without reload, a failed " +
       "check, a newer build with the same version named by its build), Sunucu (the facts in order, the reboot's typed word, a refusal, the " +
-      "wait, the server going away and coming back, the reload), no Görünüm, old tab addresses, the top bar's count, the palette, keyboard " +
+      "wait, the server going away and coming back, the reload), Yedek (the backups with size and digest, the download link, the " +
+      "passphrase twice, a refusal, the run's stage, its end, a failed run, not installed), no Görünüm, old tab addresses, the top bar's count, the palette, keyboard " +
       "and focus, 1440/390/320 in light and dark. Screenshots: " + h.shots);
   } finally {
     await h.stop();

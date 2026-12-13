@@ -21,7 +21,7 @@ sys.path.insert(0, str(DATA / "panel"))
 import master_api  # noqa: E402
 
 panel = test_resources.panel
-SAMPLES = {"iface": "wg0", "name": "telefon", "kural": "r0a1b2c3d"}
+SAMPLES = {"iface": "wg0", "name": "telefon", "kural": "r0a1b2c3d", "yedek": "obhut-yedek-20261213-0300-3.8.0.tar.zst.gpg"}
 NET = "wg0\t61001\tinet\t10.8.0.1\t10.8.0.0/24\tfdcc::1\tfdcc::/112\t1.1.1.1\tEv ağı"
 PEER = "telefon\t10.8.0.2\tfdcc::2\t0\t500\t700\tvar\t1.1.1.1\t21\t1420\t1"
 
@@ -72,7 +72,7 @@ def schema_refs(value, found):
 class TableTests(unittest.TestCase):
     def test_every_route_has_its_handler_and_a_unique_name(self):
         names = [r.name for r in master_api.ROUTES]
-        self.assertEqual(len(names), 47, "generation 3 with Tüneller (DD-299) and Git (DD-301)")
+        self.assertEqual(len(names), 50, "generation 3 with Tüneller (DD-299), Git (DD-301) and Yedek (DD-306)")
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len({(r.method, r.path) for r in master_api.ROUTES}), len(names))
         for route in master_api.ROUTES:
@@ -175,7 +175,11 @@ class RouteReplyTests(Fixture):
             "INDIRME_UNIT": "master-indirme", "INDIRME_IMAGE": "registry.example/media/qbittorrent:latest",
             "INDIRME_STATE_DIR": root / "indirme", "INDIRME_TORRENT_PORT": "6881", "TUNEL_SOCKET": root / "tunel.sock",
             "GIT_UNIT": "master-git", "GIT_IMAGE": "registry.example/code/gitea:1.0.0", "GIT_STATE_DIR": root / "git",
-            "GIT_DATA_DIR": root / "git-veri"}
+            "GIT_DATA_DIR": root / "git-veri", "YEDEK_DIR": root / "yedek", "YEDEK_TUT": "2",
+            "YEDEK_UNIT": "master-yedek.service"}
+        (root / "run").mkdir(exist_ok=True)
+        (root / "yedek").mkdir()
+        (root / "yedek" / SAMPLES["yedek"]).write_bytes(b"sifreli")
         (root / "indirme").mkdir()
         (root / "indirme/imaj").write_text("registry.example/media/qbittorrent@sha256:" + "a" * 64 + "\n")
         (root / "git").mkdir()
@@ -403,12 +407,15 @@ class RouteReplyTests(Fixture):
         self.assertEqual(self.commands[-1], ["tunel", "PUT", "/rules/r0a1b2c3d", rule])
         self.answer("tunel_kural_kaldir", body={})
         self.assertEqual(self.commands[-1][:3], ["tunel", "DELETE", "/rules/r0a1b2c3d"])
+        self.assertEqual([f["ad"] for f in self.answer("yedek")["dosyalar"]], [SAMPLES["yedek"]])
+        self.assertEqual(self.answer("yedek_al", body={"parola": "on-iki-karakter"}), {"ok": True})
+        self.assertEqual(self.answer("yedek_dosya", headers={"Sec-Fetch-Site": "same-origin"}), b"sifreli")
         self.stream()
         self.assertEqual(self.covered, {r.name for r in master_api.ROUTES})
         # The starts ran as their own units, nothing else.
         self.assertEqual(sorted(c[1] for c in self.commands if c[0] == "systemd-run"),
                          ["--unit=master-guncelle.service", "--unit=master-indirme-guncelle.service", "--unit=master-onar.service",
-                          "--unit=" + panel.REBOOT_UNIT])
+                          "--unit=master-yedek.service", "--unit=" + panel.REBOOT_UNIT])
 
     def test_storage_lists_the_folders_shares_use(self):
         # DD-267: Dosyalar → Depolama reads the share registry (one policy per folder); a writable share says so.

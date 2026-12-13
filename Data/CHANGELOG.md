@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.8.0] — 2026-12-13
+
+Build v2-292: a backup and its restore (DD-306).
+
+- `sudo obhut yedek` writes one passphrase-encrypted file (gpg, AES-256) into `/var/backups/obhut`: the
+  settings, all of Gitea's data (Gitea stops for the copy and starts again), the tunnel hub's agents, tunnels
+  and certificate, and every WireGuard file. The newest two are kept.
+- `sudo obhut geri-yukle FILE` restores it on a clean install with the same local domain, re-runs the installer
+  and checks every repository (`git fsck`), Gitea's database, its LFS files and the counts. It prints what is
+  left to do by hand: the Tailscale exit-node approval, the tailnet DNS server and the public name's DNS record.
+- `sudo obhut yedek-denetle` runs the same check at any time.
+- `yedek.command` (repository root, Mac) takes a backup over SSH and downloads it into `kurulum/yedek/`, or uploads
+  one and restores it.
+- Konsol's Sistem → Yedek takes a backup (the passphrase typed twice), shows its progress in İşlemler and lists
+  the backups on the server with their size and SHA-256, each with an "İndir" link. Restoring stays on the terminal.
+- Stage 1 installs `gpg`, `gpg-agent` and `zstd`.
+
 ## [3.7.0] — 2026-12-13
 
 Build v2-291: a public name for the tunnel agents and WireGuard (DD-305).

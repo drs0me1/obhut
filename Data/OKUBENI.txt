@@ -41,6 +41,12 @@ Sunucuda (SSH ile, root):
   sudo obhut indirme durum | baslat | durdur | yeniden-baslat | torrent-ac | torrent-kapat
   sudo obhut geri-al                  onay bekleyen ayar değişikliğini geri alır
   sudo obhut genel-ad AD              tünel ajanlarının ve WireGuard'ın kullandığı genel ad (DNS)
+  sudo obhut yedek                    ayarlar, Git, tüneller ve WireGuard tek şifreli dosyada (/var/backups/obhut)
+  sudo obhut geri-yukle DOSYA         yedeği temiz kuruluma (aynı yerel alan adı) yükler ve denetler
+  sudo obhut yedek-denetle            Git depoları, veritabanı, LFS dosyaları
+  Mac'te yedek.command: 1) yedek al ve kurulum/yedek/ altına indir, 2) bir yedeği sunucuya yükle.
+  Parolayı saklayın: parolasız yedek açılmaz. Tailscale kimliği yedekte yoktur; geri yüklemeden sonra
+  exit node onayını, tailnet DNS'ini ve genel adın DNS kaydını elle güncelleyin.
   Konsol'un sayfası açılmıyorsa önce: sudo obhut durum, sonra sudo obhut onar.
   Ayrıca: sudo master-onar [--denetle].
 
@@ -56,7 +62,7 @@ Konsol (tarayıcıdan)
               (durmuşsa Başlat), ⋯ menüsünde Yeniden başlat/Durdur, sürüm, depo sayısı, imaj)
     Dosyalar  Sunucu klasörleri, Çöp kutusu, Paylaşımlar, Depolama
     Bağlantı  Tailscale (cihaz, adresler, exit node onayı), WireGuard (ağlar, cihazlar, QR), Yerel adlar
-    Sistem    Sağlık (Onarım kaydı ile), Güncellemeler, Sunucu (yeniden başlat)
+    Sistem    Sağlık (Onarım kaydı ile), Güncellemeler, Sunucu (yeniden başlat), Yedek (al ve indir)
   Kaynaklar ve sunucunun bilgileri Genel'de ve geniş ekranda yan menünün altındadır. Dikkat isteyen konuları
   üst çubuktaki sayı da açar.
   Ctrl+K (Mac'te Cmd+K) bölümleri, sekmeleri ve işlemleri arar. Tema (sistem, açık, koyu) üst çubuktadır.
@@ -102,7 +108,7 @@ WireGuard (yerleşik, kurulumdan sonra kapalı)
   7) DNS değiştir: anahtar ve IP aynı kalır; yeni QR'ı cihazda okutun (eski tüneli silin).
   8) ağı yeniden üret: seçili ağa yeni sunucu anahtarı; o ağdaki bütün peer'lar ve profiller silinir, geri
      alınamaz. onayla yazınca çalışır (büyük/küçük harf fark etmez); cihazları 2) ekle ile yeniden ekleyin.
-  Mac'te yedek tutulmaz: sunucu anahtarı ve peer listesi yalnız sunucuda yaşar.
+  Sunucu anahtarı ve peer listesi sunucuda yaşar; yedeği sudo obhut yedek (yedek.command) alır.
   Bu Mac WireGuard'a bağlıyken wireguard.command sunucuya ulaşamaz (SSH tünelden kapalı): menüyü
     kullanmadan önce Mac'te WireGuard'ı kapatın. Ağ yoksa menü sizi Konsol'a yönlendirir.
 

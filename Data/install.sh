@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-291"
+V2_VERSION="2026.12.13-v2-292"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.7.0"
+OBHUT_SURUM="3.8.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -109,6 +109,10 @@ GIT_BRIDGE=$GIT_BRIDGE
 GIT_SUBNET=$GIT_SUBNET
 GIT_WEB_PORT=$GIT_WEB_PORT
 TUNEL_UNIT=$TUNEL_UNIT
+YEDEK_DIR=$YEDEK_DIR
+YEDEK_TUT=$YEDEK_TUT
+YEDEK_UNIT=$YEDEK_UNIT
+KURULUM_DIR=$V2_ROOT
 TUNEL_PORT=$TUNEL_PORT
 TUNEL_SOCKET=$TUNEL_SOCKET
 TUNEL_LIB_DIR=$TUNEL_LIB_DIR
@@ -589,11 +593,12 @@ stage_1() {
         apt-get "${APT_OPTS[@]}" -y -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold full-upgrade
     # DD-153: yalnız temelin kullandıkları. gnupg (Caddy anahtarı artık .asc), gawk (v1'den
-    # kalma; awk sistemin mawk'ı) ve apache2-utils (ortak htpasswd hesabı kaldırıldı) yok.
+    # kalma; awk sistemin mawk'ı) ve apache2-utils (ortak htpasswd hesabı kaldırıldı) yok. gpg, gpg-agent ve
+    # zstd yedek içindir (DD-306).
     retry "apt-base" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y \
         ca-certificates curl ethtool iproute2 procps kmod \
         iptables nftables coreutils util-linux diffutils jq \
-        dnsutils unattended-upgrades python3
+        dnsutils unattended-upgrades python3 gpg gpg-agent zstd
     # Artık binary kesin var: arka uç denetimi burada zorunlu (DD-108).
     check_nft_iptables required
     # DD-208: konteyner çalışma ortamı, önerileri olmadan (buildah, criu, slirp4netns gelmez).
@@ -857,6 +862,8 @@ stage_4() {
     # DD-301: Git sunucusunun birimini yazan araç; koruma onun köprüsünü ve yayınını da okur.
     atomic_write "$SBIN_DIR/master_git.py" 0755 <"$V2_ROOT/panel/master_git.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    # DD-306: yedek ve geri yükleme (sudo obhut yedek | geri-yukle).
+    atomic_write "$SBIN_DIR/master_yedek.py" 0755 <"$V2_ROOT/panel/master_yedek.py"
     # DD-226: bir konteynerin birimi her açılışta bağlanan klasörlerini bununla sabitler.
     atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"
     atomic_write "$SBIN_DIR/master_webdav.py" 0755 <"$V2_ROOT/panel/master_webdav.py"

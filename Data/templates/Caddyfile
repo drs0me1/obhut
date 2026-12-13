@@ -20,8 +20,9 @@
 # zaman panel.<alan> görür.
 http://panel.__LOCAL_DOMAIN__ {
 	# DD-181: sayfa dosyaları ve API yanıtları sıkıştırılır (~270 KB → ~75 KB). DD-259: canlı olay
-	# akışı sıkıştırılmaz; sıkıştırıcı küçük olayları biriktirip geciktirmesin.
-	@sikistir not path /api/konsol/olaylar
+	# akışı sıkıştırılmaz; sıkıştırıcı küçük olayları biriktirip geciktirmesin. DD-306: şifreli yedek
+	# sıkışmaz; boyutu (Content-Length) tarayıcıya olduğu gibi gitsin.
+	@sikistir not path /api/konsol/olaylar /api/konsol/yedek/dosya/*
 	encode @sikistir zstd gzip
 	# Hesap ve giriş yoktur: her istek (sayfalar, Dosyalar ve tüm API) önce root arka uca sorar ve yalnız
 	# başka bir Tailscale cihazından gelen geçer (cihazı Tailscale doğrular). Sunucunun içinden gelen istek
