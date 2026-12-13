@@ -46,7 +46,9 @@ the file is the source.
   application records and no way to add another container from Konsol. The download service is a fixed
   unit that `panel/master_indirme.py` writes.
 - **The tailnet only.** Konsol, the download service's interface and WebDAV are served on the Tailscale
-  address; there are no internet names, certificates or public sites. From the internet the server admits
+  address; there are no internet names, certificates or public sites. The one exception is an optional public
+  name the operator points at the server, which tunnel agents and WireGuard devices dial instead of the WAN
+  address (**DD-305**); nothing is served under it. From the internet the server admits
   SSH, Tailscale's UDP port, the open WireGuard networks' ports and, while the operator switches it on,
   the torrent port (§5.1).
 - **No account.** Konsol has no user, password or session: every panel request must come from another
@@ -144,7 +146,7 @@ folder and the runtime folder exist.
 
 | Stage | Work |
 |---|---|
-| 0 | The gates and the domain above; the confirmation; `NESIL_FILE`; `config.env` (`LOCAL_DOMAIN`, `TIMEZONE`) |
+| 0 | The gates and the domain above; the confirmation; `NESIL_FILE`; `config.env` (`LOCAL_DOMAIN`, `TIMEZONE`, and `GENEL_AD` when set) |
 | 1 | Restart managers suspended for apt (`NEEDRESTART_SUSPEND=1`, **DD-103**); `apt-get update` that tolerates an unreachable Caddy repository on a host that has Caddy (**DD-253**); `full-upgrade` on every run; the base packages (`ca-certificates curl ethtool iproute2 procps kmod iptables nftables coreutils util-linux diffutils jq dnsutils unattended-upgrades python3`, **DD-153**); the nft check, now mandatory; `podman netavark aardvark-dns catatonit`, `wireguard-tools qrencode` and `unar` (**DD-296**) without recommends; `podman info`; the timezone; unattended-upgrades (§3.1) |
 | 2 | Tailscale's repository (suite from `os-release`, its `Release` probed first, **DD-106**), the UDP buffer floor and BBR before the package (**DD-18**, **DD-111**), the package, forwarding sysctls, the UDP GRO unit, the login with its 410 recovery, the exit-node and SSH preferences, online within `TS_ONLINE_DEADLINE_SECONDS` (§3.2) |
 | 3 | WAN and Tailscale addresses detected and `state.env` written; the user area's folders created and its ownership repaired (§3.3) |
@@ -481,7 +483,8 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   **DD-140**), profile and QR (PNG only to a non-terminal, **DD-132**). Changes reach a running interface
   with `wg syncconf`; `wg-quick@wgN` restarts only when needed (**DD-123**). A device is "Bağlı" while its
   received bytes grew within 45 s and its handshake is under three minutes old; a sampler reads every
-  network every 10 s (**DD-137**). The endpoint is `WAN_IPV4` (**DD-138**).
+  network every 10 s (**DD-137**). The endpoint is the public name when one is set (**DD-305**), else
+  `WAN_IPV4` (**DD-138**).
 - **Through the settings plan** (**DD-275**, §5.2): starting WireGuard as a whole, adding a network and
   opening one wait for the 60 s confirmation; stopping it (`master-wg durdur`: the open networks listed in
   `WG_STOPPED_FILE`, their units disabled, the firewall drops their ports, forwarding and NAT,
@@ -515,8 +518,8 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
 - Stage 6 checks `SHA256SUMS`, places the programs in `TUNEL_LIB_DIR` and runs `master-tunel.service`:
   `DynamicUser`, `CAP_NET_BIND_SERVICE` only, state in `/var/lib/master-tunel`, restarted when a program or
   the unit changed. Stage 7 needs a 404 from the agents' listener and the status from the socket.
-- The hub listens on `WAN_IPV4:TUNEL_PORT` for agents (its own certificate, which an agent pins; no public
-  name), answering only the agent connection, the install scripts and the agent programs. Management is the
+- The hub listens on `WAN_IPV4:TUNEL_PORT` for agents (its own self-signed certificate, which an agent pins),
+  answering only the agent connection, the install scripts and the agent programs. Management is the
   Unix socket `TUNEL_SOCKET` (0600 in the unit's 0700 runtime folder, no login: only root opens it). The hub
   has no web panel, password, ACME, move to another server or Docker install command; it runs no local agent,
   and it does not look up its public address. No tunnel listens on this server; the one address on it a
@@ -527,6 +530,14 @@ tests are in [folder-shares.md](folder-shares.md); the contract in short:
   takes the machine's tunnels with it) and tunnels (add, edit, switch, remove). A machine's install commands
   carry a one-time code valid for 15 minutes; its token never reaches the browser.
 - The unit carries `WAN_IPV4`; a changed address needs a re-run.
+- **The public name (DD-305).** `sudo obhut genel-ad <name>` accepts a DNS name only when its A record is
+  `WAN_IPV4`, writes it as `GENEL_AD` into `config.env` (the installer keeps it on a re-run), restarts the hub
+  and gives the stored WireGuard device profiles the name as their endpoint host (`master-wg endpoint`);
+  `--kaldir` removes it. The unit reads `config.env` as an `EnvironmentFile`: with a name, new agents' install
+  commands and environment use `wss://<name>:TUNEL_PORT`, and every agent that connects receives the name with
+  the hub's fingerprint as its fallback address (agents keep it in `hubs.json`). The certificate names no public host,
+  so the pin is what an agent checks. A server rebuilt elsewhere with the hub's `tls/` and state needs only the
+  name's DNS record changed.
 
 ### 3.13 The Git server (Gitea)
 
@@ -859,7 +870,8 @@ The server's state and recovery over SSH, as root, through Konsol's socket as th
 `durum [--json]` (version, health, the download service, the pending change; when the backend does not
 answer, the core units from systemd and a pointer to `obhut onar`), `denetle` and `onar` (`master-onar`),
 `guncelle [--evet]` (only a newer build of the same generation), `indirme durum | baslat | durdur |
-yeniden-baslat | torrent-ac | torrent-kapat` (§4.3) and `geri-al` (rolls back a pending change).
+yeniden-baslat | torrent-ac | torrent-kapat` (§4.3), `geri-al` (rolls back a pending change) and
+`genel-ad [AD | --kaldir]` (the public name, §3.12).
 
 ### 7.5 Reboot (DD-246)
 
@@ -913,7 +925,8 @@ Invariants:
 - **No unsafe container.** No privileged mode, devices, host namespaces, host networking, engine sockets,
   system-path mounts or images built on the server; no automatic image update; no container egress to the
   tailnet, private ranges or the host.
-- **No internet side** besides the tunnel hub's agent port (**DD-299**). No public names, certificates,
+- **No internet side** besides the tunnel hub's agent port (**DD-299**). No public names (except the optional
+  name agents and WireGuard devices dial, under which nothing is served, **DD-305**), certificates,
   internet sites or WAN port for Konsol, WebDAV or qBittorrent's interface; the torrent port is the one WAN
   publication, and only while switched on.
 - **No account.** No Konsol user, password, session, setup code or sign-in page; the tailnet decides.

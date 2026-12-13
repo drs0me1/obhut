@@ -157,9 +157,9 @@ not from a template.
 
 | | `config.env` (`CONFIG_FILE`) | `state.env` (`STATE_FILE`) |
 |---|---|---|
-| Holds | `LOCAL_DOMAIN`, `TIMEZONE` | Detected facts (WAN interface and addresses, Tailscale addresses, OS identity, kernel) and every runtime constant the tools read (ports, paths, chains, WireGuard defaults, the download service's keys, limits, the generation, the versions) |
-| Written by | the installer, once per run | the installer each run; `refresh-tailnet-config` (Tailscale addresses only); the settings worker (`LOCAL_DOMAIN` only, on a confirmed rename) |
-| Read by | the installer | the firewall, Caddy (`EnvironmentFile=`), every backend, worker and tool |
+| Holds | `LOCAL_DOMAIN`, `TIMEZONE`, the optional public name `GENEL_AD` (**DD-305**) | Detected facts (WAN interface and addresses, Tailscale addresses, OS identity, kernel) and every runtime constant the tools read (ports, paths, chains, WireGuard defaults, the download service's keys, limits, the generation, the versions) |
+| Written by | the installer, once per run; `obhut genel-ad` (`GENEL_AD` only) | the installer each run; `refresh-tailnet-config` (Tailscale addresses only); the settings worker (`LOCAL_DOMAIN` only, on a confirmed rename) |
+| Read by | the installer; `master-tunel` (`EnvironmentFile=`), `master-wg` and Konsol's WireGuard view (`GENEL_AD`) | the firewall, Caddy (`EnvironmentFile=`), every backend, worker and tool |
 | Secrets | none | none |
 
 `state.env` must parse in bash and in systemd: plain `KEY=value`, lists in double quotes. It holds current

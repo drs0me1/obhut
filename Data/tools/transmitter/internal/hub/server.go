@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/drs0me1/transmitter/internal/buildinfo"
+	"github.com/drs0me1/transmitter/internal/proto"
 )
 
 // Config is read from the environment by cmd/transmitter.
@@ -55,6 +57,18 @@ type Hub struct {
 
 // hubURL is the address agents dial.
 func (h *Hub) hubURL() string { return strings.TrimRight(h.cfg.PublicURL, "/") }
+
+// hubAddrs is the list a connecting agent keeps as its fallback (DD-305): the public name, when the
+// address agents dial is one, pinned by this hub's own fingerprint. The certificate is self-signed and
+// names no host, so an entry without the pin would ask for CA verification and never connect. A server
+// rebuilt elsewhere from a backup serves the same certificate, so only the name's DNS record changes.
+func (h *Hub) hubAddrs() []proto.HubAddr {
+	u, err := url.Parse(h.hubURL())
+	if err != nil || u.Hostname() == "" || net.ParseIP(u.Hostname()) != nil {
+		return nil
+	}
+	return []proto.HubAddr{{URL: h.hubURL(), Fingerprint: h.fp}}
+}
 
 // httpsURL is the hub address for install scripts (wss → https).
 func (h *Hub) httpsURL() string { return "https://" + strings.TrimPrefix(h.hubURL(), "wss://") }

@@ -125,6 +125,52 @@ class CommandTests(unittest.TestCase):
             obhut.parser().parse_args(["--state", "/tmp/state.env", "durum"])
 
 
+class PublicNameTests(unittest.TestCase):
+    """DD-305: `obhut genel-ad` writes the name into config.env only when it points at this server."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.config = self.dir / "config.env"
+        self.config.write_text("LOCAL_DOMAIN=ev\nTIMEZONE=Europe/Berlin\n")
+        self.env = {"CONFIG_FILE": str(self.config), "WAN_IPV4": "203.0.113.7", "RUNTIME_DIR": str(self.dir)}
+
+    def genel_ad(self, argv, found=("203.0.113.7",)):
+        def env(path):
+            return self.env if path == obhut.STATE else dict(
+                line.split("=", 1) for line in Path(path).read_text().splitlines() if "=" in line)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(obhut, "read_env", side_effect=env), patch.object(obhut, "Konsol"), \
+             patch.object(obhut, "resolve4", return_value=list(found)), \
+             patch.object(obhut.subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout="tunnel.example.com\t1\n", stderr="")) as systemctl, patch.object(obhut, "run_tool", return_value=0) as tool, \
+             patch.object(obhut.os, "geteuid", return_value=0), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = obhut.main(["genel-ad", *argv])
+        return code, out.getvalue() + err.getvalue(), systemctl, tool
+
+    def test_a_name_that_points_here_is_written_and_applied(self):
+        code, out, systemctl, tool = self.genel_ad(["Tunnel.Example.com."])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.config.read_text(), "LOCAL_DOMAIN=ev\nTIMEZONE=Europe/Berlin\nGENEL_AD=tunnel.example.com\n")
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        calls = [c.args[0] for c in systemctl.call_args_list]
+        self.assertEqual(calls[0], ["systemctl", "restart", "master-tunel.service"])
+        self.assertEqual(calls[1][1:], ["endpoint"])
+        self.assertIn("1 profilin uç noktası", out)
+        code, out, _, _ = self.genel_ad([])
+        self.assertIn("Genel ad: tunnel.example.com", out)
+        self.assertEqual(self.genel_ad(["--kaldir"])[0], 0)
+        self.assertEqual(self.config.read_text(), "LOCAL_DOMAIN=ev\nTIMEZONE=Europe/Berlin\n")
+
+    def test_a_name_elsewhere_or_malformed_is_refused_unchanged(self):
+        before = self.config.read_text()
+        for argv, found in ((["tunnel.example.com"], ("198.51.100.1",)), (["tunnel.example.com"], ()),
+                            (["x-.example.com"], ("203.0.113.7",)), (["localhost"], ("203.0.113.7",))):
+            code, out, systemctl, tool = self.genel_ad(argv, found)
+            self.assertEqual(code, 1, argv)
+            systemctl.assert_not_called()
+        self.assertIn("A kaydını 203.0.113.7", self.genel_ad(["tunnel.example.com"], ())[1])
+        self.assertEqual(self.config.read_text(), before)
+
+
 class SocketTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="obhut-socket-")

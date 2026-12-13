@@ -10,6 +10,8 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -69,7 +71,7 @@ func runHub(ctx context.Context) error {
 		Listen:        os.Getenv("TRANSMITTER_LISTEN"),
 		ManageSocket:  os.Getenv("TRANSMITTER_MANAGE_SOCKET"),
 		DataDir:       env("TRANSMITTER_DATA_DIR", "data"),
-		PublicURL:     os.Getenv("TRANSMITTER_PUBLIC_URL"),
+		PublicURL:     publicURL(os.Getenv("TRANSMITTER_PUBLIC_URL"), os.Getenv("GENEL_AD")),
 		ServerTargets: strings.Fields(os.Getenv("TRANSMITTER_SERVER_TARGETS")),
 		DistDir:       env("TRANSMITTER_DIST_DIR", "dist"),
 	})
@@ -77,6 +79,17 @@ func runHub(ctx context.Context) error {
 		return err
 	}
 	return h.Run(ctx)
+}
+
+// publicURL puts Obhut's public name (GENEL_AD in config.env, the unit's EnvironmentFile, DD-305) in
+// place of the address's host and keeps its port; without a name the address stays as given.
+func publicURL(addr, name string) string {
+	u, err := url.Parse(addr)
+	if name == "" || err != nil || u.Port() == "" {
+		return addr
+	}
+	u.Host = net.JoinHostPort(name, u.Port())
+	return u.String()
 }
 
 // runAgent parses the agent flags: --env loads TRANSMITTER_* from a file

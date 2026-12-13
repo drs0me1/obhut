@@ -62,6 +62,18 @@ class WireGuardError(Exception):
         self.status = status
 
 
+def public_name(env):
+    """DD-305: the operator's public name (GENEL_AD in config.env), the devices' endpoint host when set."""
+    try:
+        with open(env.get("CONFIG_FILE") or "", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("GENEL_AD="):
+                    return line.strip().partition("=")[2]
+    except OSError:
+        pass
+    return ""
+
+
 def num_or(value, default):
     return int(value) if value is not None and str(value).strip().isdigit() else default
 
@@ -480,7 +492,7 @@ class WireGuard:
         return {
             "kurulu": installed,
             "durduruldu": stopped(env),
-            "endpoint": env.get("WAN_IPV4", ""),
+            "endpoint": public_name(env) or env.get("WAN_IPV4", ""),
             "max": num_or(env["WG_NETWORKS_MAX"], 0) + 1,
             "reserved": sorted(reserved),
             "defaults": {

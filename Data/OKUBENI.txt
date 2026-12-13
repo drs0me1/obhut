@@ -40,6 +40,7 @@ Sunucuda (SSH ile, root):
   sudo obhut guncelle [--evet]        aynı nesilden yeni yapı varsa güncellemeyi başlatır
   sudo obhut indirme durum | baslat | durdur | yeniden-baslat | torrent-ac | torrent-kapat
   sudo obhut geri-al                  onay bekleyen ayar değişikliğini geri alır
+  sudo obhut genel-ad AD              tünel ajanlarının ve WireGuard'ın kullandığı genel ad (DNS)
   Konsol'un sayfası açılmıyorsa önce: sudo obhut durum, sonra sudo obhut onar.
   Ayrıca: sudo master-onar [--denetle].
 

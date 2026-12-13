@@ -23,7 +23,8 @@ image pinned by digest, **DD-295**), Files (server folders, trash, RAR extractio
 folder WebDAV (Paylaşımlar), WireGuard (installed turned off, **DD-272**) and Transmitter, the operator's
 tunnel hub, as the system service `master-tunel` (**DD-299**), and the operator's Git server, Gitea, as a
 second fixed Quadlet unit that `panel/master_git.py` writes (**DD-301**). There is no application
-engine (no Compose or Kubernetes reader, inspector or generator), no internet names or certificates, and no
+engine (no Compose or Kubernetes reader, inspector or generator), no internet names or certificates (except the optional public name that tunnel agents and WireGuard devices
+dial, **DD-305**), and no
 Konsol account: Konsol, the download interface (`indir.<domain>`) and WebDAV are served on the tailnet only,
 and Caddy's device check lets only another Tailscale device in. From the internet the server admits SSH,
 Tailscale, the tunnel hub's agent port (TCP 443, **DD-299**), the open WireGuard ports and, while the
@@ -142,7 +143,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
 | `Data/panel/master_settings.py` | The settings transaction (**DD-156**, **DD-265**, **DD-275**): plan → apply → timed confirmation → commit or rollback, in its own systemd unit under the installer's lock, with `master-settings-guard.timer`; sections `dns`, `domain`, `wireguard` (`AyarIstegi`) |
 | `Data/scripts/master-wg`, `Data/panel/master_wireguard.py`, `Data/systemd/wg-quick-master-stack.conf` | WireGuard built in (**DD-272**): the server-side tool (installed to `SBIN_DIR` in stage 4; `durdur`/`baslat`, networks wg0…wg9 in `WG_NETWORKS_FILE`, the settings worker's caller mode, **DD-275**), Konsol's typed routes under `/api/konsol/wireguard`, the `wg-quick@` drop-in. The firewall reads the networks file and `WG_STOPPED_FILE` itself |
 | `Data/panel/master-panel`, `master_api.py`, `master_olaylar.py` | Konsol's root backend (Python stdlib, root, Unix socket `PANEL_SOCKET` only, **DD-180**). It answers only the route table in `master_api.py` (request and reply shapes; `python3 panel/master_api.py openapi\|ts` generates `docs/konsol-api.json` and `tools/konsol-ui/src/api/sema.ts`) plus `/cihaz-denetle`, the device check Caddy's `forward_auth` asks before every request to `panel.` and `indir.` (204 only for another Tailscale device; there is no account or session, **DD-295**); live events (Server-Sent Events read with fetch, **DD-259**) |
-| `Data/scripts/obhut`, `Data/panel/master_obhut.py` | `sudo obhut` (**DD-268**): `durum`, `denetle`, `onar`, `guncelle`, `indirme durum\|baslat\|durdur\|yeniden-baslat\|torrent-ac\|torrent-kapat`, `geri-al`; over Konsol's socket, falling back to systemd's unit states |
+| `Data/scripts/obhut`, `Data/panel/master_obhut.py` | `sudo obhut` (**DD-268**): `durum`, `denetle`, `onar`, `guncelle`, `indirme durum\|baslat\|durdur\|yeniden-baslat\|torrent-ac\|torrent-kapat`, `geri-al`, `genel-ad` (the public name, **DD-305**); over Konsol's socket, falling back to systemd's unit states |
 | `Data/scripts/master-onar`, `Data/panel/master_onar.py` | Check and repair (**DD-239**, **DD-241**): 21 fixed steps that put the installer's own settings back; Konsol's Sistem → Sağlık runs it as `ONARIM_UNIT`, `master-duvar-denetim.timer` runs `--duvar` hourly |
 | `Data/scripts/master-guncelle`, `Data/panel/master_update.py` | Konsol's "Güncelle" (**DD-233**): the GitHub check (only builds of the same generation, **DD-272**) and the pinned re-run as `GUNCELLEME_UNIT` |
 | `Data/files-panel/master-files-panel` | Built-in Files backend (`master-files-panel`, loopback `FILES_PANEL_PORT`, downloads uid, no password; trash in `.cop`) behind Dosyalar' Sunucu klasörleri and Çöp kutusu; the RAR job (**DD-296**: "Buraya çıkar", `lsar` lists and refuses encrypted, unreadable or oversized archives, `unar` extracts in the background into a hidden `.cikar-` folder under the file size limit, one job at a time, `GET`/`POST /api/extract`). Its unit is rendered straight into `UNIT_DIR` (**DD-272**) |
@@ -192,7 +193,7 @@ The installer is destructive: firewall, systemd, network state. Treat every chan
   names a password (**DD-251**). Its only WAN publication is the torrent port, closed after install and
   opened or closed in İndirme at once (no timed confirmation); the container guard lets in exactly that
   DNAT and drops WAN connections DNAT'd to any other container (**DD-294**).
-- Tailnet only, except the tunnel hub's agent port (**DD-299**): there are no internet names, certificates, public sites or WAN sharing. Konsol, the
+- Tailnet only, except the tunnel hub's agent port (**DD-299**): there are no internet names, certificates, public sites or WAN sharing, except the optional public name agents and WireGuard devices dial (`obhut genel-ad`, **DD-305**). Konsol, the
   download interface and WebDAV are served on the Tailscale address; Konsol has no account, and Caddy's
   device check admits only another Tailscale device. The firewall is fixed (no operator rules). The
   settings plan covers DNS, the local domain and WireGuard's actions: WireGuard's openings wait for the

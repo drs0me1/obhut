@@ -55,7 +55,8 @@ generation 2 included, must be reinstalled from scratch.
 
 - No other applications: there is no app store, catalogue or Compose file; qBittorrent is the one
   container.
-- No public names, certificates or sharing over the internet; no port forwarding through your router
+- No public names (except an optional name for the tunnel agents and WireGuard devices), certificates or
+  sharing over the internet; no port forwarding through your router
   (qBittorrent's UPnP is off).
 - No accounts in Konsol; your tailnet's access rules decide who manages the server.
 - No Docker, no automatic image updates, no self-healing loop: repair runs when you ask for it.

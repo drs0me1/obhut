@@ -11,17 +11,23 @@ says how to repair.
     sudo obhut guncelle [--evet]
     sudo obhut indirme durum | baslat | durdur | yeniden-baslat | torrent-ac | torrent-kapat
     sudo obhut geri-al
+    sudo obhut genel-ad [AD | --kaldir]
 
 Python standard library only; operator text is Turkish.
 """
 import argparse
+import contextlib
+import fcntl
 import http.client
 import json
 import os
+import re
 import shlex
 import socket
 import subprocess
 import sys
+import tempfile
+import time
 
 STATE = "/etc/master-stack/state.env"
 SBIN = os.path.dirname(os.path.realpath(__file__))
@@ -211,6 +217,77 @@ def cmd_geri_al(konsol, args):
     return 0
 
 
+# DD-305: a public DNS name of the server, letters, digits and hyphens in at least two labels.
+PUBLIC_NAME = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$")
+
+
+def resolve4(name):
+    try:
+        return sorted({info[4][0] for info in socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_STREAM)})
+    except OSError:
+        return []
+
+
+def write_config(path, name):
+    """config.env with GENEL_AD replaced (or removed); the installer's other keys stay as they are."""
+    with open(path, encoding="utf-8") as fh:
+        lines = [line for line in fh.read().splitlines() if not line.startswith("GENEL_AD=")]
+    if name:
+        lines.append("GENEL_AD=%s" % name)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".config-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def cmd_genel_ad(konsol, args):
+    """DD-305: the name tunnel agents and WireGuard devices use instead of the WAN address."""
+    env = read_env(STATE)
+    config, wan = env.get("CONFIG_FILE", ""), env.get("WAN_IPV4", "")
+    current = read_env(config).get("GENEL_AD", "") if config and os.path.exists(config) else ""
+    if not args.ad and not args.kaldir:
+        print("Genel ad: %s" % (current or "yok (ajanlar ve WireGuard genel IP'yi kullanıyor)"))
+        return 0
+    name = "" if args.kaldir else args.ad.strip().lower().rstrip(".")
+    if name:
+        if not PUBLIC_NAME.match(name):
+            raise ObhutError("Geçersiz ad: %s (ör. tunel.example.com)." % args.ad)
+        found = resolve4(name)
+        if wan not in found:
+            raise ObhutError("%s bu sunucunun genel IPv4 adresini göstermiyor (%s). DNS'te A kaydını %s yapın; "
+                             "proxy kapalı olmalı." % (name, ", ".join(found) or "kayıt yok", wan))
+    if not config or not os.path.exists(config):
+        raise ObhutError("config.env bulunamadı (%s); kurulumu yeniden çalıştırın." % (config or "state.env'de yok"))
+    if name == current:
+        print("Genel ad zaten %s." % (name or "yok"))
+        return 0
+    with open(os.path.join(env.get("RUNTIME_DIR", "/run/master-stack"), "install.lock"), "a") as lock:
+        for _ in range(20):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.5)
+        else:
+            raise ObhutError("Kurulum ya da başka bir işlem sürüyor; biraz sonra yeniden deneyin.")
+        write_config(config, name)
+    subprocess.run(["systemctl", "restart", env.get("TUNEL_UNIT", "master-tunel") + ".service"], check=False, timeout=60)
+    print("Genel ad: %s. Tünel merkezi yeniden başladı; bağlanan her ajan bu adı yedek adres olarak alır."
+          % (name or "kaldırıldı, genel IP kullanılıyor"))
+    wg = subprocess.run([os.path.join(SBIN, "master-wg"), "endpoint"], capture_output=True, text=True, timeout=60)
+    if wg.returncode != 0:
+        raise ObhutError("WireGuard profilleri güncellenemedi: %s" % (wg.stderr.strip() or "master-wg %d" % wg.returncode))
+    count = wg.stdout.strip().rpartition("\t")[2] or "0"
+    print("WireGuard: sunucudaki %s profilin uç noktası güncellendi; cihazlara profili yeniden verin." % count)
+    return 0
+
+
 def parser():
     p = argparse.ArgumentParser(prog="obhut", description="Sunucunun durumu ve kurtarma (root).")
     sub = p.add_subparsers(dest="komut", required=True, metavar="komut")
@@ -226,6 +303,10 @@ def parser():
     s.add_argument("eylem", choices=("durum", "baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat"))
     s.set_defaults(run=cmd_indirme)
     sub.add_parser("geri-al", help="onay bekleyen ayar değişikliğini geri alır").set_defaults(run=cmd_geri_al)
+    s = sub.add_parser("genel-ad", help="tünel ajanlarının ve WireGuard'ın kullandığı genel ad (DNS)")
+    s.add_argument("ad", nargs="?", help="ör. tunel.example.com; boş: geçerli adı gösterir")
+    s.add_argument("--kaldir", action="store_true", help="adı kaldırır; genel IP kullanılır")
+    s.set_defaults(run=cmd_genel_ad)
     return p
 
 

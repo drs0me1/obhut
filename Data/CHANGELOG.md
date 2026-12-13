@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.7.0] — 2026-12-13
+
+Build v2-291: a public name for the tunnel agents and WireGuard (DD-305).
+
+- `sudo obhut genel-ad tunnel.example.com` sets a DNS name that points at the server. New agents' install
+  commands use it, every connected agent receives it as its fallback address, and WireGuard profiles get it as
+  their endpoint. Moving the server then needs only the name's DNS record changed. `--kaldir` removes it.
+
 ## [3.6.1] — 2026-12-13
 
 Build v2-290: a quieter share recovery timer (DD-304).

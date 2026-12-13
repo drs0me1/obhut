@@ -73,6 +73,12 @@ func (h *Hub) serveControl(ac *AgentConn, s *proto.Stream, hello proto.Msg) {
 		ac.sess.Close()
 		return
 	}
+	if addrs := h.hubAddrs(); len(addrs) > 0 {
+		if err := s.Send(proto.Msg{T: proto.THubAddrs, HubAddrs: addrs}); err != nil {
+			ac.sess.Close()
+			return
+		}
+	}
 	for {
 		var m proto.Msg
 		if err := s.Recv(&m); err != nil {
@@ -92,6 +98,8 @@ func (h *Hub) serveControl(ac *AgentConn, s *proto.Stream, hello proto.Msg) {
 				ac.scanWait = nil
 			}
 			ac.mu.Unlock()
+		case proto.THubAddrsOK:
+			log.Printf("ajan adres listesini aldı: %s", ac.Name)
 		case proto.TProbeResult:
 			h.recordProbe(ac, m)
 		case proto.TRuleError:

@@ -66,7 +66,7 @@ die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$STATE_FILE"
 # DD-271: WireGuard'ın anahtarları tabanın defaults.env'indedir; kurulum state.env'e yazar. Uç nokta
-# state'teki WAN_IPV4'tür.
+# config.env'deki genel addır (GENEL_AD, DD-305); ad yoksa state'teki WAN_IPV4.
 : "${V2_VERSION:?}"
 : "${WG_CONF_DIR:?}"
 : "${WG_NETWORKS_FILE:?}"
@@ -77,6 +77,12 @@ source "$STATE_FILE"
 : "${WAN_IPV4:?}"
 : "${WG_CLIENT_ALLOWED_IPS:?}"
 : "${RUNTIME_DIR:?}"
+
+GENEL_AD=""
+if [[ -r "${CONFIG_FILE:-}" ]]; then
+    GENEL_AD="$(awk -F= '$1 == "GENEL_AD" {print $2; exit}' "$CONFIG_FILE")"
+fi
+ENDPOINT_HOST="${GENEL_AD:-$WAN_IPV4}"
 
 KEY_RE='^[A-Za-z0-9+/]{43}=$'
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'
@@ -493,7 +499,7 @@ PublicKey = ${spub}
 PresharedKey = ${psk}
 AllowedIPs = ${WG_CLIENT_ALLOWED_IPS}
 PersistentKeepalive = ${keepalive}
-Endpoint = ${WAN_IPV4}:${WG_PUBLIC_PORT}"
+Endpoint = ${ENDPOINT_HOST}:${WG_PUBLIC_PORT}"
     content="$(cat -- "$WG_CONF_FILE")
 
 # peer: ${name}
@@ -783,6 +789,24 @@ PrivateKey = ${priv}"
     printf '%s\t%s\n' "$peers" "$n"
 }
 
+# DD-305: the server's public name changed (`obhut genel-ad`): every stored device profile gets it as
+# its endpoint host, keeping its port. A device keeps the profile it imported until it is given again.
+cmd_endpoint() {
+    local profile tmp n=0
+    take_lock
+    for profile in "$BASE_CLIENTS_DIR"-wg[0-9]/*.conf; do
+        [[ -f "$profile" ]] || continue
+        grep -q '^Endpoint = ' "$profile" || continue
+        tmp="$(mktemp "${profile%/*}/.peer-XXXXXX")"
+        awk -v host="$ENDPOINT_HOST" 'index($0, "Endpoint = ") == 1 {n = split($0, p, ":"); print "Endpoint = " host ":" p[n]; next} {print}' \
+            "$profile" >"$tmp"
+        chmod 0600 "$tmp"
+        mv -f -- "$tmp" "$profile"
+        n=$((n + 1))
+    done
+    printf '%s\t%d\n' "$ENDPOINT_HOST" "$n"
+}
+
 cmd_profile() {
     valid_name "$1"
     [[ -f "$WG_CLIENTS_DIR/$1.conf" ]] || die "'$1' için sunucuda profil yok"
@@ -821,7 +845,7 @@ yazilabilir() {
         die "$BASE_CONF_DIR bu işlem için salt okunur görünüyor. Konsol arka ucunu yeniden başlatın (sudo systemctl restart master-panel) ya da kurulumu yeniden çalıştırın"
 }
 case "${1:-}" in
-    net-add|net-remove|add|remove|dns|keepalive|peer|net|net-settings|reset|durdur|baslat) yazilabilir ;;
+    net-add|net-remove|add|remove|dns|keepalive|peer|net|net-settings|reset|durdur|baslat|endpoint) yazilabilir ;;
 esac
 
 case "${1:-}" in
@@ -836,6 +860,7 @@ case "${1:-}" in
     add) [[ "$#" -eq 5 ]] || die "kullanım: master-wg add AD DNS KEEPALIVE MTU"; cmd_add "$2" "$3" "$4" "$5" ;;
     remove) [[ "$#" -eq 2 ]] || die "kullanım: master-wg remove AD"; cmd_remove "$2" ;;
     profile) [[ "$#" -eq 2 ]] || die "kullanım: master-wg profile AD"; cmd_profile "$2" ;;
+    endpoint) [[ "$#" -eq 1 ]] || die "kullanım: master-wg endpoint"; cmd_endpoint ;;
     qr) [[ "$#" -eq 2 ]] || die "kullanım: master-wg qr AD"; cmd_qr "$2" ;;
     png) [[ "$#" -eq 2 ]] || die "kullanım: master-wg png AD"; cmd_png "$2" ;;
     dns) [[ "$#" -eq 3 ]] || die "kullanım: master-wg dns AD DNS"; cmd_dns "$2" "$3" ;;
@@ -847,5 +872,5 @@ case "${1:-}" in
     reset) [[ "$#" -le 2 ]] || die "kullanım: master-wg reset --onay"; cmd_reset "${2:-}" ;;
     durdur) [[ "$#" -eq 1 && -z "$WG_INTERFACE" ]] || die "kullanım: master-wg durdur"; cmd_durdur ;;
     baslat) [[ "$#" -eq 1 && -z "$WG_INTERFACE" ]] || die "kullanım: master-wg baslat"; cmd_baslat ;;
-    *) die "kullanım: master-wg [--if wgN] version|list|info|add|remove|profile|qr|png|dns|keepalive|peer|reset|nets|net|net-add|net-remove|net-settings|durdur|baslat" ;;
+    *) die "kullanım: master-wg [--if wgN] version|list|info|add|remove|profile|endpoint|qr|png|dns|keepalive|peer|reset|nets|net|net-add|net-remove|net-settings|durdur|baslat" ;;
 esac

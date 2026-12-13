@@ -62,6 +62,17 @@ class Fixture(unittest.TestCase):
         return [c.args[0] for c in run.call_args_list if verb is None or verb in c.args[0]]
 
 
+class PublicNameTests(unittest.TestCase):
+    def test_the_view_shows_the_public_name_as_the_endpoint_when_one_is_set(self):
+        # DD-305: config.env's GENEL_AD is the devices' endpoint host; without it, the WAN address.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.env"
+            self.assertEqual(master_wireguard.public_name({"CONFIG_FILE": str(config)}), "")
+            config.write_text("LOCAL_DOMAIN=ev\nGENEL_AD=tunnel.example.com\n")
+            self.assertEqual(master_wireguard.public_name({"CONFIG_FILE": str(config)}), "tunnel.example.com")
+        self.assertEqual(master_wireguard.public_name({}), "")
+
+
 class RouteTests(Fixture):
     """Every WireGuard route is in the table, keeps the old path after the base, and answers its shape."""
 

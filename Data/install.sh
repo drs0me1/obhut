@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-290"
+V2_VERSION="2026.12.13-v2-291"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.6.1"
+OBHUT_SURUM="3.7.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -178,7 +178,8 @@ detect_os_change() {
 write_config() {
     atomic_write "$CONFIG_FILE" 0600 <<EOF
 LOCAL_DOMAIN=$LOCAL_DOMAIN
-TIMEZONE=$TIMEZONE
+TIMEZONE=$TIMEZONE${GENEL_AD:+
+GENEL_AD=$GENEL_AD}
 EOF
 }
 
@@ -425,6 +426,7 @@ stage_0() {
         die "Konsol'da bekleyen ayar işlemi var; Konsol'un üstündeki şeritte onaylayın veya geri alın (geri alma takıldıysa: Yeniden dene ya da Bırak)"
 
     LOCAL_DOMAIN=""
+    GENEL_AD=""  # DD-305: the server's public name, set only by `obhut genel-ad`; a re-run keeps it
     if [[ -r "$CONFIG_FILE" ]]; then
         # shellcheck source=/dev/null
         source "$CONFIG_FILE"
@@ -1331,7 +1333,8 @@ ensure_tunel() {
         TUNEL_LIB_DIR="$TUNEL_LIB_DIR" \
         GIT_WEB_PORT="$GIT_WEB_PORT" \
         TUNEL_ARCH="$arch" \
-        WAN_IPV4="$WAN_IPV4"
+        WAN_IPV4="$WAN_IPV4" \
+        CONFIG_FILE="$CONFIG_FILE"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
     systemctl daemon-reload
     systemctl enable --quiet "$TUNEL_UNIT.service"

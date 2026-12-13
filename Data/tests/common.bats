@@ -237,9 +237,11 @@ EOF
     [ -z "$WAN_IPV6" ]
     # Both are written to state.env; the endpoint is the detected IPv4; no literal address remains.
     awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx 'WAN_IPV6=\$WAN_IPV6'
-    # DD-272: no WireGuard endpoint key anywhere in the base; master-wg uses the detected WAN_IPV4.
+    # DD-272: no WireGuard endpoint key anywhere in the base; master-wg uses the detected WAN_IPV4 unless the
+    # operator set a public name (DD-305).
     run ! grep -q 'WG_ENDPOINT_HOST' "$V2_ROOT/install.sh" "$V2_ROOT/config/defaults.env" "$V2_ROOT/panel/master-panel"
-    grep -q 'Endpoint = ${WAN_IPV4}:${WG_PUBLIC_PORT}' "$V2_ROOT/scripts/master-wg"
+    grep -qF 'ENDPOINT_HOST="${GENEL_AD:-$WAN_IPV4}"' "$V2_ROOT/scripts/master-wg"
+    grep -qF 'Endpoint = ${ENDPOINT_HOST}:${WG_PUBLIC_PORT}' "$V2_ROOT/scripts/master-wg"
     run grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}' "$V2_ROOT/install.sh" "$V2_ROOT/scripts/master-wg" \
         "$V2_ROOT/panel/master-panel" "$V2_ROOT/config/defaults.env"
     # DNS provider prefixes (DD-140 presets) and the bridge networks of the download service (DD-295) and the
@@ -3383,7 +3385,7 @@ master_wg() {
     run master_wg list
     chmod 0755 "$wgd"
     [ "$status" -eq 0 ]   # reading still works
-    grep -qF 'net-add|net-remove|add|remove|dns|keepalive|peer|net|net-settings|reset|durdur|baslat) yazilabilir ;;' "$V2_ROOT/scripts/master-wg"
+    grep -qF 'net-add|net-remove|add|remove|dns|keepalive|peer|net|net-settings|reset|durdur|baslat|endpoint) yazilabilir ;;' "$V2_ROOT/scripts/master-wg"
 }
 
 @test "master-wg adds a peer generated on the server, applies it live and keeps the profile root-side" {
@@ -3430,6 +3432,16 @@ master_wg() {
     [ "${lines[1]}" = $'ipad\t10.8.0.3\t1789000000\t500\t900\tvar' ]
     run master_wg version
     [ "$output" = 2026.08.06-v2-test ]
+    # DD-305: a public name in config.env becomes every stored profile's endpoint host; the port stays.
+    printf 'LOCAL_DOMAIN=ev\nGENEL_AD=tunnel.example.com\n' >"$TMP/config.env"
+    printf 'CONFIG_FILE=%s\n' "$TMP/config.env" >>"$TMP/state.env"
+    run master_wg endpoint
+    [ "$status" -eq 0 ]
+    [ "$output" = $'tunnel.example.com\t2' ]
+    grep -qx 'Endpoint = tunnel.example.com:61001' "$profile"
+    [ "$(stat_field %a %Lp "$profile")" = 600 ]
+    run master_wg add ipod 1.1.1.1 0 1420
+    grep -qx 'Endpoint = tunnel.example.com:61001' "$TMP/etc/wireguard/clients-wg0/ipod.conf"
 }
 
 @test "master-wg rejects bad input and duplicates before touching anything" {
@@ -4450,6 +4462,10 @@ EOF
     [ "$status" -ne 0 ]
     grep -qx 'DynamicUser=yes' "$unit"
     grep -qx 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE' "$unit"
+    # DD-305: the operator's public name comes from config.env at start; a re-run writes it back.
+    grep -qx 'EnvironmentFile=-__CONFIG_FILE__' "$unit"
+    awk '/^ensure_tunel\(\)/,/^}$/' "$install" | grep -qF 'CONFIG_FILE="$CONFIG_FILE"'
+    awk '/^write_config\(\)/,/^}$/' "$install" | grep -qF 'GENEL_AD=$GENEL_AD}'
 }
 
 @test "Konsol's build matches its sources, stays inside the CSP and is installed whole at the root (DD-259, DD-267)" {

@@ -14,6 +14,8 @@ RuntimeDirectoryMode=0700
 # Ajanlar yalnız WAN IPv4'ün TUNEL_PORT'una bağlanır; yönetim yalnız Unix soketinde (0600, root okur).
 Environment=TRANSMITTER_LISTEN=__WAN_IPV4__:__TUNEL_PORT__
 Environment=TRANSMITTER_PUBLIC_URL=wss://__WAN_IPV4__:__TUNEL_PORT__
+# DD-305: config.env'deki GENEL_AD (varsa) ajanlara verilen adreste IP'nin yerini alır.
+EnvironmentFile=-__CONFIG_FILE__
 Environment=TRANSMITTER_MANAGE_SOCKET=__TUNEL_SOCKET__
 Environment=TRANSMITTER_DATA_DIR=/var/lib/__TUNEL_UNIT__
 Environment=TRANSMITTER_DIST_DIR=__TUNEL_LIB_DIR__

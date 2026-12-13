@@ -31,6 +31,22 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-305: An optional public name for the tunnel agents and WireGuard (v2-291, 3.7.0)
+
+- **Why:** a backup is only useful if the restored server can be reached. Agents dial `wss://WAN_IPV4:443` and
+  WireGuard profiles carry `Endpoint = WAN_IPV4`; a server rebuilt on another address would strand every agent
+  and device. The operator has a domain and asked to use it.
+- **What:** `sudo obhut genel-ad <name>` (refused unless the name's A record is `WAN_IPV4`) writes `GENEL_AD` into
+  `config.env`. The hub's unit reads `config.env` as an `EnvironmentFile` and puts the name in place of the
+  address's host; the listener stays on `WAN_IPV4`. On every agent's hello the hub sends the name with its own
+  fingerprint as a `hub_addrs` list, which agents already keep in `hubs.json` and fall back to. `master-wg` uses
+  the name as the endpoint host and `master-wg endpoint` rewrites the stored device profiles.
+- **The pin matters:** the hub's certificate is self-signed and names no public host. An entry without the fingerprint
+  would ask the agent for CA verification and never connect, so the hub always sends `h.fp` with the name.
+- **Not doing:** the stored address list, its API and the migration flow DD-300 removed; a Konsol screen for the
+  name (it is set once, over SSH); certificates or anything served under the name.
+- **Amends:** DD-300 (the hub sends one fallback address again) and the contract's "no internet names" line.
+
 ### DD-304: The share recovery timer starts a process only when there is something to finish (v2-290, 3.6.1)
 
 - **Why:** a look at the live server's load (2026-12-13) found `master-share-network` starting Python every 31 s
@@ -148,6 +164,8 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   tunnel reach loopback services that have no login), so no tunnel listens on or reaches the server itself.
 - **Amended by DD-301 (3.4.0):** one address on the server, the Git server's, is a tunnel target through the
   hub's built-in `obhut`; nothing else on the server is.
+- **Amended by DD-305 (3.7.0):** the hub sends agents its public name, pinned by its fingerprint, as their
+  fallback address when the operator set one.
 
 ### DD-299: Transmitter, the tunnel hub, is built in as a system service on one WAN TCP port (v2-285, 3.2.0)
 
