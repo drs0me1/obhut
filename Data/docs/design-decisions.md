@@ -31,6 +31,31 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-309: Konsol's larger panels open as centred windows; share cards are one block (v2-297, 3.12.0)
+
+- **Why:** the operator found the panels sliding in from the screen's edge and the nested boxes of a share card out
+  of place (2026-12-13).
+- **What:** `Modal`'s `sheet` variant keeps its name and its wider body but sits in the middle like the dialog
+  (560 px; the editor up to 1080 px and nearly the full height); on a phone both still rise from the bottom. A share
+  card puts the switch in its head and the account, permission and duration in one row, with no inner bordered box;
+  an active share has a green edge. The folder picker's styles, lost when generation 3 removed `uygulama.css`, are
+  back in `paylasim.css`.
+- **Amends:** DD-258 (goal 5's side sheet).
+
+### DD-308: İndirme reads qBittorrent's own transfer figures; the sidebar's server card goes (v2-297, 3.12.0)
+
+- **Why:** the operator wanted İndirme's speeds close to live and the same numbers qBittorrent shows, with the
+  totals in the tiles and no explanatory lines (2026-12-13). The bridge's counters gave an average over the 10 s
+  between two reads and totals since the service started, which qBittorrent's interface never shows.
+- **What:** `master_indirme.transfer` asks qBittorrent's `/api/v2/transfer/info` on `127.0.0.1:INDIRME_WEB_PORT`,
+  as Caddy does (the bridge's subnet needs no login, seeded since DD-295), with a 2 s timeout, no proxy and
+  `Host: 127.0.0.1` (qBittorrent answers 401 to a Host that names a port other than its own); the speeds and the session's downloaded and uploaded bytes become `kullanim`'s `indirme_hizi`, `yukleme_hizi`,
+  `alinan`, `gonderilen` (null when qBittorrent does not answer). The CPU share still comes from two cgroup reads;
+  the bridge's counters are no longer read. The page reads every 2 s while visible.
+- **Sidebar:** the server card (DD-286) is removed: its Tailscale line wrapped badly with the addresses, and Genel's
+  Sunucu card and Bağlantı → Tailscale carry the same facts. The resources card stays at the foot.
+- **Amends:** DD-286, DD-295 (İndirme's figures).
+
 ### DD-307: `wireguard.command` is retired; Konsol manages WireGuard (v2-295, 3.11.0)
 
 - **Why:** the operator no longer uses the Mac's WireGuard menu over SSH (2026-12-13). Konsol's Bağlantı → WireGuard
@@ -383,6 +408,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   address changes keeps the port closed until the installer runs again.
 - **Verification:** unit tests (`test_indirme.py`, `test_container_network.py`, `test_api.py`) and bats; the
   clean install on the test host is phase 5 of the plan.
+- **Note (DD-308, 2026-12-13):** İndirme's speeds and totals are qBittorrent's own (`/api/v2/transfer/info`), read every 2 s.
 
 ### DD-294: Podman, live and fully managed; every published port behind the guard (v2-282, 2.2.0)
 
@@ -559,6 +585,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
 - **Tests:** the cards' order, no summary, the sidebar's facts.
 - **Generation 3 (DD-295, 2026-12-11):** Genel Bakış is gone (nesil-3.md section 5) and İndirme is the first
   page; whether the sidebar keeps its resources and server cards is the interface's phase 3.
+- **Note (DD-308, 2026-12-13):** the server card is removed; the resources card stays at the sidebar's foot.
 
 ### DD-285: Uyarılar is a page behind the top bar's count; Genel Bakış carries no Dikkat card (v2-273)
 
@@ -1435,6 +1462,7 @@ live entries that still mention them end with a "Generation 3 (DD-295)" note.
   stream and the dry-run plan hold (`rebuild.md` 4.5).
 - **Generation 3 (DD-295, 2026-12-11):** Konsol keeps the Vue 3 + TypeScript build, rewritten for four
   sections (İndirme, Dosyalar, VPN, Sistem; nesil-3.md 4.2); the exposure read model is gone.
+- **Note (DD-309, 2026-12-13):** the sheet opens as a centred window; on a phone it still rises from the bottom.
 
 ### DD-257: Security and stability review after Gezgin (v2-241)
 

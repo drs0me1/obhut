@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.12.0] — 2026-12-13
+
+Build v2-297: İndirme shows qBittorrent's own figures; the sidebar keeps only the resources (DD-308); windows open in
+the middle and share cards are tidier (DD-309).
+
+- Servisler → İndirme reads every 2 seconds. The speed tiles show qBittorrent's own download and upload speeds,
+  each with what this session has downloaded or uploaded (the numbers its status bar shows), instead of an average
+  of the bridge's counters over the last ten seconds. The address and explanatory lines under the cards are gone.
+- The sidebar's server card (the Tailscale connection, system, uptime, addresses and version) is removed; Genel and
+  Bağlantı show the same, and the resources card sits at the sidebar's foot.
+- The panels that slid in from the right (moving and sharing, the editor, plans, the public name) open as windows in
+  the middle of the screen; on a phone they still rise from the bottom.
+- A share card is one block: the switch beside the state, then the account, permission and duration on one row, the
+  address with Infuse's fields on a quiet line under it. The folder picker in the share's window has its layout back.
+- A re-run now restarts Konsol's backend when only the download service's, the Git server's, the backup's or the bind
+  anchor's module changed; before, the backend kept running the old code until its next restart.
+
 ## [3.11.1] — 2026-12-13
 
 Build v2-296: a clean-up without new behaviour.

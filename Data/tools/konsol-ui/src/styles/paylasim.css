@@ -30,18 +30,6 @@
   min-width: 0;
 }
 
-.share-infuse dt {
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.share-infuse dd {
-  margin: 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
 /* ---- a share */
 .share-list {
   display: flex;
@@ -80,20 +68,17 @@
   flex-wrap: wrap;
 }
 
-.share-account {
+.share-sub {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
-.share-account-user {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
+/* An active share: a thin green edge on the left, the state pill says the rest. */
+.share-card-on {
+  box-shadow: inset 3px 0 0 var(--ok);
 }
 
 .share-conn {
@@ -101,45 +86,36 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-muted);
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
 }
 
-.share-conn-on {
-  border-color: var(--ok);
+.share-fields,
+.share-conn-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px 12px;
+  align-items: end;
 }
 
-.share-conn-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.share-conn-title {
+/* The account looks like the fields beside it, read-only. */
+.share-user {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 4px 0 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+  background: var(--surface-muted);
+  font-size: 14px;
 }
 
-.share-conn-title .icon {
-  color: var(--muted);
-}
-
-.share-conn-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-}
-
-.share-conn-controls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+.share-user > .mono,
+.share-address > .mono {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .share-address {
@@ -147,34 +123,127 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 6px 6px 6px 12px;
+  padding: 4px 4px 4px 14px;
   border: 1px solid var(--line-soft);
   border-radius: var(--r-md);
-  background: var(--surface);
+  background: var(--surface-muted);
+  font-size: 13.5px;
 }
 
-.share-address > .mono {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
+/* What Infuse asks for, on one quiet line under the address. */
 .share-infuse {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin: 0;
+  font-size: 13px;
 }
 
 .share-infuse > div {
   display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.share-infuse dt {
+  color: var(--muted);
+}
+
+.share-infuse dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the folder picker in the share's window */
+.folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.folder-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.folder-pick .input {
+  flex: 1 1 180px;
+  min-width: 0;
+  background: var(--surface-muted);
+}
+
+.folder-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-muted);
+}
+
+.folder-here {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-where {
+  flex: 1 1 140px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.folder-where:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-soft);
+}
+
+.folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.folder-text {
+  display: flex;
+  flex: 1 1 160px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-/* The path is the long one (/s/<24 hex digits>/): a row of its own. */
-.share-infuse > div:last-child {
-  grid-column: 1 / -1;
+.folder-acts {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.folder-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.flip {
+  transform: scaleX(-1);
 }
 
 /* ---- the sheet */

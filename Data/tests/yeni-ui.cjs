@@ -137,9 +137,7 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await chip.innerText(), "1 konu");
     assert.match(await chip.getAttribute("class"), /chip-danger/);
     assert.equal(await chip.getAttribute("href"), "#/sistem", "the count opens Sistem → Sağlık");
-    assert.equal(await page.getByTestId("tailscale").innerText(), "Tailscale bağlı");
-    assert.match(await page.getByTestId("tailscale").getAttribute("class"), /is-ok/);
-    assert.equal(await page.getByTestId("version").innerText(), "Obhut 3.0.0 · güncel");
+    assert.equal(await page.locator(".sidebar").getByTestId("server").count(), 0, "the sidebar has no server card");
     assert.equal(await page.locator(".pending").count(), 0);
     assert.deepEqual(await h.styleAttributes(page), [], "no style attributes");
     // DD-268: installable as an app; the manifest opens Genel, its icons answer, nothing registers a service worker.
@@ -233,10 +231,11 @@ const focused = (page) => page.evaluate(() => {
       if (await more.getAttribute("aria-expanded") !== "true") await more.click();
       await menu.locator(`[data-eylem="${eylem}"]`).click();
     };
-    assert.equal(await page.getByTestId("indirme-address").innerText(), "http://indir.ev");
-    // The container's use as figure tiles: the speed both ways, CPU as a share of the whole server, memory; the totals.
+    // The service's use as figure tiles: qBittorrent's speeds with the session's totals, CPU as a share of the whole
+    // server, memory; no address or explanatory lines under them.
     assert.deepEqual(await page.getByTestId("indirme-kullanim").locator(".metric-value").allInnerTexts(), ["4 MB/sn", "300 KB/sn", "%3,3", "191 MB"]);
-    assert.equal(await page.getByTestId("kullanim-toplam").innerText(), "Servis açıldığından beri: indirilen 5,5 GB · yüklenen 812 MB");
+    assert.deepEqual((await page.getByTestId("indirme-kullanim").locator(".metric-note").allInnerTexts()).slice(0, 2), ["toplam 5,5 GB", "toplam 812 MB"]);
+    assert.equal(await page.getByTestId("indirme-service").locator(".meter-note").count(), 0);
     assert.equal(await page.getByTestId("torrent-switch").getAttribute("aria-checked"), "false");
     assert.equal(await page.getByTestId("torrent-state").innerText(), "Port 6881 kapalı; indirmeler sürer, ama gelen bağlantı olmaz.");
     assert.equal(await page.getByTestId("image-channel").innerText(), `${IMAGE}:latest`);
@@ -294,10 +293,10 @@ const focused = (page) => page.evaluate(() => {
     await pill.filter({ hasText: "Çalışıyor" }).waitFor();
     await serviceError.waitFor({ state: "detached" });
     assert.equal(await focused(page), "more", "Başlat went away: the focus is on the menu's button");
-    // Just started: memory and totals at once, the CPU share and the speed after the next read.
+    // Just started: memory at once, the CPU share after the next read; qBittorrent not answering yet leaves its speeds empty.
     assert.equal(await page.getByTestId("kullanim-islemci").innerText(), "Ölçülüyor…");
-    assert.equal(await page.getByTestId("kullanim-indirme").innerText(), "Ölçülüyor…");
-    assert.equal(await page.getByTestId("kullanim-yukleme").innerText(), "Ölçülüyor…");
+    assert.equal(await page.getByTestId("kullanim-indirme").innerText(), "—");
+    assert.equal(await page.getByTestId("kullanim-yukleme").innerText(), "—");
     assert.equal(await page.getByTestId("kullanim-bellek").innerText(), "191 MB");
     expectedFailures = [];
 
@@ -919,8 +918,6 @@ const focused = (page) => page.evaluate(() => {
     assert.equal(await page.locator(".desktop-tools .chip").innerText(), "Durum —");
     assert.match(await page.locator(".desktop-tools .chip").getAttribute("class"), /chip-unknown/);
     assert.equal(await page.locator(".sidebar .badge").count(), 0, "no counts while unknown");
-    assert.equal(await page.getByTestId("tailscale").innerText(), "Tailscale —");
-    assert.equal(await page.getByTestId("version").innerText(), "Obhut —");
     await page.getByTestId("indirme-load-error").filter({ hasText: "fixture" }).waitFor();
     assert.equal(await page.getByTestId("indirme-service").count(), 0);
     await page.getByRole("button", { name: "İşlemler", exact: true }).click();

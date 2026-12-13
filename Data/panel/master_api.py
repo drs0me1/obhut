@@ -125,8 +125,9 @@ SCHEMAS = {
     # DD-295: the download service (qBittorrent).
     "Indirme": obj({"adres": STR, "durum": STR, "imaj": STR, "kanal": STR,
                     "torrent": obj({"acik": BOOL, "port": INT}), "guncelleniyor": BOOL,
-                    # kullanim: the service's use (its cgroup and bridge); None while it is not running. The rates need two reads.
-                    "kullanim": null(obj({"islemci": null(NUM), "bellek": INT, "alinan": INT, "gonderilen": INT,
+                    # kullanim: the service's use while it runs (CPU from two reads of its cgroup; the speeds and session
+                    # totals are qBittorrent's own, None when its interface does not answer).
+                    "kullanim": null(obj({"islemci": null(NUM), "bellek": INT, "alinan": null(INT), "gonderilen": null(INT),
                                           "indirme_hizi": null(INT), "yukleme_hizi": null(INT)})),
                     "guncelleme": null(obj({"durum": enum("calisiyor", "tamam", "hata"), "mesaj": STR, "bitis": null(INT)}))}),
     "IndirmeEylemi": obj({"eylem": enum("baslat", "durdur", "yeniden-baslat", "torrent-ac", "torrent-kapat")}),

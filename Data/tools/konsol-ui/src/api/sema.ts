@@ -263,8 +263,8 @@ export interface Indirme {
   kullanim: {
     islemci: number | null;
     bellek: number;
-    alinan: number;
-    gonderilen: number;
+    alinan: number | null;
+    gonderilen: number | null;
     indirme_hizi: number | null;
     yukleme_hizi: number | null;
   } | null;

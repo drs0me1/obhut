@@ -110,56 +110,7 @@
   font-size: 12.5px;
 }
 
-.side-ts {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-}
-
-.side-ts .dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.side-ts.is-ok {
-  color: var(--ok-ink);
-}
-
-.side-ts.is-ok .dot {
-  background: var(--ok);
-}
-
-.side-ts.is-warning {
-  color: var(--warn-ink);
-}
-
-.side-ts.is-warning .dot {
-  background: var(--warn);
-}
-
-.side-ts.is-danger {
-  color: var(--danger-ink);
-}
-
-.side-ts.is-danger .dot {
-  background: var(--danger);
-}
-
-.side-ts.is-unknown .dot {
-  border: 1.5px solid var(--muted);
-  background: transparent;
-}
-
-.side-fresh {
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-/* The resources card at the foot (the server card follows it): compact meters. */
+/* The resources card at the foot: compact meters. */
 .side-meters {
   gap: 8px;
   margin-top: auto;
@@ -180,29 +131,6 @@
 }
 
 .side-meters .meter-note {
-  font-size: 12px;
-}
-
-/* The server's facts in the card: a label and its value on one line, the value wrapping under it when long. */
-.side-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 3px 10px;
-  margin: 4px 0;
-  font-size: 12.5px;
-}
-
-.side-facts dt {
-  color: var(--muted);
-}
-
-.side-facts dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.side-facts .mono {
   font-size: 12px;
 }
 

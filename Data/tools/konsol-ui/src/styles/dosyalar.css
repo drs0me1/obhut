@@ -589,9 +589,10 @@
   color: var(--muted);
 }
 
-/* ---- the text editor: a wide sheet */
+/* ---- the text editor: a wide, tall window */
 .modal-sheet:has(.files-editor) {
-  width: min(1080px, calc(100vw - 48px));
+  width: min(1080px, 100%);
+  height: calc(100% - 16px);
 }
 
 .files-editor {
@@ -833,6 +834,7 @@
 
   .modal-sheet:has(.files-editor) {
     width: 100%;
+    height: auto;
   }
 
   .ed-box {

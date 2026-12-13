@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 
 import master_container_binds
 import master_settings
@@ -388,14 +389,13 @@ def view(env):
 
 
 CGROUP_ROOT = Path("/sys/fs/cgroup")
-NET_ROOT = Path("/sys/class/net")
+TRANSFER_KEYS = ("dl_info_speed", "up_info_speed", "dl_info_data", "up_info_data")
 
 
 def usage_sample(env):
     """The service's counters straight from the kernel, or None when they cannot be read. Not `podman stats`: it
     enters the container's network namespace, which Konsol's backend may not (RestrictNamespaces). CPU and memory
-    are the unit's cgroup (memory: `anon`, the processes' own memory without the page cache of the downloads);
-    the network is the service's own bridge, so its received bytes are the container's upload."""
+    are the unit's cgroup (memory: `anon`, the processes' own memory without the page cache of the downloads)."""
     try:
         _, out, _ = run(["systemctl", "show", "--no-pager", "-p", "ControlGroup", "--value", service(env)], timeout=10, check=False)
         group = out.strip()
@@ -403,23 +403,35 @@ def usage_sample(env):
         cg = CGROUP_ROOT / group.lstrip("/")
         cpu = dict(l.split() for l in (cg / "cpu.stat").read_text().splitlines())
         mem = dict(l.split() for l in (cg / "memory.stat").read_text().splitlines())
-        stats = NET_ROOT / bridge(env) / "statistics"
-        return {"cpu": int(cpu["usage_usec"]) * 1000, "at": time.monotonic_ns(), "mem": int(mem["anon"]),
-                "rx": int((stats / "tx_bytes").read_text()), "tx": int((stats / "rx_bytes").read_text())}
+        return {"cpu": int(cpu["usage_usec"]) * 1000, "at": time.monotonic_ns(), "mem": int(mem["anon"])}
     except (IndirmeError, OSError, ValueError, KeyError):
         return None
 
 
-def usage(previous, current, cores):
-    """Konsol's figures from two samples: CPU as a share of the whole server, network bytes per second (rx: what the
-    container received). The rates stay None on the first sample and after a restart (the counters went back)."""
-    out = {"islemci": None, "bellek": current["mem"], "alinan": current["rx"], "gonderilen": current["tx"],
-           "indirme_hizi": None, "yukleme_hizi": None}
-    if previous and current["at"] > previous["at"] and all(current[k] >= previous[k] for k in ("cpu", "rx", "tx")):
-        span = current["at"] - previous["at"]
-        out["islemci"] = round((current["cpu"] - previous["cpu"]) * 100 / span / max(cores, 1), 1)
-        out["indirme_hizi"] = round((current["rx"] - previous["rx"]) * 1e9 / span)
-        out["yukleme_hizi"] = round((current["tx"] - previous["tx"]) * 1e9 / span)
+def transfer(env):
+    """qBittorrent's own figures, the ones its status bar shows: the speeds and what this session downloaded and
+    uploaded; None when its interface does not answer. Asked on 127.0.0.1 as Caddy asks it: the bridge's subnet
+    needs no login (seed). The Host header has no port: qBittorrent answers 401 when it names a port other than its
+    own inside the container."""
+    url = "http://127.0.0.1:%d/api/v2/transfer/info" % port(env, "INDIRME_WEB_PORT")
+    request = urllib.request.Request(url, headers={"Host": "127.0.0.1"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=2) as reply:
+            data = json.loads(reply.read(65536))
+        return {k: int(data[k]) for k in TRANSFER_KEYS}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def usage(previous, current, cores, moved=None):
+    """Konsol's figures: CPU as a share of the whole server from two samples (None on the first one and after a
+    restart), memory, and qBittorrent's speeds and session totals (moved, from transfer(); None when unread)."""
+    moved = moved or {}
+    out = {"islemci": None, "bellek": current["mem"], "alinan": moved.get("dl_info_data"),
+           "gonderilen": moved.get("up_info_data"), "indirme_hizi": moved.get("dl_info_speed"),
+           "yukleme_hizi": moved.get("up_info_speed")}
+    if previous and current["at"] > previous["at"] and current["cpu"] >= previous["cpu"]:
+        out["islemci"] = round((current["cpu"] - previous["cpu"]) * 100 / (current["at"] - previous["at"]) / max(cores, 1), 1)
     return out
 
 

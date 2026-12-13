@@ -1,5 +1,5 @@
-<!-- The dialog and the sheet (DD-258 goal 5): a small confirmation in the middle ("dialog") or a larger
-     panel from the side ("sheet"); on a phone both rise from the bottom. Rendered outside the page, which is
+<!-- The dialog and the sheet (DD-258 goal 5, DD-309): a small confirmation ("dialog") or a larger window ("sheet"),
+     both in the middle of the screen; on a phone both rise from the bottom. Rendered outside the page, which is
      inert meanwhile (ui.ts). Focus moves in (to [data-autofocus] or the first control) and stays inside;
      Esc, the backdrop or "Kapat" close it and focus returns to the control that opened it. When the focused
      control goes away (a form's next step replaced it), Esc and Tab still reach the dialog. -->

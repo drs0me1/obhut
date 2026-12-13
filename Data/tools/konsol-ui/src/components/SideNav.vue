@@ -1,7 +1,6 @@
 <!-- The sidebar (DD-258): wordmark and server, the five sections (Sistem with the health checks that need attention)
      and, at the foot, the resources card (the CPU, the memory, the disk of the user area, whose path Dosyalar →
-     Depolama names; DD-287) and the server card (the Tailscale connection, the system, how long it has been up, its
-     Tailscale and internet addresses, the Obhut version; DD-286). On a phone Genel shows them (DD-298). -->
+     Depolama names; DD-287). The server's facts and the Tailscale connection are in Genel and Bağlantı. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -11,7 +10,7 @@ import UsageBar from "./ui/UsageBar.vue";
 import { SECTIONS, type SectionId } from "../sections";
 import { health } from "../live";
 import { UNKNOWN, percent } from "../format";
-import { cores, cpu, disk, hostLine, memory, serverFacts as server, tailscale, update, version } from "../server";
+import { cores, cpu, disk, hostLine, memory } from "../server";
 
 const route = useRoute();
 const current = (id: SectionId) => (route.name === id ? "page" : undefined);
@@ -68,22 +67,6 @@ const badges = computed<Partial<Record<SectionId, Badge>>>(() => {
         <div class="meter-line"><span>Disk</span><strong data-testid="disk">{{ disk ? disk.text : UNKNOWN }}</strong></div>
         <UsageBar :value="disk ? disk.value : null" />
       </div>
-    </div>
-    <div class="side-card" data-testid="side-card">
-      <span class="side-ts" :class="'is-' + tailscale.level" :title="tailscale.detail || undefined" data-testid="tailscale">
-        <span class="dot" aria-hidden="true"></span>{{ tailscale.text }}
-      </span>
-      <dl class="side-facts" data-testid="server">
-        <dt>Sistem</dt>
-        <dd>{{ server.os }}</dd>
-        <dt>Açık kalma</dt>
-        <dd>{{ server.uptime }}</dd>
-        <dt>Tailscale</dt>
-        <dd class="mono">{{ server.tailscale }}</dd>
-        <dt>İnternet</dt>
-        <dd class="mono">{{ server.wan }}</dd>
-      </dl>
-      <span data-testid="version">Obhut {{ version }}<template v-if="update"> · <span :class="{ 'side-fresh': update.fresh }">{{ update.text }}</span></template></span>
     </div>
   </div>
 </template>

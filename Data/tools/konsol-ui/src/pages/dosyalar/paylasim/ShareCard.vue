@@ -1,5 +1,5 @@
-<!-- One folder share (DD-192): the folder, its state, the account (copyable), Düzenle and Kaldır, and its access:
-     the switch, the permission and the duration, saved at once (the page asks first where the server needs an
+<!-- One folder share (DD-192, DD-309): a head with the folder, its state, the switch, Düzenle and Kaldır; one row with
+     the account (copyable), the permission and the duration, saved at once (the page asks first where the server needs an
      acknowledgement: read/write). When it cannot be used, the server's reason; the address with copy and the
      fields Infuse asks for. Every control is off while a change is being saved. -->
 <script setup lang="ts">
@@ -51,14 +51,26 @@ function onDays(event: Event): void {
 </script>
 
 <template>
-  <article class="card share-card" :aria-labelledby="titleId" :data-paylasim="share.id">
+  <article class="card share-card" :class="{ 'share-card-on': share.active }" :aria-labelledby="titleId" :data-paylasim="share.id">
     <div class="share-top">
       <span class="share-icon" aria-hidden="true"><Icon name="folder" :size="20" /></span>
       <div class="share-title">
         <h3 :id="titleId" class="card-title wrap">{{ share.name }}</h3>
-        <span class="mono wrap muted" data-testid="share-path">{{ fullPath(root, share.path) }}</span>
+        <span class="share-sub">
+          <span class="mono wrap" data-testid="share-path">{{ fullPath(root, share.path) }}</span>
+          <span data-testid="share-expiry">{{ expiryText(share) }}</span>
+        </span>
       </div>
       <StatusPill :tone="state.tone" :dot="state.tone === 'ok'" data-testid="share-state">{{ state.text }}</StatusPill>
+      <Switch
+        :model-value="share.enabled"
+        :label="`${share.name} paylaşımı`"
+        hide-label
+        :disabled="busy || blocked"
+        :describedby="share.reason ? reasonId : undefined"
+        data-testid="share-switch"
+        @update:model-value="emit('toggle', $event)"
+      />
       <span class="row-actions share-actions">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" :aria-label="`${share.name} paylaşımını düzenle`" data-eylem="duzenle" @click="emit('edit')">
           <Icon name="pencil" :size="16" />Düzenle
@@ -68,33 +80,17 @@ function onDays(event: Event): void {
         </button>
       </span>
     </div>
-    <div class="share-account">
-      <span class="share-account-user">
-        <span class="muted">Kullanıcı</span>
-        <span class="mono wrap" data-testid="share-user">{{ share.username }}</span>
-        <CopyButton :text="share.username" :label="`${share.name} kullanıcı adı`" />
-      </span>
-      <span class="meter-note">Parola Düzenle'den yenilenir.</span>
-    </div>
+    <p v-if="share.reason" :id="reasonId" class="cell-note" :class="{ 'warn-text': share.enabled || !share.available }" data-testid="share-reason">{{ share.reason }}</p>
     <p v-if="error" class="form-error" role="alert" data-testid="share-error">{{ error }}</p>
-    <section class="share-conn" :class="{ 'share-conn-on': share.active }" :aria-label="`${share.name} erişimi`">
-      <div class="share-conn-head">
-        <p class="share-conn-state">
-          <span class="share-conn-title">WebDAV</span>
-          <span class="meter-note" data-testid="share-expiry">{{ expiryText(share) }}</span>
-        </p>
-        <Switch
-          :model-value="share.enabled"
-          :label="`${share.name} paylaşımı`"
-          hide-label
-          :disabled="busy || blocked"
-          :describedby="share.reason ? reasonId : undefined"
-          data-testid="share-switch"
-          @update:model-value="emit('toggle', $event)"
-        />
-      </div>
-      <p v-if="share.reason" :id="reasonId" class="cell-note" :class="{ 'warn-text': share.enabled || !share.available }" data-testid="share-reason">{{ share.reason }}</p>
-      <div class="share-conn-controls">
+    <section class="share-conn" :aria-label="`${share.name} erişimi`">
+      <div class="share-fields">
+        <div class="field">
+          <span class="field-label">Kullanıcı</span>
+          <span class="share-user">
+            <span class="mono wrap" data-testid="share-user">{{ share.username }}</span>
+            <CopyButton :text="share.username" :label="`${share.name} kullanıcı adı`" />
+          </span>
+        </div>
         <Field v-slot="{ id }" label="İzin">
           <select :id="id" class="input" :value="share.permission" :disabled="busy" :aria-label="`${share.name} erişim izni`" data-alan="izin" @change="onPermission">
             <option v-for="p in PERMISSIONS" :key="p.id" :value="p.id">{{ p.text }}</option>

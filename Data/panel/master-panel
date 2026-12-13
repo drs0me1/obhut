@@ -436,11 +436,12 @@ class Panel:
         except (master_indirme.IndirmeError, OSError, KeyError) as err:
             raise master_update.UpdateError(503, str(err) if isinstance(err, master_indirme.IndirmeError)
                                             else "İndirme servisi okunamadı; kurulumu yeniden çalıştırın.") from err
-        # Rates come from this read and the one before it (the page reads every 10 s).
+        # The CPU share comes from this read and the one before it; the speeds and totals are qBittorrent's own.
         sample = master_indirme.usage_sample(env) if view["durum"] == "active" else None
         previous, self.indirme_sample = self.indirme_sample, sample
         return dict(view, guncelleniyor=self.unit_active(master_indirme.name(env) + "-guncelle.service"),
-                    kullanim=sample and master_indirme.usage(previous, sample, os.cpu_count() or 1))
+                    kullanim=sample and master_indirme.usage(previous, sample, os.cpu_count() or 1,
+                                                             master_indirme.transfer(env)))
 
     def indirme_update_start(self):
         env = read_env(self.args.state)

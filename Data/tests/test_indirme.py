@@ -204,20 +204,14 @@ class Usage(Base):
         root = Path(self.tmp.name)
         self.cg = root / "cgroup" / "system.slice" / "master-indirme.service"
         self.cg.mkdir(parents=True)
-        self.net = root / "net" / "ksl-indirme" / "statistics"
-        self.net.mkdir(parents=True)
-        for name, value in (("CGROUP_ROOT", root / "cgroup"), ("NET_ROOT", root / "net")):
-            patcher = mock.patch.object(indirme, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.write(2_000_000, 18_341_888, 3_000_000, 400_000)
+        patcher = mock.patch.object(indirme, "CGROUP_ROOT", root / "cgroup")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.write(2_000_000, 18_341_888)
 
-    def write(self, cpu_usec, anon, received, sent):
+    def write(self, cpu_usec, anon):
         (self.cg / "cpu.stat").write_text("usage_usec %d\nuser_usec 1\nsystem_usec 1\n" % cpu_usec)
         (self.cg / "memory.stat").write_text("anon %d\nfile 53747712\ninactive_file 12763136\n" % anon)
-        # The bridge's side: what it receives is what the container sends.
-        (self.net / "rx_bytes").write_text("%d\n" % sent)
-        (self.net / "tx_bytes").write_text("%d\n" % received)
 
     def sample(self, group="/system.slice/master-indirme.service", rc=0):
         with mock.patch.object(indirme.subprocess, "run") as run, mock.patch.object(indirme.time, "monotonic_ns", return_value=10**10):
@@ -226,27 +220,39 @@ class Usage(Base):
         self.assertEqual(run.call_args.args[0][-1], "master-indirme.service")
         return value
 
-    def test_two_reads_give_cpu_share_and_rates(self):
+    def test_two_reads_give_the_cpu_share_and_qbittorrent_gives_the_speeds(self):
         first = self.sample()
-        self.assertEqual(first, {"cpu": 2_000_000_000, "at": 10**10, "mem": 18_341_888, "rx": 3_000_000, "tx": 400_000})
-        view = indirme.usage(None, first, 4)
-        self.assertEqual((view["islemci"], view["indirme_hizi"], view["yukleme_hizi"], view["alinan"]), (None, None, None, 3_000_000))
-        # 10 s later: one core busy for 2 s of 4 cores (5%), 5 MB in, 0.5 MB out.
-        second = dict(first, cpu=4_000_000_000, at=2 * 10**10, rx=53_000_000, tx=5_400_000)
-        view = indirme.usage(first, second, 4)
-        self.assertEqual((view["islemci"], view["indirme_hizi"], view["yukleme_hizi"]), (5.0, 5_000_000, 500_000))
+        self.assertEqual(first, {"cpu": 2_000_000_000, "at": 10**10, "mem": 18_341_888})
+        moved = {"dl_info_speed": 5_000_000, "up_info_speed": 500_000, "dl_info_data": 3_000_000, "up_info_data": 400_000}
+        view = indirme.usage(None, first, 4, moved)
+        self.assertEqual(view, {"islemci": None, "bellek": 18_341_888, "alinan": 3_000_000, "gonderilen": 400_000,
+                                "indirme_hizi": 5_000_000, "yukleme_hizi": 500_000})
+        # 10 s later: one core busy for 2 s of 4 cores (5%); qBittorrent unread leaves its figures empty.
+        second = dict(first, cpu=4_000_000_000, at=2 * 10**10)
+        view = indirme.usage(first, second, 4, None)
+        self.assertEqual((view["islemci"], view["indirme_hizi"], view["alinan"]), (5.0, None, None))
 
-    def test_a_restart_or_unreadable_counters_give_no_rate(self):
+    def test_a_restart_or_unreadable_counters_give_no_share(self):
         first = self.sample()
-        restarted = dict(first, cpu=1, rx=10, at=first["at"] + 10**10)
-        self.assertIsNone(indirme.usage(first, restarted, 2)["islemci"])
+        self.assertIsNone(indirme.usage(first, dict(first, cpu=1, at=first["at"] + 10**10), 2)["islemci"])
         for group in ("", "relative/path", "/system.slice/../x"):
             self.assertIsNone(self.sample(group), group)
         (self.cg / "memory.stat").write_text("file 1\n")
         self.assertIsNone(self.sample())
-        self.write(1, 1, 1, 1)
-        (self.net / "rx_bytes").unlink()
-        self.assertIsNone(self.sample())
+
+    def test_transfer_asks_qbittorrent_on_loopback_and_fails_soft(self):
+        body = json.dumps({"dl_info_speed": 7, "up_info_speed": 3, "dl_info_data": 70, "up_info_data": 30, "x": 1}).encode()
+        opener = mock.Mock()
+        opener.open.return_value.__enter__ = lambda s: mock.Mock(read=lambda n: body)
+        opener.open.return_value.__exit__ = lambda s, *a: False
+        with mock.patch.object(indirme.urllib.request, "build_opener", return_value=opener):
+            self.assertEqual(indirme.transfer(self.env),
+                             {"dl_info_speed": 7, "up_info_speed": 3, "dl_info_data": 70, "up_info_data": 30})
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.full_url, "http://127.0.0.1:%s/api/v2/transfer/info" % self.env["INDIRME_WEB_PORT"])
+            self.assertEqual(request.get_header("Host"), "127.0.0.1")
+            opener.open.side_effect = OSError("refused")
+            self.assertIsNone(indirme.transfer(self.env))
 
 
 if __name__ == "__main__":

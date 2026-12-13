@@ -6,10 +6,10 @@
      its channel; "Güncellemeleri denetle" asks the registry only on a click; "Güncelle" asks first and runs as a job
      the page follows through `guncelleniyor`) and the journal on demand. A waiting button stays focusable
      (aria-disabled), and when the one used goes away (Başlat once the service runs, the menu once it stops) the
-     focus moves to the first button left. The view is read every 10 s while the tab
-     is visible, every 2 s while the service or the image update is changing. While it runs, the card's figure tiles show the
-     container's use: CPU as a share of the whole server and the network's speed come from two reads in a row, so
-     they read "Ölçülüyor…" just after the page opens or the service restarts. -->
+     focus moves to the first button left. The view is read every 2 s while the tab
+     is visible. While it runs, the card's figure tiles show qBittorrent's own speeds with what this session
+     downloaded and uploaded (as its status bar does), the CPU share of the whole server (from two reads in a row, so
+     "Ölçülüyor…" just after the page opens) and the memory. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Icon } from "../components/icons";
@@ -48,7 +48,6 @@ async function load(): Promise<void> {
 const state = computed(() => (view.value ? STATES[view.value.durum] ?? UNKNOWN_STATE : null));
 const up = computed(() => ["active", "activating", "reloading"].includes(view.value?.durum ?? ""));
 const down = computed(() => ["inactive", "failed"].includes(view.value?.durum ?? ""));
-const changing = computed(() => ["activating", "deactivating", "reloading"].includes(view.value?.durum ?? ""));
 
 // ---- the container's use while it runs
 const use = computed(() => view.value?.kullanim ?? null);
@@ -56,7 +55,8 @@ const MEASURING = "Ölçülüyor…";
 function share(value: number): string {
   return "%" + (value < 10 ? value.toFixed(1).replace(".", ",") : Math.round(value));
 }
-const rate = (value: number) => bytes(value) + "/sn";
+const rate = (value: number | null) => (value === null ? UNKNOWN : bytes(value) + "/sn");
+const total = (value: number | null) => (value === null ? "toplam " + UNKNOWN : "toplam " + bytes(value));
 
 // ---- the actions: one at a time; each answers when the service has settled
 type Area = "servis" | "torrent";
@@ -235,19 +235,17 @@ async function loadLog(): Promise<void> {
   }
 }
 
-// ---- reading: every 10 s, every 2 s while something changes; not while the browser tab is hidden
+// ---- reading: every 2 s, not while the browser tab is hidden
 function schedule(): void {
   clearTimeout(timer);
-  const fast = updating.value || changing.value;
   timer = window.setTimeout(() => {
     if (!document.hidden) void load().finally(schedule);
     else schedule();
-  }, fast ? 2000 : 10000);
+  }, 2000);
 }
 function onVisibility(): void {
   if (!document.hidden) void load();
 }
-watch([updating, changing], schedule);
 onMounted(() => {
   void load();
   schedule();
@@ -294,13 +292,11 @@ onBeforeUnmount(() => {
           </div>
           <p class="indirme-line" data-testid="indirme-line">{{ state.line }}</p>
           <div v-if="use" class="metrics" data-testid="indirme-kullanim">
-            <MetricTile label="İndirme" :value="use.indirme_hizi === null ? MEASURING : rate(use.indirme_hizi)" note="şu anki hız" value-id="kullanim-indirme" />
-            <MetricTile label="Yükleme" :value="use.yukleme_hizi === null ? MEASURING : rate(use.yukleme_hizi)" note="şu anki hız" value-id="kullanim-yukleme" />
+            <MetricTile label="İndirme" :value="rate(use.indirme_hizi)" :note="total(use.alinan)" value-id="kullanim-indirme" />
+            <MetricTile label="Yükleme" :value="rate(use.yukleme_hizi)" :note="total(use.gonderilen)" value-id="kullanim-yukleme" />
             <MetricTile label="İşlemci" :value="use.islemci === null ? MEASURING : share(use.islemci)" note="sunucunun tamamına göre" value-id="kullanim-islemci" />
             <MetricTile label="Bellek" :value="bytes(use.bellek)" note="servisin kullandığı" value-id="kullanim-bellek" />
           </div>
-          <p v-if="use" class="meter-note" data-testid="kullanim-toplam">Servis açıldığından beri: indirilen {{ bytes(use.alinan) }} · yüklenen {{ bytes(use.gonderilen) }}</p>
-          <p v-if="view.adres" class="meter-note">Adres: <span class="mono wrap" data-testid="indirme-address">{{ view.adres }}</span> · yalnız tailnet'ten.</p>
           <p v-if="serviceBusy" class="meter-note" data-testid="indirme-busy">{{ BUSY[busy as "baslat"] }} Servis hazır olana kadar bekleniyor; birkaç dakika sürebilir.</p>
           <p v-if="errors.servis" class="form-error" role="alert" data-testid="indirme-error">{{ errors.servis }}</p>
         </section>
@@ -315,7 +311,6 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <p v-if="!logOpen" class="meter-note">Servisin son 400 satırı; parola satırları ayıklanır.</p>
           <p v-if="logError" class="form-error" role="alert" data-testid="log-error">{{ logError }}</p>
           <pre v-if="logOpen && log !== null" ref="logBox" class="log indirme-log" tabindex="0" aria-label="qBittorrent günlüğü" data-testid="log-text">{{ log || "Günlükte satır yok." }}</pre>
           <p v-else-if="logOpen && logLoading" class="meter-note">Okunuyor…</p>
@@ -344,7 +339,6 @@ onBeforeUnmount(() => {
             <template v-else-if="view.torrent.acik">Port <span class="mono">{{ view.torrent.port }}</span> (TCP ve UDP) internete açık; eşler bu sunucuya bağlanabilir.</template>
             <template v-else>Port <span class="mono">{{ view.torrent.port }}</span> kapalı; indirmeler sürer, ama gelen bağlantı olmaz.</template>
           </p>
-          <p class="meter-note">Açmak ya da kapatmak qBittorrent'i yeniden başlatır.</p>
           <p v-if="errors.torrent" class="form-error" role="alert" data-testid="torrent-error">{{ errors.torrent }}</p>
         </section>
 

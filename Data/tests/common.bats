@@ -4554,6 +4554,10 @@ PY
         awk '/^write_state\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx "$key=\$$key"
     done
     awk '/^stage_4\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -A1 'master_indirme.py' | grep -q 'FIREWALL_NEEDS_RESTART=1'
+    # The backend imports these modules: a change restarts it.
+    for module in master_indirme master_git master_yedek master_container_binds; do
+        awk '/^stage_4\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -A1 "$module.py\" 0755" | grep -q 'PANEL_HELPERS_CHANGED=1'
+    done
     grep -q 'import master_indirme' "$V2_ROOT/panel/master_container_network.py"
     grep -q 'master_indirme.py" --state "$STATE_FILE" kur' "$V2_ROOT/install.sh"
     awk '/^stage_7\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qx '    verify_indirme'

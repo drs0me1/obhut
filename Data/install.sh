@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-296"
+V2_VERSION="2026.12.13-v2-297"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.11.1"
+OBHUT_SURUM="3.12.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -855,15 +855,18 @@ stage_4() {
     atomic_write "$SBIN_DIR/master_container_network.py" 0755 <"$V2_ROOT/panel/master_container_network.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
     # DD-295: indirme servisinin birimini yazan araç; koruma, köprüsünü ve yayınlarını bundan okur.
+    # Konsol'un arka ucu bunları da yükler: değişince o da yeniden başlar (DD-308).
     atomic_write "$SBIN_DIR/master_indirme.py" 0755 <"$V2_ROOT/panel/master_indirme.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || { FIREWALL_NEEDS_RESTART=1; PANEL_HELPERS_CHANGED=1; }
     # DD-301: Git sunucusunun birimini yazan araç; koruma onun köprüsünü ve yayınını da okur.
     atomic_write "$SBIN_DIR/master_git.py" 0755 <"$V2_ROOT/panel/master_git.py"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || FIREWALL_NEEDS_RESTART=1
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || { FIREWALL_NEEDS_RESTART=1; PANEL_HELPERS_CHANGED=1; }
     # DD-306: yedek ve geri yükleme (sudo obhut yedek | geri-yukle).
     atomic_write "$SBIN_DIR/master_yedek.py" 0755 <"$V2_ROOT/panel/master_yedek.py"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
     # DD-226: bir konteynerin birimi her açılışta bağlanan klasörlerini bununla sabitler.
     atomic_write "$SBIN_DIR/master_container_binds.py" 0755 <"$V2_ROOT/panel/master_container_binds.py"
+    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || PANEL_HELPERS_CHANGED=1
     atomic_write "$SBIN_DIR/master_webdav.py" 0755 <"$V2_ROOT/panel/master_webdav.py"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 0 ]] || SHARE_HELPERS_CHANGED=1
     render_template "$V2_ROOT/systemd/master-settings-guard.service" "$UNIT_DIR/master-settings-guard.service" 0644 \
