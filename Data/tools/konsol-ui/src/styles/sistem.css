@@ -134,13 +134,6 @@
   overflow-wrap: anywhere;
 }
 
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
 .nowrap {
   white-space: nowrap;
 }

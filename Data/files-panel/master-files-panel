@@ -8,7 +8,7 @@
 # alanının sahibi olarak çalışır. Yalnız Python standart kütüphanesi.
 #
 #   master-files-panel serve --listen 127.0.0.1:PORT --root DİZİN [--trash AD]
-#                            [--domain ALAN] [--version SÜRÜM] [--downloads-dir AD]
+#                            [--domain ALAN]
 #   master-files-panel check --url URL --host HOST
 #
 # DD-249: metin düzenleyicinin kaydı (/api/text/save) "üzerine yazmaz" kuralının tek
@@ -30,7 +30,6 @@ import os
 import re
 import resource
 import secrets
-import socket
 import stat
 import subprocess
 import sys
@@ -939,11 +938,7 @@ class Panel:
         vfs = os.statvfs(self.args.root)
         items = self.files.trash_items()
         return {
-            "host": socket.gethostname(),
-            "version": self.args.version,
             "root": self.args.root,
-            "downloads": getattr(self.args, "downloads_dir", ""),
-            "domain": self.args.domain,
             "writable": os.access(self.args.root, os.W_OK),
             "disk": {"total": vfs.f_blocks * vfs.f_frsize, "free": vfs.f_bavail * vfs.f_frsize,
                      "used": self.used(), "mount": os.path.ismount(self.args.root)},
@@ -1288,10 +1283,6 @@ def cmd_serve(args):
     if not os.path.isabs(args.root) or not TRASH_RE.match(args.trash):
         fail("kök mutlak yol, çöp adı noktayla başlayan küçük harfli bir ad olmalı")
     try:
-        Files(args.root, args.trash).split(args.downloads_dir)
-    except PanelError:
-        fail("geçersiz --downloads-dir")
-    try:
         os.close(Files(args.root, args.trash).open_dir([]))
     except OSError as err:
         fail("kök açılamadı: %s (%s)" % (args.root, os_message(err)))
@@ -1312,8 +1303,6 @@ def main():
     s.add_argument("--root", required=True)
     s.add_argument("--trash", default=".cop")
     s.add_argument("--domain", default="")
-    s.add_argument("--version", default="")
-    s.add_argument("--downloads-dir", default="")
     c = sub.add_parser("check")
     c.add_argument("--url", required=True)
     c.add_argument("--host", required=True)

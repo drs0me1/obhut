@@ -61,3 +61,10 @@ export async function getBlob(path: string): Promise<Blob> {
   if (!res.ok) throw await failure(res);
   return res.blob();
 }
+
+/** A plain-text reply (a journal: route flag text). */
+export async function getText(path: string): Promise<string> {
+  const res = await fetch(path, { headers: KONSOL_HEADERS, credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw await failure(res);
+  return res.text();
+}

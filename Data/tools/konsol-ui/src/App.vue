@@ -23,7 +23,7 @@ import { watchBuild } from "./build";
 
 const route = useRoute();
 const router = useRouter();
-const section = computed(() => sectionById(route.meta.section ?? route.name));
+const section = computed(() => sectionById(route.name));
 const title = computed(() => section.value.title);
 const description = computed(() => section.value.description);
 const main = ref<HTMLElement | null>(null);

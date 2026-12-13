@@ -15,6 +15,7 @@ import PlanReview from "../../components/ui/PlanReview.vue";
 import { applySettings, planSettings } from "../../api/ayarlar";
 import { setPending, settingsChanged } from "../../live";
 import type { AyarIstegi, AyarPlani, AyarSonucu } from "../../api/sema";
+import { errorText } from "../../format";
 
 const props = withDefaults(
   defineProps<{
@@ -56,7 +57,7 @@ async function load(): Promise<void> {
     const value = await planSettings(request);
     if (mine === seq) plan.value = value;
   } catch (err) {
-    if (mine === seq) planError.value = err instanceof Error ? err.message : String(err);
+    if (mine === seq) planError.value = errorText(err);
   } finally {
     if (mine === seq) loading.value = false;
   }
@@ -104,7 +105,7 @@ async function apply(): Promise<void> {
     emit("applied", result);
   } catch (err) {
     // The server rolled the change back; the draft stays for another try.
-    applyError.value = err instanceof Error ? err.message : String(err);
+    applyError.value = errorText(err);
   } finally {
     applying.value = false;
     clearInterval(timer);

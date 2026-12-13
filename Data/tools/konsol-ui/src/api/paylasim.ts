@@ -7,7 +7,7 @@
 // /api/list?path=&dirs=1), relative to the user area like a share's `path`.
 import { YOLLAR, type Paylasim, type Paylasimlar } from "./sema";
 import { getJson, postJson } from "./http";
-import { isObject, isText, shaped } from "./konsol";
+import { isNumber, isObject, isText, shaped } from "./konsol";
 
 export type ShareDays = 0 | 1 | 7 | 30;
 
@@ -25,7 +25,6 @@ export interface ShareSave {
 }
 
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 function isShare(v: unknown): v is Paylasim {
   return (

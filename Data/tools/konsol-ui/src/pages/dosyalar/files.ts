@@ -77,7 +77,3 @@ export function shareMark(s: Paylasim): { on: boolean; text: string } {
 export function shareable(rel: string): boolean {
   return !rel.split("/").some((p) => p.startsWith("."));
 }
-
-export function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

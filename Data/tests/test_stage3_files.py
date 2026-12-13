@@ -40,7 +40,7 @@ class Stage3FilesTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         args = types.SimpleNamespace(root=str(self.root), trash=".cop",
-                                     domain="", version="test", temp_dir="")
+                                     domain="", temp_dir="")
         self.handler = type("FixtureHandler", (fp.Handler,), {"panel": fp.Panel(args), "timeout": .2})
         self.server = fp.Server(("127.0.0.1", 0), self.handler)
         self.thread = threading.Thread(target=self.server.serve_forever,
@@ -83,9 +83,8 @@ class Stage3FilesTests(unittest.TestCase):
         code, data, _ = self.request(path="/api/state")
         self.assertEqual(code, 200)
         state = json.loads(data)
-        self.assertEqual(set(state), {"host", "version", "root", "downloads", "domain", "writable", "disk",
-                                      "trash", "textLimit"})
-        self.assertEqual((state["root"], state["version"], state["trash"]), (str(self.root), "test", {"count": 0, "size": 0}))
+        self.assertEqual(set(state), {"root", "writable", "disk", "trash", "textLimit"})
+        self.assertEqual((state["root"], state["trash"]), (str(self.root), {"count": 0, "size": 0}))
 
     def test_deep_json_returns_400_and_closes_then_next_request_succeeds(self):
         body = b'{"path":' + b"[" * 20000 + b"0" + b"]" * 20000 + b"}"

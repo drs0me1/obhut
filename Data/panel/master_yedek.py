@@ -312,6 +312,8 @@ def write_private(path, text):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".yaziliyor-")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, path)
 
 

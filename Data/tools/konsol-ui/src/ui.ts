@@ -4,7 +4,7 @@
 // page in the palette). When that control is gone (an action replaced it), focus goes to the page heading.
 import { computed, nextTick, reactive } from "vue";
 
-export type Surface = "palette" | "drawer" | "dialog";
+type Surface = "palette" | "drawer" | "dialog";
 
 export const ui = reactive({ open: null as Surface | null });
 

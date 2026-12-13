@@ -85,7 +85,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
     ├── common.sh           logging, die, root and OS gates, the lock, bounded retry, atomic writes, templates
     ├── config/             defaults.env (single source of truth); kurulum.env.example (the Mac's SSH host)
     ├── templates/          Caddyfile, dnsmasq.conf, paylasim.caddy, paylasim-dnsmasq.conf, indirme.caddy,
-    │                       indirme-dnsmasq.conf
+    │                       indirme-dnsmasq.conf, git.caddy, git-dnsmasq.conf
     ├── scripts/            firewall.sh (→ master-firewall), master-wg, refresh-tailnet-config, wait-tailnet-addr,
     │                       tailscale-udp-gro, master-guncelle, master-onar, obhut
     ├── systemd/            units, timers and the wg-quick@ drop-in
@@ -94,6 +94,8 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
     ├── console/            the editor bundle, the marks and yeni/ (Konsol's committed build)
     ├── tools/konsol-ui/    Konsol's Vue 3 + TypeScript + Vite sources (not shipped)
     ├── tools/duzenleyici/  the CodeMirror 6 editor bundle's sources (not shipped)
+    ├── tools/transmitter/  the tunnel hub's and agents' Go sources and derle.sh (not shipped; DD-299)
+    ├── transmitter/        the built hub and agent programs with SHA256SUMS and kaynak.sha256
     ├── tests/              bats, Python, browser and Linux suites (not shipped; tests/README.md)
     ├── docs/               contract, architecture, design decisions, folder shares, the generation 3 plan,
     │                       generation 2's record (rebuild.md), API, archive/
@@ -115,6 +117,7 @@ Bare paths are relative to `Data/`. Keys in capitals are declared once in `confi
 | `templates/dnsmasq.conf` | The resolver on `lo` and `tailscale0` and the base name `panel.` | The current address (`bind-dynamic` and `interface-name` follow it) |
 | `templates/paylasim.caddy`, `templates/paylasim-dnsmasq.conf` | WebDAV's tailnet site (`paylas.` and `TAILSCALE_IPV4:SHARE_PORT`) and its name | Folders and accounts |
 | `templates/indirme.caddy`, `templates/indirme-dnsmasq.conf` | The download service's site `indir.` (device check, then `127.0.0.1:INDIRME_WEB_PORT`) and its name | qBittorrent's settings |
+| `templates/git.caddy`, `templates/git-dnsmasq.conf` | The Git server's site `git.` (device check, then `127.0.0.1:GIT_WEB_PORT`) and its name | Gitea's settings |
 | `scripts/firewall.sh` → `master-firewall` | `apply` and `--check` of the project chains, the tailnet allowlist, WireGuard's rules from its registry and the container guard | Other software's chains; the Tailscale address (it matches the interface) |
 | `scripts/master-wg` | WireGuard networks and peers, profiles and QR codes, start and stop as a whole; the settings worker's caller mode | Installer input; anything on the Mac |
 | `scripts/refresh-tailnet-config` | Tailscale address changes into `state.env` and a Caddy restart; the firewall watchdog, failed Caddy and WireGuard recovery | General health, file drift |
@@ -186,8 +189,8 @@ facts only; the WAN address is detected again on every run.
 | `TUNEL_SOCKET` (`/run/master-tunel/yonetim.sock`, 0600 in a 0700 folder) | the tunnel hub | management, opened only by Konsol's root backend |
 | `KONTEYNER_BAGLAMA_DIR/<unit>/<hash>` | `master_container_binds.py` | the bind anchor of the running service; recreated at every start, gone at reboot |
 | `CADDYFILE` (`/etc/caddy/Caddyfile`) | installer | the base Caddyfile |
-| `CADDY_MODULES_DIR` (`/etc/caddy/moduller/`) | installer | `paylasim.caddy`, `indirme.caddy` |
-| `DNSMASQ_CONF_DIR` (`/etc/dnsmasq.d/`) | installer, settings worker | `local-services.conf` (`DNSMASQ_CONF_FILE`), `modul-paylasim.conf`, `modul-indirme.conf`, `konsol.conf` (`SETTINGS_DNS_FILE`) |
+| `CADDY_MODULES_DIR` (`/etc/caddy/moduller/`) | installer | `paylasim.caddy`, `indirme.caddy`, `git.caddy` |
+| `DNSMASQ_CONF_DIR` (`/etc/dnsmasq.d/`) | installer, settings worker | `local-services.conf` (`DNSMASQ_CONF_FILE`), `modul-paylasim.conf`, `modul-indirme.conf`, `modul-git.conf`, `konsol.conf` (`SETTINGS_DNS_FILE`) |
 | `CONSOLE_WEB_DIR` (`/usr/local/share/master-stack/konsol/`) | installer | Konsol's pages, nothing else |
 | `SBIN_DIR` (`/usr/local/sbin/`) | installer | the scripts, `master-panel`, `master-files-panel` and every `master_*.py` module |
 | `UNIT_DIR` (`/etc/systemd/system/`) | installer | the units and timers of `systemd/`; drop-ins `caddy.service.d/`, `dnsmasq.service.d/`, `wg-quick@.service.d/`, `apt-daily-upgrade.timer.d/` (`APT_UPGRADE_TIMER_DROPIN`) |

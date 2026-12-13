@@ -380,14 +380,14 @@ class Manager:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", default=os.environ.get("STATE_FILE", "/etc/master-stack/state.env"))
-    parser.add_argument("action", choices=("prepare", "status", "save", "remove", "guard"))
+    parser.add_argument("action", choices=("prepare", "save", "remove", "guard"))
     args = parser.parse_args()
     try:
         manager = Manager(args.state)
         if args.action in ("prepare", "guard"):
             getattr(manager, args.action)()
             return
-        result = manager.public() if args.action == "status" else manager.change(args.action, json.loads(sys.stdin.read(65537)))
+        result = manager.change(args.action, json.loads(sys.stdin.read(65537)))
         print(json.dumps(result, ensure_ascii=False))
     except (ShareError, OSError, ValueError, KeyError, TypeError, RecursionError) as err:
         print(json.dumps({"error": str(err) if isinstance(err, ShareError) else "Paylaşım kaydı işlenemedi; kurulumu kontrol edin."}, ensure_ascii=False))

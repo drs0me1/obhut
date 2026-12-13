@@ -28,7 +28,7 @@ FIREWALL_UNIT="master-firewall.service"
 FIREWALL_BIN="$SBIN_DIR/master-firewall"
 # WantedBy=tailscaled tetiklemesi süreç start'ı ile gelir; IP henüz yok olabilir.
 # tailscale wait (1.90+) backend + arayüz + IP hazır olana kadar bekler.
-WAIT_TIMEOUT="${REFRESH_TAILNET_WAIT_TIMEOUT:-120s}"
+WAIT_TIMEOUT=120s
 
 warn_if_tailnet_unusable() {
     # Node tailnet'ten silinirse arayüzdeki adres bir süre durur: her unit
@@ -155,13 +155,11 @@ warn_if_tailnet_unusable
 
 # DD-157: alan adı değişimiyle aynı state.env dosyasını yarıştırma. Bekleme:
 # Caddy OnFailure bu birimi tetikleyebilir; doluysa sonraki çalışma yeterli.
-if [[ -n "${RUNTIME_DIR:-}" ]]; then
-    mkdir -p "$RUNTIME_DIR"
-    exec 8>"$RUNTIME_DIR/state.lock"
-    flock -n 8 || exit 0
-    # shellcheck source=/dev/null
-    source "$STATE_FILE"
-fi
+mkdir -p "${RUNTIME_DIR:?}"
+exec 8>"$RUNTIME_DIR/state.lock"
+flock -n 8 || exit 0
+# shellcheck source=/dev/null
+source "$STATE_FILE"
 
 new_v4="$(
     ip -4 -o addr show dev "$TAILSCALE_IF" scope global 2>/dev/null |
@@ -210,7 +208,7 @@ chmod 0600 "$tmp"
 mv -f "$tmp" "$STATE_FILE"
 trap - EXIT
 
-[[ -z "${RUNTIME_DIR:-}" ]] || exec 8>&-
+exec 8>&-
 recover_firewall_if_broken
 restart_bound_units
 

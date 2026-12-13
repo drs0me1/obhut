@@ -33,7 +33,7 @@ const csp = fs.readFileSync(path.join(__dirname, "../templates/Caddyfile"), "utf
 assert.doesNotMatch(csp, /font-src/, "the console loads no font (DD-297)");
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".sha256": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".sha256": "text/plain; charset=utf-8",
   ".json": "application/json" };
 
 /** The file for a request path as the installer lays the console out (DD-267): the build in console/yeni

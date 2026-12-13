@@ -6,7 +6,6 @@ Wants=tailscaled.service
 [Service]
 Type=oneshot
 Environment=STATE_FILE=__STATE_FILE__
-Environment=REFRESH_TAILNET_WAIT_TIMEOUT=120s
 # wait 120s + state/Caddy restart için pay
 TimeoutStartSec=150s
 ExecStart=__SBIN_DIR__/refresh-tailnet-config

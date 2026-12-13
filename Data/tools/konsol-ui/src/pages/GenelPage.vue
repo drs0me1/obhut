@@ -20,7 +20,7 @@ import { readWgState } from "../api/wireguard";
 import { readTunel } from "../api/tunel";
 import type { Git, Indirme, Paylasimlar, Tunel, WireGuard } from "../api/sema";
 import { checkLevel, live, serverNow } from "../live";
-import { UNKNOWN, bytes, percent } from "../format";
+import { UNKNOWN, bytes, errorText, percent } from "../format";
 import { baglantiRoute, filesRoute, servislerRoute, systemRoute } from "../sections";
 import { cores, cpu, disk, memory, serverFacts, tailscale, update, version } from "../server";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
@@ -34,8 +34,6 @@ const shares = ref<Paylasimlar | null>(null);
 const wg = ref<WireGuard | null>(null);
 const tunel = ref<Tunel | null>(null);
 const failed = ref<string[]>([]);
-
-const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function load(): Promise<void> {
   if (document.hidden) return;

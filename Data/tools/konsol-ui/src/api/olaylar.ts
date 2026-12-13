@@ -17,7 +17,7 @@ export interface SseMessage {
 // A message larger than this ends the stream (the server's are a few kilobytes).
 const MAX_MESSAGE = 1 << 20;
 
-export class SseParser {
+class SseParser {
   private rest = "";
   private data: string[] = [];
   private size = 0;
@@ -65,7 +65,7 @@ export class SseParser {
   }
 }
 
-export interface StreamHooks {
+interface StreamHooks {
   /** A reply is streaming (HTTP 200). */
   open(): void;
   /** One parsed event; `data` is the JSON value of its data lines. */

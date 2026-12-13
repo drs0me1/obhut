@@ -12,9 +12,9 @@ import ConfirmWord from "../../components/ui/ConfirmWord.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Modal from "../../components/ui/Modal.vue";
 import { emptyTrash, purgeTrash, readState, readTrash, restoreTrash, type TrashItem } from "../../api/dosyalar";
-import { bytes } from "../../format";
+import { bytes, errorText } from "../../format";
 import { filesRoute } from "../../sections";
-import { countText, errorText, fullPath, isoTime, sizeText, when } from "./files";
+import { countText, fullPath, isoTime, sizeText, when } from "./files";
 
 const items = ref<TrashItem[] | null>(null);
 const readError = ref("");

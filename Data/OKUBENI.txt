@@ -1,8 +1,8 @@
 Obhut — kullanım (3. nesil)
 
 Obhut temiz bir Debian 13, Ubuntu 24.04 ya da Ubuntu 26.04 sunucusunu tailnet'teki bir indirme sunucusuna
-çevirir: Tailscale çıkış düğümü, yerel adlar, güvenlik duvarı, qBittorrent (indirme servisi), dosyalar,
-klasör paylaşımı (WebDAV), WireGuard ve Konsol (web yönetim sayfası). Hepsi yerleşiktir ve sabittir;
+çevirir: Tailscale çıkış düğümü, yerel adlar, güvenlik duvarı, qBittorrent (indirme servisi), Git sunucusu
+(Gitea), tünel merkezi, dosyalar, klasör paylaşımı (WebDAV), WireGuard ve Konsol (web yönetim sayfası). Hepsi yerleşiktir ve sabittir;
 başka uygulama eklenmez. Konsol, qBittorrent'in arayüzü ve paylaşımlar yalnız Tailscale'den açılır.
 
 Kurulum
@@ -68,7 +68,7 @@ Konsol (tarayıcıdan)
   Onay bekleyen her değişiklik sayfanın üstündeki şeritte adıyla ve geri sayımla görünür.
 
 İndirme (qBittorrent)
-  qBittorrent sunucuyla birlikte kurulan tek konteynerdir; birimi sabittir. Arayüzü http://indir.<alan adı>
+  qBittorrent sunucuyla birlikte kurulan iki konteynerden biridir (öteki Gitea); birimi sabittir. Arayüzü http://indir.<alan adı>
   (yalnız Tailscale'den, kendi girişi olmadan; Konsol'daki "qBittorrent'i aç" oraya gider).
   İndirilenler /srv/downloads altındadır; Dosyalar ve paylaşımlar orayı görür.
   Torrent portu (TCP ve UDP 6881) kurulumdan sonra kapalıdır: indirmeler sürer ama gelen bağlantı olmaz.

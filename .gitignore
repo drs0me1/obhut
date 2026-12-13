@@ -2,7 +2,7 @@
 # installer or its documentation.
 .DS_Store
 
-# Private installer inputs and downloaded WireGuard profiles/QR codes (DD-143).
+# Private inputs of the Mac helpers (the SSH host), downloaded backups, and any WireGuard profiles left from before DD-307.
 /kurulum/
 
 # Claude Code's personal settings and its worktrees; the shared setup in .claude/ is tracked.

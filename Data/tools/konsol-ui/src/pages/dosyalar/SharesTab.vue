@@ -17,11 +17,11 @@ import { live } from "../../live";
 import { updateQuery, useQueryFlag } from "../../query";
 import { fullPath } from "./paylasim/share";
 import type { Paylasim, Paylasimlar } from "../../api/sema";
+import { errorText } from "../../format";
 
 const route = useRoute();
 const router = useRouter();
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 // ---- the view
 const view = ref<Paylasimlar | null>(null);
@@ -39,7 +39,7 @@ async function load(): Promise<void> {
     view.value = value;
     loadError.value = "";
   } catch (err) {
-    if (mine === seq) loadError.value = message(err);
+    if (mine === seq) loadError.value = errorText(err);
   }
 }
 
@@ -74,7 +74,7 @@ async function write(run: () => Promise<Paylasimlar>, done: string, where: strin
     note.value = done;
     return true;
   } catch (err) {
-    failure.value = { where, text: message(err) };
+    failure.value = { where, text: errorText(err) };
     return false;
   } finally {
     busy.value = false;

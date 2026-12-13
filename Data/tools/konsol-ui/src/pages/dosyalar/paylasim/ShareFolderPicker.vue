@@ -9,6 +9,7 @@ import { computed, nextTick, ref, useId } from "vue";
 import { Icon } from "../../../components/icons";
 import { readUserFolders, type UserFolder } from "../../../api/paylasim";
 import { fullPath } from "./share";
+import { errorText } from "../../../format";
 
 const props = withDefaults(
   defineProps<{ id?: string; describedby?: string; invalid?: boolean; disabled?: boolean; root: string; shared?: readonly string[] }>(),
@@ -38,7 +39,7 @@ async function browse(focusHere = false): Promise<void> {
     if (mine !== seq) return;
     items.value = list;
   } catch (err) {
-    if (mine === seq) error.value = err instanceof Error ? err.message : String(err);
+    if (mine === seq) error.value = errorText(err);
   }
   if (focusHere && mine === seq) {
     await nextTick();

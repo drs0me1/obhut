@@ -10,7 +10,7 @@ import unittest
 DATA = Path(__file__).resolve().parents[1]
 # Load the real definitions, stopping before locks or host policy are applied.
 SOURCE, _ = (DATA / "scripts/firewall.sh").read_text().split(
-    'if [[ -n "${RUNTIME_DIR:-}" ]]; then', 1)
+    'mkdir -p "${RUNTIME_DIR:?}"', 1)
 FIXTURES = r'''
 python3() {
     case "$*" in

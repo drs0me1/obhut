@@ -2,7 +2,7 @@
 # WireGuard peer yönetimi (DD-124). Sunucuda root olarak çalışır; Konsol
 # (master_wireguard.py) çağırır. Anahtarlar burada `wg genkey` / `wg pubkey`
 # / `wg genpsk` ile üretilir, istemci profili root'a özel WG_CLIENTS_DIR'de
-# durur. wg0.conf'a "# peer: <ad>" ile başlayan bir [Peer] bloğu eklenir ya da
+# durur. Ağın wgN.conf'una "# peer: <ad>" ile başlayan bir [Peer] bloğu eklenir ya da
 # çıkarılır ve `wg syncconf` ile kopmadan uygulanır (DD-123).
 #
 #   master-wg version
@@ -106,7 +106,7 @@ valid_name() {
 
 warn() { printf 'UYARI: %s\n' "$*" >&2; }
 
-# Kurulumla aynı kilit: ikisi aynı anda wg0.conf yazamaz.
+# Kurulumla aynı kilit: ikisi aynı anda bir ağın .conf'unu yazamaz.
 take_lock() {
     mkdir -p -- "$RUNTIME_DIR"
     if caller_mode; then
@@ -155,7 +155,7 @@ sys.exit(2)' "$fd" "$lock" || rc=$?
 server_private() {
     local key
     key="$(awk -F' = ' '/^# peer: / || /^\[Peer\]$/ {exit} $1 == "PrivateKey" {print $2; exit}' "$WG_CONF_FILE")"
-    [[ "$key" =~ $KEY_RE ]] || die "$WG_CONF_FILE içinde sunucu anahtarı yok; önce kurulumu çalıştırın"
+    [[ "$key" =~ $KEY_RE ]] || die "$WG_CONF_FILE içinde sunucu anahtarı yok; ağı Konsol'da Bağlantı → WireGuard → Aç ile oluşturun"
     printf '%s' "$key"
 }
 
@@ -174,7 +174,7 @@ normalize_dns() {
     printf '%s' "$out"
 }
 
-# DD-136: panelde eklenen bir ağın kayıt satırı (sekmeyle: arayüz port erişim s4 n4 s6 n6 dns etiket).
+# DD-136: bir ağın kayıt satırı (sekmeyle: arayüz port erişim s4 n4 s6 n6 dns etiket).
 net_line() {
     [[ -n "$NETWORKS_FILE" && -f "$NETWORKS_FILE" ]] || return 1
     awk -F'\t' -v i="$1" '$1 == i {print; f = 1; exit} END {exit !f}' "$NETWORKS_FILE"
@@ -301,7 +301,7 @@ cmd_net_add() {
     [[ "$priv" =~ $KEY_RE ]] || die "wg beklenmeyen biçimde anahtar üretti"
     install -d -m 0700 "$BASE_CONF_DIR" "$BASE_CLIENTS_DIR-$iface"
     tmp="$(mktemp "$BASE_CONF_DIR/.wg-XXXXXX")"
-    printf '# master-stack — panelde eklenen ağ (DD-136); peer'"'"'ları master-wg yönetir.\n[Interface]\nAddress = %s/24, %s/112\nListenPort = %s\nMTU = %s\nPrivateKey = %s\n' \
+    printf '# master-stack — WireGuard ağı (DD-136); peer'"'"'ları master-wg yönetir.\n[Interface]\nAddress = %s/24, %s/112\nListenPort = %s\nMTU = %s\nPrivateKey = %s\n' \
         "$s4" "$s6" "$port" "${WG_MTU:-1420}" "$priv" >"$tmp"
     priv=""
     chmod 0600 "$tmp"
@@ -378,7 +378,7 @@ peer_exists() {
     grep -qxF "# peer: $1" "$WG_CONF_FILE"
 }
 
-# İçerik wg0.conf'a atomik yazılır ve çalışan arayüze uygulanır. Uygulama
+# İçerik ağın .conf'una atomik yazılır ve çalışan arayüze uygulanır. Uygulama
 # başarısız olursa önceki dosya geri konur.
 write_and_apply() {
     local content="$1" previous stripped tmp
@@ -462,7 +462,7 @@ cmd_add() {
         die "adres dağıtımı /24 ve /112 alt ağ bekler ($WG_SUBNET4, $WG_SUBNET6)"
 
     take_lock
-    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; önce kurulumu çalıştırın"
+    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; ağı Konsol'da Bağlantı → WireGuard → Aç ile oluşturun"
     ! peer_exists "$name" || die "'$name' adında bir peer zaten var"
     [[ ! -e "$WG_CLIENTS_DIR/${name}.conf" ]] || die "'$name' için profil zaten var: $WG_CLIENTS_DIR/${name}.conf"
     spub="$(server_private | wg pubkey)" || die "sunucu public key'i türetilemedi"
@@ -540,7 +540,7 @@ cmd_remove() {
     printf '%s\n' "$name"
 }
 
-# DNS yalnız istemci profilinin ayarıdır: wg0.conf ve çalışan arayüz değişmez,
+# DNS yalnız istemci profilinin ayarıdır: ağın .conf'u ve çalışan arayüz değişmez,
 # anahtarlar aynı kalır. Cihaz yeni profili (QR) içe aktarınca geçerli olur.
 cmd_dns() {
     local name="$1" dns profile tmp
@@ -617,7 +617,7 @@ cmd_peer() {
 cmd_net() {
     local want="$1" unit="wg-quick@${WG_INTERFACE}.service" was=0
     [[ "$want" == ac || "$want" == kapat ]] || die "kullanım: master-wg [--if wgN] net ac|kapat"
-    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; önce kurulumu çalıştırın"
+    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; ağı Konsol'da Bağlantı → WireGuard → Aç ile oluşturun"
     # DD-229: Konsol'un Kapat'ı (durdur) bu kilitle durdurulmuş listesini yazar; kilitsiz "ac" onu geçebilirdi.
     take_lock
     no_pending_settings
@@ -756,9 +756,9 @@ cmd_baslat() {
     printf 'calisiyor\t%s\n' "$n"
 }
 
-# wg0.conf'u temiz üretir: [Interface] satırları (Address, ListenPort, MTU) kalır,
+# Ağın .conf'unu temiz üretir: [Interface] satırları (Address, ListenPort, MTU) kalır,
 # yeni sunucu anahtarı yazılır, bütün [Peer] blokları ve istemci profilleri
-# silinir. Uygulama başarısızsa önceki wg0.conf geri konur, profiller silinmez.
+# silinir. Uygulama başarısızsa önceki .conf geri konur, profiller silinmez.
 # Çıktı: "<silinen peer>\t<silinen profil>".
 cmd_reset() {
     [[ "${1:-}" == "--onay" ]] ||
@@ -766,7 +766,7 @@ cmd_reset() {
     local peers iface priv content f n=0
     take_lock
     no_pending_settings
-    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; önce kurulumu çalıştırın"
+    [[ -f "$WG_CONF_FILE" ]] || die "$WG_CONF_FILE yok; ağı Konsol'da Bağlantı → WireGuard → Aç ile oluşturun"
     peers="$(grep -c '^\[Peer\]$' "$WG_CONF_FILE" || true)"
     iface="$(awk '/^# peer: / || /^\[Peer\]$/ {exit} index($0, "PrivateKey = ") != 1 {print}' "$WG_CONF_FILE" |
         awk '{line[NR] = $0} NF {last = NR} END {for (i = 1; i <= last; i++) print line[i]}')"
@@ -819,7 +819,7 @@ cmd_qr() {
     qrencode -t ansiutf8 <"$WG_CLIENTS_DIR/$1.conf"
 }
 
-# DD-132: QR resmi Mac'e profille birlikte iner. İçinde istemci anahtarı vardır;
+# DD-132: QR resmini Konsol indirir. İçinde istemci anahtarı vardır;
 # ikili veri terminale basılmaz.
 cmd_png() {
     valid_name "$1"

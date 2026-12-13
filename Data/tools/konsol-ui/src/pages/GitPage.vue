@@ -14,7 +14,7 @@ import MoreMenu from "../components/ui/MoreMenu.vue";
 import StatusPill from "../components/ui/StatusPill.vue";
 import { actGit, readGit } from "../api/git";
 import type { Git, GitEylemi } from "../api/sema";
-import { UNKNOWN } from "../format";
+import { UNKNOWN, errorText } from "../format";
 import { GIT_STATES, GIT_UNKNOWN } from "./git-durum";
 
 const view = ref<Git | null>(null);
@@ -30,7 +30,7 @@ async function load(): Promise<void> {
     view.value = await readGit();
     loadError.value = "";
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err);
+    loadError.value = errorText(err);
   } finally {
     loading = false;
   }
@@ -67,7 +67,7 @@ async function act(eylem: GitEylemi["eylem"]): Promise<void> {
     await actGit(eylem);
     note.value = DONE[eylem];
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = errorText(err);
   } finally {
     busy.value = "";
     const had = actions.value?.contains(document.activeElement);

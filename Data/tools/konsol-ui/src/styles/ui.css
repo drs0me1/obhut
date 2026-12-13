@@ -59,11 +59,6 @@
   overflow-wrap: anywhere;
 }
 
-.fresh {
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
 .warn-text {
   color: var(--warn-ink);
 }

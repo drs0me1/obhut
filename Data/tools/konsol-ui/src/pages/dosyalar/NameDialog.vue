@@ -7,7 +7,8 @@ import { computed, nextTick, ref, watch } from "vue";
 import Field from "../../components/ui/Field.vue";
 import Modal from "../../components/ui/Modal.vue";
 import { makeFolder, renameItem, type Entry } from "../../api/dosyalar";
-import { errorText, fullPath, TYPE_TEXT } from "./files";
+import { fullPath, TYPE_TEXT } from "./files";
+import { errorText } from "../../format";
 
 const props = defineProps<{ open: boolean; root: string; folder: string; item: Entry | null }>();
 const emit = defineEmits<{ close: []; done: [message: string, name: string] }>();

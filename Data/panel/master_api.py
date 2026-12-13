@@ -393,10 +393,6 @@ def match(method, path):
     return None, None
 
 
-def find(method, path):
-    return match(method, path)[0]
-
-
 # -- validation (request bodies, path parameters and tests)
 class SchemaError(ValueError):
     pass

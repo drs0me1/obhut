@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-295"
+V2_VERSION="2026.12.13-v2-296"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.11.0"
+OBHUT_SURUM="3.11.1"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -304,7 +304,6 @@ tailscale_login() {
     die "Tailscale girişi tamamlanamadı"
 }
 
-# DD-124/DD-143: VPN ağlarının kaynağı sunucudaki kayıt ve wgN.conf dosyalarıdır.
 # Yayıncı bu ID/codename için gerçekten bir suite yayınlamış mı? Yayınlamadıysa
 # hata `apt-get update`in içinde, 3 deneme x APT_LOCK_TIMEOUT sonra ve sebebi
 # gizleyen bir mesajla çıkardı. Ağ dalgalanmasında yanlış ölmemek için 3 deneme
@@ -342,7 +341,7 @@ EOF
 # firewall.sh ve tailscaled aynı netfilter arka ucunu kullanmak zorunda: betik kendi
 # zincirini INPUT'ta ts-input'un arkasına sıralar. Alternatif legacy'ye alınmışsa betik
 # başka bir tabloyu okur ve ts-input "yok" görünür — semptomu bildiren, sebebi gizleyen
-# bir ölüm. Kapıyı koyup gerçek çareyi söylüyoruz (DD-106; Docker DD-152 ile gitti).
+# bir ölüm. Kapıyı koyup gerçek çareyi söylüyoruz (DD-106).
 #
 # İki çağrı yeri (DD-108): Ubuntu iptables'ı önyüklü getirir, Debian minimal
 # getirmez — paketi aşama 1 kurar. Aşama 0'da binary yoksa denetlenecek bir
@@ -461,7 +460,7 @@ stage_0() {
         done
         LOCAL_DOMAIN="$reply"
     fi
-    [[ "$LOCAL_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+    [[ "$LOCAL_DOMAIN" =~ $domain_re ]] ||
         die "geçersiz alan adı: $LOCAL_DOMAIN"
     # DD-144: kullanıcı alanı sorulmaz. Kök defaults.env'de sabittir; indirme klasörü
     # ve kütüphane onun altındadır. Sabit yanlış düzenlenirse allowlist durdurur.
@@ -592,9 +591,8 @@ stage_1() {
     retry "apt-upgrade" 2 "$APT_LOCK_TIMEOUT" -- \
         apt-get "${APT_OPTS[@]}" -y -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold full-upgrade
-    # DD-153: yalnız temelin kullandıkları. gnupg (Caddy anahtarı artık .asc), gawk (v1'den
-    # kalma; awk sistemin mawk'ı) ve apache2-utils (ortak htpasswd hesabı kaldırıldı) yok. gpg, gpg-agent ve
-    # zstd yedek içindir (DD-306).
+    # DD-153: yalnız temelin kullandıkları. gnupg (Caddy anahtarı .asc) ve gawk (awk sistemin mawk'ı)
+    # yok. gpg, gpg-agent ve zstd yedek içindir (DD-306).
     retry "apt-base" 2 "$APT_LOCK_TIMEOUT" -- apt-get "${APT_OPTS[@]}" install -y \
         ca-certificates curl ethtool iproute2 procps kmod \
         iptables nftables coreutils util-linux diffutils jq \
@@ -796,7 +794,7 @@ check_wireguard() {
             die "WireGuard: $iface dinleme portu kayıttaki $port değil"
         [[ "$(ip -4 -o addr show dev "$iface" 2>/dev/null || true)" == *" ${s4}/"* ]] ||
             die "WireGuard: $iface üzerinde $s4 yok"
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${s4}:${FILES_PANEL_PORT}/" || true)"
+        code="$(http_code --max-time 3 "http://${s4}:${FILES_PANEL_PORT}/")"
         [[ "$code" == "000" ]] || die "WireGuard: Konsol $iface adresinde yanıt verdi (HTTP $code)"
     done <"$WG_NETWORKS_FILE"
 }
@@ -1006,24 +1004,16 @@ EOF
         LOCAL_DOMAIN="$LOCAL_DOMAIN"
     atomic_write "$DNSMASQ_CONF_FILE" 0644 <"$dns_tmp"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
-    # DD-158/159: Paylaşım'ın adı (paylas.<alan>); Paylaşımlar satırına aittir, Yerel adlar'da kapatılmaz.
-    render_template "$V2_ROOT/templates/paylasim-dnsmasq.conf" "$dns_tmp" 0644 \
-        TAILSCALE_IF="$TAILSCALE_IF" \
-        LOCAL_DOMAIN="$LOCAL_DOMAIN"
-    atomic_write "$DNSMASQ_CONF_DIR/modul-paylasim.conf" 0644 <"$dns_tmp"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
-    # DD-295: indirme servisinin adı (indir.<alan>).
-    render_template "$V2_ROOT/templates/indirme-dnsmasq.conf" "$dns_tmp" 0644 \
-        TAILSCALE_IF="$TAILSCALE_IF" \
-        LOCAL_DOMAIN="$LOCAL_DOMAIN"
-    atomic_write "$DNSMASQ_CONF_DIR/modul-indirme.conf" 0644 <"$dns_tmp"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
-    # DD-301: Git sunucusunun adı (git.<alan>).
-    render_template "$V2_ROOT/templates/git-dnsmasq.conf" "$dns_tmp" 0644 \
-        TAILSCALE_IF="$TAILSCALE_IF" \
-        LOCAL_DOMAIN="$LOCAL_DOMAIN"
-    atomic_write "$DNSMASQ_CONF_DIR/modul-git.conf" 0644 <"$dns_tmp"
-    [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
+    # Yerleşiklerin adları: Paylaşım'ınki paylas.<alan> (DD-158/159; Paylaşımlar satırına aittir, Yerel
+    # adlar'da kapatılmaz), indirme servisininki indir.<alan> (DD-295), Git sunucusununki git.<alan> (DD-301).
+    local name
+    for name in paylasim indirme git; do
+        render_template "$V2_ROOT/templates/$name-dnsmasq.conf" "$dns_tmp" 0644 \
+            TAILSCALE_IF="$TAILSCALE_IF" \
+            LOCAL_DOMAIN="$LOCAL_DOMAIN"
+        atomic_write "$DNSMASQ_CONF_DIR/modul-$name.conf" 0644 <"$dns_tmp"
+        [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && dnsmasq_changed=1
+    done
     rm -f -- "$dns_tmp"
     # DD-156: the operator's confirmed records and forwarding (SETTINGS_FILE) are projected on every run.
     python3 "$SBIN_DIR/master_settings.py" project-dns
@@ -1276,8 +1266,6 @@ ensure_files_panel() {
         FILES_PANEL_USER="$user" \
         FILES_PANEL_GROUP="$group" \
         LOCAL_DOMAIN="$LOCAL_DOMAIN" \
-        V2_VERSION="$V2_VERSION" \
-        DOWNLOADS_SUBDIR="$DOWNLOADS_SUBDIR" \
         PRIVATE_STATE_ROOT="$PRIVATE_STATE_ROOT"
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && changed=1
     systemctl daemon-reload
@@ -1407,37 +1395,34 @@ verify_builtins() {
     die "Paylaşım: paylas.$LOCAL_DOMAIN ya da $TAILSCALE_IPV4:$SHARE_PORT açılmadı (ad $a, port $b, DNS '$ans')"
 }
 
-# DD-295: indirme servisi çalışıyor, arayüzü yerel portunda giriş sormadan yanıt veriyor ve tailnet adresi
-# Konsol'un kapısının ardında (sunucunun kendi adresinden gelen istek reddedilir).
-verify_indirme() {
-    local _ a="" b="" ans=""
-    for _ in $(seq 1 60); do
-        a="$(http_code -H "Host: indir.$LOCAL_DOMAIN" "http://127.0.0.1:$INDIRME_WEB_PORT/api/v2/app/version")"
+# Bir konteyner servisi çalışıyor, yerel portunda (curl argümanları) 200 veriyor ve tailnet adı (ALT_AD.<alan>)
+# Konsol'un kapısının ardında: sunucunun kendi adresinden gelen istek 403 alır.
+verify_gated_service() { # ETİKET BİRİM ALT_AD SANİYE YEREL_HATA curl-argümanları…
+    local label="$1" unit="$2" sub="$3" tries="$4" local_err="$5" _ a="" b="" ans=""
+    shift 5
+    for _ in $(seq 1 "$tries"); do
+        a="$(http_code "$@")"
         [[ "$a" != 200 ]] || break
         sleep 1
     done
-    systemctl is-active --quiet "$INDIRME_UNIT.service" || die "İndirme: servis başlamadı"
-    [[ "$a" == 200 ]] || die "İndirme: arayüz yerel portunda giriş sormadan yanıt vermedi (HTTP $a)"
-    b="$(http_code -H "Host: indir.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
-    ans="$(dig +short +time=2 +tries=1 "indir.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
+    systemctl is-active --quiet "$unit.service" || die "$label: servis başlamadı"
+    [[ "$a" == 200 ]] || die "$label: $local_err (HTTP $a)"
+    b="$(http_code -H "Host: $sub.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
+    ans="$(dig +short +time=2 +tries=1 "$sub.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
     [[ "$b" == 403 && "$ans" == "$TAILSCALE_IPV4" ]] ||
-        die "İndirme: indir.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
+        die "$label: $sub.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
 }
 
-# DD-301: Git sunucusu çalışıyor, yerel portunda yanıt veriyor ve tailnet adresi Konsol'un kapısının ardında.
+# DD-295: indirme servisinin arayüzü yerel portunda giriş sormadan yanıt verir.
+verify_indirme() {
+    verify_gated_service İndirme "$INDIRME_UNIT" indir 60 "arayüz yerel portunda giriş sormadan yanıt vermedi" \
+        -H "Host: indir.$LOCAL_DOMAIN" "http://127.0.0.1:$INDIRME_WEB_PORT/api/v2/app/version"
+}
+
+# DD-301: Git sunucusu (Gitea) yerel portunda yanıt verir.
 verify_git() {
-    local _ a="" b="" ans=""
-    for _ in $(seq 1 90); do
-        a="$(http_code "http://127.0.0.1:$GIT_WEB_PORT/api/healthz")"
-        [[ "$a" != 200 ]] || break
-        sleep 1
-    done
-    systemctl is-active --quiet "$GIT_UNIT.service" || die "Git: servis başlamadı"
-    [[ "$a" == 200 ]] || die "Git: Gitea yerel portunda yanıt vermedi (HTTP $a)"
-    b="$(http_code -H "Host: git.$LOCAL_DOMAIN" "http://$TAILSCALE_IPV4/")"
-    ans="$(dig +short +time=2 +tries=1 "git.$LOCAL_DOMAIN" @"$TAILSCALE_IPV4" 2>/dev/null | head -n1 || true)"
-    [[ "$b" == 403 && "$ans" == "$TAILSCALE_IPV4" ]] ||
-        die "Git: git.$LOCAL_DOMAIN kapısı ya da adı doğrulanamadı (HTTP $b, DNS '$ans')"
+    verify_gated_service Git "$GIT_UNIT" git 90 "Gitea yerel portunda yanıt vermedi" \
+        "http://127.0.0.1:$GIT_WEB_PORT/api/healthz"
 }
 
 # DD-299: tünel merkezi ajan ucunda (WAN_IPV4:TUNEL_PORT, TLS; ajan yolu dışı 404) ve yönetim soketinde yanıt verir.
@@ -1540,13 +1525,11 @@ stage_7() {
     # farklı, aynı 100.64.0.0/10 aralığında; sabit bir adres yazılmaz) geçer, tailnet dışı bir adres
     # (sunucunun WAN IPv4'ü) geçmez.
     tail_probe="${TAILSCALE_IPV4%.*}.$(( (${TAILSCALE_IPV4##*.} + 1) % 254 + 1 ))"
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$PANEL_SOCKET" \
-        -H "Host: panel.${LOCAL_DOMAIN}" "http://localhost/cihaz-denetle" || true)"
+    code="$(http_code --unix-socket "$PANEL_SOCKET" -H "Host: panel.${LOCAL_DOMAIN}" "http://localhost/cihaz-denetle")"
     [[ "$code" == "204" ]] || die "Konsol cihaz denetimi soketin kendi isteğine HTTP $code döndü (beklenen 204)"
     for probe in "${WAN_IPV4}|403" "${tail_probe}|204"; do
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket "$PANEL_SOCKET" \
-            -H "Host: panel.${LOCAL_DOMAIN}" -H "X-Forwarded-For: ${probe%%|*}" \
-            "http://localhost/cihaz-denetle" || true)"
+        code="$(http_code --unix-socket "$PANEL_SOCKET" -H "Host: panel.${LOCAL_DOMAIN}" \
+            -H "X-Forwarded-For: ${probe%%|*}" "http://localhost/cihaz-denetle")"
         [[ "$code" == "${probe#*|}" ]] ||
             die "Konsol cihaz denetimi ${probe%%|*} için HTTP $code döndü (beklenen ${probe#*|})"
     done
@@ -1560,11 +1543,9 @@ stage_7() {
             gate_via=(--unix-socket "${gate_url#unix:}")
             gate_url="http://localhost"
         fi
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${gate_via[@]}" \
-            -H "Host: panel.${LOCAL_DOMAIN}" "${gate_url}${gate_path}" || true)"
+        code="$(http_code "${gate_via[@]}" -H "Host: panel.${LOCAL_DOMAIN}" "${gate_url}${gate_path}")"
         [[ "$code" == "403" ]] || die "Konsol ${gate_path}: X-Konsol başlığı olmadan HTTP $code (beklenen 403)"
-        code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${gate_via[@]}" -H 'X-Konsol: 1' \
-            -H "Host: baska.ornek" "${gate_url}${gate_path}" || true)"
+        code="$(http_code "${gate_via[@]}" -H 'X-Konsol: 1' -H "Host: baska.ornek" "${gate_url}${gate_path}")"
         [[ "$code" == "403" ]] || die "Konsol ${gate_path}: yabancı Host ile HTTP $code (beklenen 403)"
     done
     # DD-180: indirme hesabıyla çalışan bir program (ör. WebDAV ya da dosya arka ucu) root arka uca ve
@@ -1582,7 +1563,7 @@ stage_7() {
         [[ "$code" == "000" ]] || die "İndirme hesabı $sock soketine bağlanabildi (HTTP $code)"
     done
     # Caddy'nin varsayılan TCP yönetim portu (2019) kapalı; yeniden yükleme soketten çalışır.
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:2019/config/" || true)"
+    code="$(http_code --max-time 3 "http://127.0.0.1:2019/config/")"
     [[ "$code" == "000" ]] || die "Caddy yönetim arayüzü TCP'de açık (HTTP $code)"
     systemctl reload caddy || die "Caddy yönetim soketi üzerinden yeniden yüklenemedi"
     # DD-180: Caddy'nin tailnet adresi sunucunun içinden de açıktır; oradan gelen istek (ör.
@@ -1606,7 +1587,7 @@ stage_7() {
         --url "http://127.0.0.1:${FILES_PANEL_PORT}/api/state" --host "panel.${LOCAL_DOMAIN}" 2>&1)" ||
         die "Konsol dosya arka ucu yanıt vermedi: $files_out"
     log INFO "Konsol dosya arka ucu açıldı: $files_out"
-    files_uid="$(ps -o uid= -p "$(systemctl show -p MainPID --value master-files-panel.service)" 2>/dev/null | tr -d ' ')"
+    files_uid="$(unit_uid master-files-panel.service)"
     [[ "$files_uid" == "$DOWNLOADS_UID" ]] ||
         die "Dosya paneli uid '${files_uid}' ile çalışıyor (beklenen $DOWNLOADS_UID; root olmamalı)"
     # DD-143: a WireGuard network's server address must not reach Konsol (check_wireguard).

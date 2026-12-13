@@ -9,13 +9,6 @@ import BaglantiPage from "./pages/BaglantiPage.vue";
 import SystemPage from "./pages/SystemPage.vue";
 import { SECTIONS, type SectionId } from "./sections";
 
-declare module "vue-router" {
-  interface RouteMeta {
-    /** The section a page belongs to (the sidebar's current entry). */
-    section?: SectionId;
-  }
-}
-
 const PAGES: Record<SectionId, Component> = {
   genel: GenelPage,
   servisler: ServislerPage,
@@ -28,7 +21,7 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: "/", redirect: "/genel" },
-    ...SECTIONS.map((s) => ({ path: "/" + s.id, name: s.id, component: PAGES[s.id], meta: { section: s.id } })),
+    ...SECTIONS.map((s) => ({ path: "/" + s.id, name: s.id, component: PAGES[s.id] })),
     { path: "/:rest(.*)*", redirect: "/genel" },
   ],
   // A new page starts at the top; a changed view of the same page (a tab, a filter) keeps the scroll.

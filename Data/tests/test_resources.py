@@ -111,26 +111,14 @@ class ResourceTests(unittest.TestCase):
         wg.assert_not_called()
         sample.assert_called_once()
 
-    def test_port_rows_come_from_state_and_the_wireguard_networks(self):
-        # The base's rows come from state.env (a missing key gives no row, never a default); WireGuard's
-        # from its own networks. Nothing is scanned.
+    def test_base_ports_come_from_state(self):
+        # The base's ports come from state.env (a missing or invalid key gives none, never a default).
+        # Nothing is scanned.
         env = {"FILES_PANEL_PORT": "61009", "SHARE_PORT": "61010", "SSH_PUBLIC_PORT": "22", "TAILSCALE_UDP_PORT": "41641"}
-        networks = [{"iface": "wg0", "port": 61001, "label": "Ev", "active": True},
-                    {"iface": "wg1", "port": 61002, "label": "", "active": False}]
-        rows = self.p.ports(env, networks)
-        self.assertEqual([(r["name"], r["port"], r["proto"], r["scope"]) for r in rows], [
-            ("WireGuard wg0 · Ev", 61001, "udp", "internet"),
-            ("WireGuard wg1", 61002, "udp", "internet"),
-            ("Tailscale", 41641, "udp", "internet"),
-            ("SSH", 22, "tcp", "internet"),
-            ("Paylaşım WebDAV — yalnız Konsol'dan paylaşılanlar (Infuse)", 61010, "tcp", "tailscale"),
-            ("Konsol · dosya arka ucu", 61009, "tcp", "loopback")])
-        self.assertEqual([r.get("vpn") for r in rows], [True, True, None, None, None, None])
-        self.assertEqual(self.p.ports({}, []), [])
-        self.assertNotIn("SSH", [r["name"] for r in self.p.ports(dict(env, SSH_PUBLIC_PORT="not-a-port"), [])])
-        self.assertEqual(self.p.ports(dict(env, CADDY_HTTP_PORT="80", DNS_PORT="53"), [])[2:4], [
-            {"port": 80, "proto": "tcp", "scope": "tailscale", "name": "Caddy — panel ve öbür adresler"},
-            {"port": 53, "proto": "udp+tcp", "scope": "tailscale", "name": "dnsmasq — yerel adlar"}])
+        self.assertEqual(self.p.ports(env), [41641, 22, 61010, 61009])
+        self.assertEqual(self.p.ports({}), [])
+        self.assertNotIn(22, self.p.ports(dict(env, SSH_PUBLIC_PORT="not-a-port")))
+        self.assertEqual(self.p.ports(dict(env, CADDY_HTTP_PORT="80", DNS_PORT="53"))[2:4], [80, 53])
         self.assertNotIn("share", self.p.system())
         self.assertNotIn("ports", self.p.system())
 

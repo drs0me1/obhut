@@ -7,7 +7,7 @@
 # state.env'deki SBIN_DIR'dedir. Yalnız Python standart kütüphanesi.
 #
 #   master-panel serve --listen unix:SOKET [--socket-group GRUP] --state FILE
-#   master-panel check --url URL --host HOST [--socket SOKET]   /api/konsol/kaynaklar denetimi
+#   master-panel check --socket SOKET --url URL --host HOST   /api/konsol/kaynaklar denetimi
 #
 # DD-180: sunucudaki başka bir hesap (ör. indirme hesabıyla çalışan bir servis) yerel
 # ağdan bu root arka uca istek atamasın diye TCP yoktur. Sokete dosya izni (0660, root ve
@@ -39,9 +39,7 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import master_api
@@ -69,6 +67,9 @@ BACKUP_DOWNLOAD = next(r.path for r in master_api.ROUTES if r.name == "yedek_dos
 # Günlükte işlemi yapan: hesap yok, istek Konsol'dan gelir (adres ayrıca yazılır).
 ACTOR = "konsol"
 CSP = ("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# Every answer's headers after its Content-Type (and length).
+SECURITY_HEADERS = (("Cache-Control", "no-store"), ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
+                    ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"))
 # DD-259: live events. A stream ends after STREAM_SECONDS (the page reconnects) and sends a heartbeat
 # well inside the 180 s socket timeout. Caddy keeps 16 connections to this backend; at most
 # STREAM_LIMIT of them may hold a stream.
@@ -87,18 +88,9 @@ HEALTH_UNITS = ("tailscaled.service", "caddy.service", "dnsmasq.service",
                 "refresh-tailnet-config.timer", "master-duvar-denetim.timer", "master-share-network.timer")
 # Tailscale düğüm anahtarının süresi bu kadar gün kala uyarılır.
 KEY_EXPIRY_WARN_DAYS = 14
-SETTINGS_TEXT_LIMIT = 65536
-# Kullanımdaki portlar (WireGuard'ın yeni ağına önerilen port bunlarla çakışmaz): state.env anahtarı,
-# ad, protokol, kapsam; WireGuard ağları kendi kayıtlarından gelir.
-PORT_ROWS = (
-    ("TAILSCALE_UDP_PORT", "Tailscale", "udp", "internet"),
-    ("SSH_PUBLIC_PORT", "SSH", "tcp", "internet"),
-    ("CADDY_HTTP_PORT", "Caddy — panel ve öbür adresler", "tcp", "tailscale"),
-    ("DNS_PORT", "dnsmasq — yerel adlar", "udp+tcp", "tailscale"),
-    ("SHARE_PORT", "Paylaşım WebDAV — yalnız Konsol'dan paylaşılanlar (Infuse)", "tcp", "tailscale"),
-    ("TUNEL_PORT", "Tünel merkezi — ajanların bağlantısı", "tcp", "internet"),
-    ("FILES_PANEL_PORT", "Konsol · dosya arka ucu", "tcp", "loopback"),
-)
+# Kullanımdaki portların state.env anahtarları (WireGuard'ın yeni ağına önerilen port bunlarla çakışmaz).
+PORT_KEYS = ("TAILSCALE_UDP_PORT", "SSH_PUBLIC_PORT", "CADDY_HTTP_PORT", "DNS_PORT", "SHARE_PORT",
+             "TUNEL_PORT", "FILES_PANEL_PORT")
 
 
 # DD-180: Caddy'nin sitesinden gelen istek yalnız başka bir Tailscale cihazından kabul edilir.
@@ -153,24 +145,17 @@ class UnixConnection(http.client.HTTPConnection):
 def cmd_check(args):
     headers = {"Host": args.host, API_HEADER: "1"}
     try:
-        if args.socket:
-            conn = UnixConnection(args.socket, 15)
-            try:
-                conn.request("GET", urllib.parse.urlsplit(args.url).path or "/", headers=headers)
-                resp = conn.getresponse()
-                body = resp.read()
-            finally:
-                conn.close()
-            if resp.status != 200:
-                fail("panel HTTP %d verdi" % resp.status)
-            data = json.loads(body.decode())
-        else:
-            req = urllib.request.Request(args.url, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode())
-    except urllib.error.HTTPError as err:
-        fail("panel HTTP %d verdi" % err.code)
-    except (urllib.error.URLError, http.client.HTTPException, ValueError, OSError, RecursionError) as err:
+        conn = UnixConnection(args.socket, 15)
+        try:
+            conn.request("GET", urllib.parse.urlsplit(args.url).path or "/", headers=headers)
+            resp = conn.getresponse()
+            body = resp.read()
+        finally:
+            conn.close()
+        if resp.status != 200:
+            fail("panel HTTP %d verdi" % resp.status)
+        data = json.loads(body.decode())
+    except (http.client.HTTPException, ValueError, OSError, RecursionError) as err:
         fail("panel yanıt vermedi (%s)" % err)
     # Kurulumun yoklaması sistemin kendi uç noktasıdır; başka yol yok.
     if not isinstance(data, dict) or not isinstance(data.get("version"), str) \
@@ -194,18 +179,6 @@ def read_env(path):
         pass
     return out
 
-
-
-# ------------------------------------------------------- ayarlar (DD-156)
-def read_text(path):
-    """Yapılandırma dosyası: yalnız metin, sınırlı boy; okunamazsa None."""
-    if not path:
-        return None
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read(SETTINGS_TEXT_LIMIT)
-    except OSError:
-        return None
 
 
 
@@ -587,17 +560,10 @@ class Panel:
             pass
         return "Linux"
 
-    def ports(self, env, networks=()):
-        """Kullanımdaki portlar: state.env ve WireGuard'ın ağları; hiçbir yeri taramaz."""
-        rows = []
-        for net in networks:
-            rows.append({"port": net["port"], "proto": "udp", "scope": "internet", "vpn": True,
-                         "name": "WireGuard %s%s" % (net["iface"], " · %s" % net["label"] if net.get("label") else "")})
-        for key, name, proto, scope in PORT_ROWS:
-            port = num_or(env.get(key), 0)
-            if port:
-                rows.append({"port": port, "proto": proto, "scope": scope, "name": name})
-        return rows
+    @staticmethod
+    def ports(env):
+        """Temelin kullandığı portlar (state.env'den; eksik ya da geçersiz anahtar yok sayılır); hiçbir yeri taramaz."""
+        return [port for port in (num_or(env.get(key), 0) for key in PORT_KEYS) if port]
 
     @staticmethod
     def disk(root):
@@ -724,7 +690,11 @@ class Panel:
         except OSError:
             return "warn", "Yeniden başlatma gereksinimi okunamadı"
         else:
-            text = read_text(str(root / "run/reboot-required.pkgs")) or ""
+            try:
+                with open(root / "run/reboot-required.pkgs", encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(65536)
+            except OSError:
+                text = ""
             pkgs = sorted({line.strip() for line in text.splitlines() if line.strip()})
             return "warn", "Güncellemeler yeniden başlatma bekliyor" + (" (%s)" % ", ".join(pkgs[:3]) if pkgs else "")
 
@@ -949,8 +919,7 @@ class Panel:
         return {"items": items}
 
 
-def num_or(value, default):
-    return int(value) if value and str(value).isdigit() else default
+num_or = master_wireguard.num_or
 
 
 def human_bytes(n):
@@ -975,8 +944,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # DD-181: istek satırı yazılmaz (dosya arka ucu gibi); açık bir Konsol sekmesi her 10 sn istek atar.
         pass
 
-    def audit(self, user, action, detail, ok):
-        print("panel: %s %s %s %s -> %s" % (user, self.client(), action, detail, "ok" if ok else "hata"), flush=True)
+    def audit(self, action, detail, ok):
+        print("panel: %s %s %s %s -> %s" % (ACTOR, self.client(), action, detail, "ok" if ok else "hata"), flush=True)
 
     def parse_request(self):
         self.body_read = False
@@ -1022,12 +991,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", CSP)
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
-        for k, v in (extra or {}).items():
+        for k, v in SECURITY_HEADERS + tuple((extra or {}).items()):
             self.send_header(k, v)
         if self.close_connection or self.body_pending():
             self.send_header("Connection", "close")
@@ -1045,31 +1009,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- kapılar
     def gate(self):
-        """Host ve (API için) köken denetimi. İşlemi yapanın günlük adı ya da None (yanıt gönderildi)."""
+        """Host ve (API için) köken denetimi. True ya da False (yanıt gönderildi)."""
         host = (self.headers.get("Host") or "").lower()
         if host not in self.allowed_hosts():
             self.error(403, "bu adresten erişilemez")
-            return None
+            return False
         # DD-180: Caddy her isteğe gerçek istemci adresini yazar (istemcinin yazdığını ezer).
         # Sunucudaki bir program (ör. indirme hesabıyla çalışan bir servis) Caddy'nin tailnet
         # adresine bağlanıp buraya ulaşamasın: istemci başka bir Tailscale cihazı olmalı.
         # Başlıksız istek soketin kendisinden gelir (yalnız root ve Caddy'nin grubu).
         if self.channel() == "tailscale" and not remote_tailnet(self.client()):
             self.error(403, "Konsol yalnız başka bir Tailscale cihazından kullanılır")
-            return None
+            return False
         # Caddy matches its routes (and the device check) on the cleaned path but passes the raw one
         # on: a path with dot or empty segments could match a route here that Caddy did not see.
         segments = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).split("/")[1:]
         if any(s in ("", ".", "..") for s in segments[:-1]) or (segments and segments[-1] in (".", "..")):
             self.error(400, "geçersiz adres")
-            return None
+            return False
         if self.path.startswith("/api/"):
             site = self.headers.get("Sec-Fetch-Site")
             link = self.command == "GET" and self.path.startswith(BACKUP_DOWNLOAD) and site == "same-origin"
             if (self.headers.get(API_HEADER) != "1" and not link) or (site and site not in ("same-origin", "none")):
                 self.error(403, "istek reddedildi (yalnız panel sayfasından)")
-                return None
-        return ACTOR
+                return False
+        return True
 
     def allowed_hosts(self):
         env = read_env(self.panel.args.state)
@@ -1097,8 +1061,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- yöntemler
     def do_GET(self):
-        user = self.gate()
-        if user is None:
+        if not self.gate():
             return
         path = urllib.parse.urlsplit(self.path).path
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -1112,12 +1075,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.route is None:
             self.error(404, "bulunamadı")
             return
-        self.request_user = user  # for a read that writes an audit line (a device's profile or QR code)
-        getattr(self, "api_" + self.route.name)(query)
+        self.dispatch(query)
 
     # -- DD-259: master_api's routes (a test checks every route has its method)
     # DD-265: the settings transaction from the table.
-    def api_ayarlar_plan(self, user, data):
+    def api_ayarlar_plan(self, data):
         try:
             plan = master_settings.Manager(self.panel.args.state).plan(data)
         except master_settings.SettingsError as err:
@@ -1128,7 +1090,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.json(200, plan)
 
-    def settings_action(self, user, action, data):
+    def settings_action(self, action, data):
         if action == "confirm":
             data["client"] = self.client()
             data["host"] = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
@@ -1140,51 +1102,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (master_settings.SettingsError, OSError, ValueError, KeyError, TypeError):
                 item = None
         code, result = self.panel.settings_run(action, data)
-        self.audit(user, "ayar-" + action, master_settings.audit_detail(item), code == 200)
+        self.audit("ayar-" + action, master_settings.audit_detail(item), code == 200)
         self.close_connection = True
         self.json(code, result)
 
-    def api_ayarlar_uygula(self, user, data):
-        self.settings_action(user, "apply", data)
+    def api_ayarlar_uygula(self, data):
+        self.settings_action("apply", data)
 
-    def api_ayarlar_onayla(self, user, data):
-        self.settings_action(user, "confirm", data)
+    def api_ayarlar_onayla(self, data):
+        self.settings_action("confirm", data)
 
-    def api_ayarlar_geri_al(self, user, data):
-        self.settings_action(user, "rollback", data)
+    def api_ayarlar_geri_al(self, data):
+        self.settings_action("rollback", data)
 
-    def api_ayarlar_birak(self, user, data):
-        self.settings_action(user, "discard", data)
+    def api_ayarlar_birak(self, data):
+        self.settings_action("discard", data)
 
     def api_adlar(self, query):
         self.json(200, self.panel.adlar())
 
     # DD-266: Sistem — the update, the reboot, the repair log.
-    def api_guncelleme_baslat(self, user, data):
-        try:
-            version = self.panel.update_start(data)
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
-        self.audit(user, "guncelleme", version, True)
+    def api_guncelleme_baslat(self, data):
+        version = self.panel.update_start(data)
+        self.audit("guncelleme", version, True)
         self.json(202, {"surum": version})
 
-    def api_yeniden_baslat(self, user, data):
+    def api_yeniden_baslat(self, data):
         try:
             delay = self.panel.reboot_start()
         except master_update.UpdateError as err:
-            self.audit(user, "yeniden-baslat", str(err), False)
+            self.audit("yeniden-baslat", str(err), False)
             self.error(err.status, str(err))
             return
-        self.audit(user, "yeniden-baslat", "%d sn" % delay, True)
+        self.audit("yeniden-baslat", "%d sn" % delay, True)
         self.json(202, {"sure": delay})
 
     def api_onarim_gunlugu(self, query):
-        try:
-            text = self.panel.repair_log(query.get("sure", ["72s"])[0])
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
+        text = self.panel.repair_log(query.get("sure", ["72s"])[0])
         self.send(200, text.encode("utf-8"), "text/plain; charset=utf-8")
 
     # DD-267: Dosyalar → Paylaşımlar. Writes go to the share worker.
@@ -1194,94 +1148,72 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (master_shares.ShareError, OSError, ValueError, KeyError):
             self.error(503, "Paylaşım kaydı okunamadı; kurulumu kontrol edin.")
 
-    def share_change(self, user, action, data):
+    def share_change(self, action, data):
         code, result = self.panel.settings_run(action, data, shares=True)
-        self.audit(user, "paylasim-" + action, "klasör paylaşımı", code == 200)
+        self.audit("paylasim-" + action, "klasör paylaşımı", code == 200)
         self.close_connection = True
         self.json(code, result)
 
-    def api_paylasim_kaydet(self, user, data):
-        self.share_change(user, "save", data)
+    def api_paylasim_kaydet(self, data):
+        self.share_change("save", data)
 
-    def api_paylasim_kaldir(self, user, data):
-        self.share_change(user, "remove", data)
+    def api_paylasim_kaldir(self, data):
+        self.share_change("remove", data)
 
     def api_depolama(self, query):
         self.json(200, self.panel.depolama())
 
     # DD-301: Git.
     def api_git(self, query):
-        try:
-            self.json(200, self.panel.git())
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
+        self.json(200, self.panel.git())
 
-    def api_git_eylem(self, user, data):
+    def api_git_eylem(self, data):
         env = read_env(self.panel.args.state)
         # DD-306: the backup reads Gitea's data stopped; only stopping it is allowed meanwhile.
         if data["eylem"] != "durdur" and self.panel.unit_active(env.get("YEDEK_UNIT", "") or "-"):
             self.error(409, "Yedek alınıyor; Git sunucusu yedek bitince kendiliğinden başlar.")
             return
         code, result = self.panel.git_worker(data["eylem"])
-        self.audit(user, "git", data["eylem"], code == 200)
+        self.audit("git", data["eylem"], code == 200)
         self.json(code, result)
 
     # DD-295: İndirme.
     def api_indirme(self, query):
-        try:
-            self.json(200, self.panel.indirme())
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
+        self.json(200, self.panel.indirme())
 
-    def api_indirme_eylem(self, user, data):
+    def api_indirme_eylem(self, data):
         code, result = self.panel.indirme_worker(data["eylem"])
-        self.audit(user, "indirme", data["eylem"], code == 200)
+        self.audit("indirme", data["eylem"], code == 200)
         self.json(code, result)
 
     def api_indirme_imaj(self, query):
         code, result = self.panel.indirme_worker("denetle")
         self.json(code, result)
 
-    def api_indirme_imaj_guncelle(self, user, data):
-        try:
-            self.panel.indirme_update_start()
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
-        self.audit(user, "indirme", "imaj-guncelle", True)
+    def api_indirme_imaj_guncelle(self, data):
+        self.panel.indirme_update_start()
+        self.audit("indirme", "imaj-guncelle", True)
         self.json(202, {"ok": True})
 
     def api_indirme_gunlugu(self, query):
-        try:
-            text = self.panel.indirme_log()
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
+        text = self.panel.indirme_log()
         self.send(200, text.encode("utf-8"), "text/plain; charset=utf-8")
 
     def api_onarim(self, query):
         self.json(200, self.panel.repair_info())
 
-    def api_onarim_baslat(self, user, data):
-        try:
-            kip = self.panel.repair_start(data.get("kip", "onar"))
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
-        self.audit(user, "onarim", kip, True)
+    def api_onarim_baslat(self, data):
+        kip = self.panel.repair_start(data.get("kip", "onar"))
+        self.audit("onarim", kip, True)
         self.json(202, {"kip": kip})
 
     # -- DD-306: Sistem → Yedek
     def api_yedek(self, query):
         self.json(200, self.panel.backup_info())
 
-    def api_yedek_al(self, user, data):
-        try:
-            self.panel.backup_start(data["parola"])
-        except master_update.UpdateError as err:
-            self.error(err.status, str(err))
-            return
-        self.audit(user, "yedek-al", "-", True)
+    def api_yedek_al(self, data):
+        self.panel.backup_start(data["parola"])
+        self.audit("yedek-al", "-", True)
         self.json(202, {"ok": True})
 
     def api_yedek_dosya(self, query):
@@ -1294,14 +1226,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with os.fdopen(fd, "rb") as fh:
             self.send_response(200)
             for key, value in (("Content-Type", "application/octet-stream"), ("Content-Length", str(size)),
-                               ("Content-Disposition", 'attachment; filename="%s"' % name), ("Cache-Control", "no-store"),
-                               ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
-                               ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer")):
+                               ("Content-Disposition", 'attachment; filename="%s"' % name)) + SECURITY_HEADERS:
                 self.send_header(key, value)
             self.end_headers()
             if self.command == "HEAD":
                 return
-            self.audit(self.request_user, "yedek-indir", name, True)
+            self.audit("yedek-indir", name, True)
             remaining = size
             try:
                 while remaining > 0:
@@ -1345,9 +1275,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             self.close_connection = True
             self.send_response(200)
-            for name, value in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store"),
-                                ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
-                                ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("Connection", "close")):
+            for name, value in (("Content-Type", "text/event-stream; charset=utf-8"),) + SECURITY_HEADERS + (("Connection", "close"),):
                 self.send_header(name, value)
             self.end_headers()
             if self.command == "HEAD":
@@ -1375,33 +1303,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.panel.events.unsubscribe(channel)
 
     # -- DD-271: WireGuard (master_wireguard; every change through master-wg). The audit line is
-    #    "wireguard-<verb>"; Konsol's audit table words it. DD-275: the access-changing actions are
-    #    settings actions (settings_action), audited as ayar-<action> with the WireGuard action named.
+    #    "wireguard-<verb>". DD-275: the access-changing actions are settings actions (settings_action),
+    #    audited as ayar-<action> with the WireGuard action named.
+    def wireguard_audit(self, verb, detail, ok):
+        self.audit("wireguard-" + verb, detail, ok)
+
     def wireguard_call(self, call, *args):
         """Runs a WireGuard operation with this request's audit; JSON reply, the status of the route."""
-        audit = lambda verb, detail, ok: self.audit(self.request_user, "wireguard-" + verb, detail, ok)
-        try:
-            body = call(*args, audit)
-        except master_wireguard.WireGuardError as err:
-            self.error(err.status, str(err))
-            return
-        self.json(self.route.status, body)
+        self.json(self.route.status, call(*args, self.wireguard_audit))
 
     def wireguard_download(self, call):
-        audit = lambda verb, detail, ok: self.audit(self.request_user, "wireguard-" + verb, detail, ok)
-        try:
-            body, ctype, headers = call(self.params["iface"], self.params["name"], audit)
-        except master_wireguard.WireGuardError as err:
-            self.error(err.status, str(err))
-            return
-        self.send(200, body, ctype, headers)
+        self.send(200, *call(self.params["iface"], self.params["name"], self.wireguard_audit))
 
     def api_wireguard(self, query):
-        try:
-            state = self.panel.wireguard.state()
-        except master_wireguard.WireGuardError as err:
-            self.error(err.status, str(err))
-            return
+        state = self.panel.wireguard.state()
         # DD-275: the settings revision the tab's planned actions send ("" when it cannot be read: refused).
         try:
             state["revizyon"] = master_settings.Manager(self.panel.args.state).revision()
@@ -1409,22 +1324,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             state["revizyon"] = ""
         self.json(200, state)
 
-    def api_wireguard_ag_ayarlar(self, user, data):
+    def api_wireguard_ag_ayarlar(self, data):
         self.wireguard_call(self.panel.wireguard.network_settings, self.params["iface"], data)
 
-    def api_wireguard_cihaz_ekle(self, user, data):
+    def api_wireguard_cihaz_ekle(self, data):
         self.wireguard_call(self.panel.wireguard.add_peer, self.params["iface"], data)
 
-    def api_wireguard_cihaz_kaldir(self, user, data):
+    def api_wireguard_cihaz_kaldir(self, data):
         self.wireguard_call(self.panel.wireguard.remove_peer, self.params["iface"], self.params["name"])
 
-    def api_wireguard_cihaz_dns(self, user, data):
+    def api_wireguard_cihaz_dns(self, data):
         self.wireguard_call(self.panel.wireguard.peer_dns, self.params["iface"], self.params["name"], data)
 
-    def api_wireguard_cihaz_keepalive(self, user, data):
+    def api_wireguard_cihaz_keepalive(self, data):
         self.wireguard_call(self.panel.wireguard.peer_keepalive, self.params["iface"], self.params["name"], data)
 
-    def api_wireguard_cihaz_durum(self, user, data):
+    def api_wireguard_cihaz_durum(self, data):
         self.wireguard_call(self.panel.wireguard.switch_peer, self.params["iface"], self.params["name"], data)
 
     def api_wireguard_profil(self, query):
@@ -1444,56 +1359,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = call(env, *args)
         except master_tunel.TunelError as err:
             if verb:
-                self.audit(self.request_user, "tunel-" + verb, detail, False)
+                self.audit("tunel-" + verb, detail, False)
             self.error(err.status, str(err))
             return
         if verb:
-            self.audit(self.request_user, "tunel-" + verb, detail, True)
+            self.audit("tunel-" + verb, detail, True)
         self.json(self.route.status, body)
 
     def api_genel_ad(self, query):
         self.json(200, master_tunel.public_view(read_env(self.panel.args.state)))
 
-    def api_genel_ad_degistir(self, user, data):
+    def api_genel_ad_degistir(self, data):
         env = read_env(self.panel.args.state)
         try:
             name, changed, count = master_tunel.set_public_name(env, data["ad"], env.get("SBIN_DIR", ""))
         except master_tunel.TunelError as err:
-            self.audit(user, "genel-ad", data["ad"].strip()[:253] or "-", False)
+            self.audit("genel-ad", data["ad"].strip()[:253] or "-", False)
             self.error(err.status, str(err))
             return
         if changed:
-            self.audit(user, "genel-ad", name or "-", True)
+            self.audit("genel-ad", name or "-", True)
         self.json(200, dict(master_tunel.public_view(env), degisti=changed, profiller=count))
 
     def api_tunel(self, query):
         self.tunel_call(None, "", master_tunel.state)
 
-    def api_tunel_ajan_ekle(self, user, data):
+    def api_tunel_ajan_ekle(self, data):
         self.tunel_call("ajan-ekle", data["name"], master_tunel.add_agent, data)
 
-    def api_tunel_ajan_kur(self, user, data):
+    def api_tunel_ajan_kur(self, data):
         self.tunel_call("ajan-kur", self.params["name"], master_tunel.reinstall_agent, self.params["name"])
 
-    def api_tunel_ajan_kaldir(self, user, data):
+    def api_tunel_ajan_kaldir(self, data):
         self.tunel_call("ajan-kaldir", self.params["name"], master_tunel.remove_agent, self.params["name"])
 
-    def api_tunel_ajan_etiket(self, user, data):
+    def api_tunel_ajan_etiket(self, data):
         self.tunel_call("ajan-etiket", self.params["name"], master_tunel.label_agent, self.params["name"], data)
 
-    def api_tunel_ajan_tara(self, user, data):
+    def api_tunel_ajan_tara(self, data):
         self.tunel_call(None, "", master_tunel.scan_agent, self.params["name"])
 
-    def api_tunel_ajan_tani(self, user, data):
+    def api_tunel_ajan_tani(self, data):
         self.tunel_call(None, "", master_tunel.probe_agent, self.params["name"], data)
 
-    def api_tunel_kural_ekle(self, user, data):
+    def api_tunel_kural_ekle(self, data):
         self.tunel_call("kural-ekle", data["listen_agent"], master_tunel.add_rule, data)
 
-    def api_tunel_kural_degistir(self, user, data):
+    def api_tunel_kural_degistir(self, data):
         self.tunel_call("kural-degistir", self.params["kural"], master_tunel.update_rule, self.params["kural"], data)
 
-    def api_tunel_kural_kaldir(self, user, data):
+    def api_tunel_kural_kaldir(self, data):
         self.tunel_call("kural-kaldir", self.params["kural"], master_tunel.remove_rule, self.params["kural"])
 
     def do_HEAD(self):
@@ -1501,8 +1416,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
     def do_POST(self):
-        user = self.gate()
-        if user is None:
+        if not self.gate():
             return
         path = urllib.parse.urlsplit(self.path).path
         # DD-259/261: every answer comes from the table; a body without the declared shape is refused.
@@ -1519,8 +1433,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except master_api.SchemaError as err:
             self.error(400, "İstek biçimi geçersiz: %s" % err)
             return
-        self.request_user = user
-        getattr(self, "api_" + self.route.name)(user, data)
+        self.dispatch(data)
+
+    def dispatch(self, arg):
+        """The route's method; an UpdateError or WireGuardError it raises is the reply (its status and text)."""
+        try:
+            getattr(self, "api_" + self.route.name)(arg)
+        except (master_update.UpdateError, master_wireguard.WireGuardError) as err:
+            self.error(err.status, str(err))
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -1588,7 +1508,7 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("--url", required=True)
     c.add_argument("--host", required=True)
-    c.add_argument("--socket", default="")
+    c.add_argument("--socket", required=True)
     args = parser.parse_args()
     if args.cmd == "serve":
         cmd_serve(args)

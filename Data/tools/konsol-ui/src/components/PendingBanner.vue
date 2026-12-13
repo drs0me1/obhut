@@ -12,7 +12,7 @@ import Modal from "./ui/Modal.vue";
 import { live, setPending } from "../live";
 import { confirmChange, discardChange, rollBackChange } from "../api/ayarlar";
 import { tailnetKonsol } from "../links";
-import { countdown } from "../format";
+import { countdown, errorText } from "../format";
 import { pendingTitle } from "../pending";
 import { baglantiRoute } from "../sections";
 
@@ -106,7 +106,7 @@ async function act(kind: "onayla" | "geri-al"): Promise<void> {
     setPending(null);
     say(kind === "onayla" ? "Ayarlar kalıcı olarak kaydedildi." : "Önceki ayarlar geri yüklendi.");
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = errorText(err);
   } finally {
     busy.value = false;
   }
@@ -133,7 +133,7 @@ async function discard(): Promise<void> {
     setPending(null);
     say("Takılan işlem bırakıldı; kaydedilmiş ayarlar için kurulumu yeniden çalıştırın.");
   } catch (err) {
-    discardError.value = err instanceof Error ? err.message : String(err);
+    discardError.value = errorText(err);
   } finally {
     busy.value = false;
   }

@@ -5,18 +5,17 @@
 import { computed, ref, useId, watch } from "vue";
 import { fold } from "../../format";
 
-const props = withDefaults(defineProps<{ word?: string }>(), { word: "onayla" });
 const confirmed = defineModel<boolean>("confirmed", { default: false });
 
 const id = useId();
 const text = ref("");
-const matches = computed(() => fold(text.value.trim()) === fold(props.word));
+const matches = computed(() => fold(text.value.trim()) === "onayla");
 watch(matches, (ok) => (confirmed.value = ok), { immediate: true });
 </script>
 
 <template>
   <div class="confirm-word">
-    <label :for="id" class="field-label">Onaylamak için <strong class="confirm-word-text">{{ word }}</strong> yazın</label>
+    <label :for="id" class="field-label">Onaylamak için <strong class="confirm-word-text">onayla</strong> yazın</label>
     <input
       :id="id"
       v-model="text"

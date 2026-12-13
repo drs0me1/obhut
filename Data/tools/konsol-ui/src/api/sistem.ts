@@ -10,21 +10,9 @@ import {
   type Yedek,
   type YenidenBaslatma,
 } from "./sema";
-import { ApiError, KONSOL_HEADERS, getJson, postJson } from "./http";
-import { isObject, isText, shaped } from "./konsol";
+import { getJson, getText, postJson } from "./http";
+import { isNumber, isObject, isText, shaped } from "./konsol";
 
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
-/** The backend's own words from an error reply, or the status. */
-export async function errorOf(res: Response): Promise<string> {
-  let body: unknown = null;
-  try {
-    body = await res.json();
-  } catch {
-    body = null;
-  }
-  return isObject(body) && isText(body.error) ? body.error : `Sunucu yanıtı: HTTP ${res.status}`;
-}
 
 export async function readRepairReport(): Promise<Onarim> {
   const value = shaped<Onarim>(await getJson(YOLLAR.onarim), (v) => typeof v.calisiyor === "boolean");
@@ -41,12 +29,10 @@ export async function startRepairRun(kip: "onar" | "denetle"): Promise<OnarimBas
 
 /** master-onar's journal for 72 hours or a week: a plain-text reply (route flag text). */
 export async function readRepairLog(span: "72s" | "7g"): Promise<string> {
-  const res = await fetch(`${YOLLAR.onarim_gunlugu}?sure=${span}`, { headers: KONSOL_HEADERS, credentials: "same-origin", cache: "no-store" });
-  if (!res.ok) throw new ApiError(res.status, await errorOf(res));
-  return res.text();
+  return getText(`${YOLLAR.onarim_gunlugu}?sure=${span}`);
 }
 
-export function isUpdate(v: Record<string, unknown>): boolean {
+function isUpdate(v: Record<string, unknown>): boolean {
   return isText(v.kurulu) && typeof v.yeni === "boolean" && isObject(v.is) && isText(v.is.durum);
 }
 

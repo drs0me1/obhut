@@ -684,8 +684,11 @@ EOF
 import re, sys
 root = sys.argv[1]
 lines = open(root + "/install.sh", encoding="utf-8").read().split("\n")
-calls, i = {}, 0
+calls, i, loop = {}, 0, []
 while i < len(lines):
+    f = re.match(r"\s*for name in ([a-z0-9 -]+); do$", lines[i])
+    if f:
+        loop = f.group(1).split()
     m = re.search(r"render_template \"\$V2_ROOT/([^\"]+)\"", lines[i])
     if m:
         block = [lines[i]]
@@ -693,7 +696,11 @@ while i < len(lines):
             i += 1
             block.append(lines[i])
         keys = set(re.findall(r"([A-Z][A-Z0-9_]*)=", " ".join(block)))
-        calls.setdefault(m.group(1), set()).update(keys)
+        # A loop over the built-ins renders one template per name.
+        names = loop if "$name" in m.group(1) else [None]
+        assert names, "döngü adları bulunamadı: " + m.group(1)
+        for n in names:
+            calls.setdefault(m.group(1).replace("$name", n) if n else m.group(1), set()).update(keys)
     i += 1
 assert calls, "render_template çağrısı bulunamadı"
 missing = []
@@ -850,8 +857,8 @@ assert not missing, missing
     grep -qx 'ROLLBACK_BACKOFF = 15' "$V2_ROOT/panel/master_settings.py"
     # DD-265: the transaction's routes are in the route table, on the same workers.
     grep -qF 'Route("POST", "/api/konsol/ayarlar/birak", "ayarlar_birak",' "$V2_ROOT/panel/master_api.py"
-    grep -qF 'self.settings_action(user, "rollback", data)' "$V2_ROOT/panel/master-panel"
-    grep -qF 'self.settings_action(user, "discard", data)' "$V2_ROOT/panel/master-panel"
+    grep -qF 'self.settings_action("rollback", data)' "$V2_ROOT/panel/master-panel"
+    grep -qF 'self.settings_action("discard", data)' "$V2_ROOT/panel/master-panel"
     grep -qF 'geri alma takıldıysa: Yeniden dene ya da Bırak' "$V2_ROOT/install.sh"
     # The watchdog resets Caddy's start limit and checks the firewall again once Tailscale answers.
     body="$(awk '/^recover_failed_bound_units\(\)/,/^}$/' "$rt")"
@@ -1034,8 +1041,7 @@ EOF
 @test "refresh-tailnet waits for tailscale IP before reading state" {
     grep -q 'tailscale wait --timeout=' "$V2_ROOT/scripts/refresh-tailnet-config"
     grep -q 'wait_for_tailscale_ready' "$V2_ROOT/scripts/refresh-tailnet-config"
-    grep -q 'REFRESH_TAILNET_WAIT_TIMEOUT=120s' \
-        "$V2_ROOT/systemd/refresh-tailnet-config.service"
+    grep -qx 'WAIT_TIMEOUT=120s' "$V2_ROOT/scripts/refresh-tailnet-config"
     grep -q 'TimeoutStartSec=150s' \
         "$V2_ROOT/systemd/refresh-tailnet-config.service"
     # Soft-skip after wait failure must not fail the oneshot hard.
@@ -1835,55 +1841,6 @@ EOF
     grep -qx '/kurulum/' "$V2_ROOT/../.gitignore"
 }
 
-snapshot_keys() {
-    K1="$(printf 'A%.0s' {1..43})="
-    K2="$(printf 'B%.0s' {1..43})="
-    K3="$(printf 'C%.0s' {1..43})="
-    K4="$(printf 'D%.0s' {1..43})="
-}
-
-snapshot_server_conf() {
-    snapshot_keys
-    cat <<EOF
-# master-stack — [Interface] kurulumundur
-[Interface]
-Address = 10.8.0.1/24, fdcc:ad94:bacf:61a4::1/112
-ListenPort = 61001
-MTU = 1420
-PrivateKey = $K1
-
-# peer: iph0
-[Peer]
-PublicKey = $K2
-PresharedKey = $K3
-AllowedIPs = 10.8.0.2/32, fdcc:ad94:bacf:61a4::2/128
-
-# peer: mac.book_1
-[Peer]
-PublicKey = $K4
-PresharedKey = $K3
-AllowedIPs = 10.8.0.3/32, fdcc:ad94:bacf:61a4::3/128
-EOF
-}
-
-snapshot_profile() {
-    snapshot_keys
-    cat <<EOF
-[Interface]
-PrivateKey = $K2
-Address = 10.8.0.2/32, fdcc:ad94:bacf:61a4::2/128
-MTU = 1420
-DNS = 1.1.1.1, 2606:4700:4700::1111
-
-[Peer]
-PublicKey = $K1
-PresharedKey = $K3
-AllowedIPs = 0.0.0.0/0, ::/0
-PersistentKeepalive = 21
-Endpoint = ${1:-203.0.113.7}:61001
-EOF
-}
-
 @test "the installer carries nothing from the Mac: no snapshot, no restore, no WireGuard upload" {
     # DD-143: kurulum WireGuard ağı yaratmaz ve Mac'ten hiçbir dosya okumaz.
     local key
@@ -2425,7 +2382,7 @@ builtin_harness() {
     run ! grep -q '__[A-Z][A-Z0-9_]*__' "$files" "$share"
     # Files: the downloads account by name, loopback, no package folders, no retired arguments.
     grep -qx 'User=kullanici' "$files"
-    grep -q -- '--listen 127.0.0.1:61009 --root /srv --trash .cop --domain=ayc --version=2026.08.06-v2-test --downloads-dir=downloads$' "$files"
+    grep -q -- '--listen 127.0.0.1:61009 --root /srv --trash .cop --domain=ayc$' "$files"
     grep -qx 'InaccessiblePaths=/var/lib' "$files"
     # WebDAV: the downloads uid, the registry as a credential, one loopback listener, trash and private state hidden.
     grep -qx 'User=1000' "$share"
@@ -2464,9 +2421,10 @@ builtin_harness() {
     s6="$(awk '/^stage_6\(\)/,/^}$/' "$V2_ROOT/install.sh")"
     # The name: rendered beside the base names, before dnsmasq's check. No managed name is switched off in
     # Konsol (rebuild phase 6): nothing filters the rendered names.
-    grep -qF 'render_template "$V2_ROOT/templates/paylasim-dnsmasq.conf" "$dns_tmp" 0644' <<<"$s6"
-    grep -qF 'atomic_write "$DNSMASQ_CONF_DIR/modul-paylasim.conf" 0644 <"$dns_tmp"' <<<"$s6"
-    awk '/templates\/paylasim-dnsmasq.conf/ {r = NR} /modul-paylasim.conf/ {w = NR}
+    grep -qx '    for name in paylasim indirme git; do' <<<"$s6"
+    grep -qF 'render_template "$V2_ROOT/templates/$name-dnsmasq.conf" "$dns_tmp" 0644' <<<"$s6"
+    grep -qF 'atomic_write "$DNSMASQ_CONF_DIR/modul-$name.conf" 0644 <"$dns_tmp"' <<<"$s6"
+    awk '/templates\/\$name-dnsmasq.conf/ {r = NR} /modul-\$name.conf/ {w = NR}
          /dnsmasq --test/ {t = NR} END { exit !(r && w > r && t > w) }' <<<"$s6"
     run ! grep -qE 'filter-dns|dns-enabled' "$V2_ROOT/install.sh"
     # The site: rendered straight into Caddy's import folder before Caddy's validation; no publication
@@ -2861,7 +2819,7 @@ files_panel_start() {
     # DD-149: the share account never reaches this backend; it only manages the links.
     FPORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     python3 "$FPANEL" serve --listen "127.0.0.1:$FPORT" --root "$TMP/root" \
-        --domain ayc --version 2026.08.06-v2-test >"$TMP/fpanel.log" 2>&1 &
+        --domain ayc >"$TMP/fpanel.log" 2>&1 &
     PANEL_PID=$!
     for _ in $(seq 1 100); do
         curl -s -o /dev/null "http://127.0.0.1:$FPORT/" && return 0
@@ -3281,7 +3239,7 @@ PY
     s7="$(awk '/^stage_7\(\)/,/^print_summary\(\)/' "$V2_ROOT/install.sh")"
     run ! grep -q 'panele yönlenmedi' <<<"$s7"
     grep -q 'master-files-panel" check' <<<"$s7"
-    grep -q 'ps -o uid= -p' <<<"$s7"
+    grep -qF 'files_uid="$(unit_uid master-files-panel.service)"' <<<"$s7"
     # DD-271: the "no file backend on a VPN address" check is the base's WireGuard check.
     run ! grep -q 'wg_first_addr' <<<"$s7"
     awk '/^check_wireguard\(\)/,/^}$/' "$V2_ROOT/install.sh" | grep -qF 'http://${s4}:${FILES_PANEL_PORT}/'
@@ -4064,7 +4022,6 @@ wg_revision() {
     [ "${#VPN_IFACES[@]}" -eq 0 ]
     # No wg-quick PostUp rules: the firewall script owns netfilter (DD-17).
     run ! grep -q 'PostUp' <<<"$(grep -vE '^[[:space:]]*#' "$V2_ROOT/install.sh")"
-    run ! grep -q 'WG_PUBLIC_PORT' <<<"$(awk '/^docker_return_pairs\(\)/,/^}$/' "$fw")"
 }
 
 @test "the tailnet allowlist is the base's fixed entries and the exact count follows it (DD-172)" {
@@ -4388,7 +4345,7 @@ EOF
     grep -qx 'STREAM_HEARTBEAT_SECONDS = 15' "$panel"
     grep -qx 'STREAM_LIMIT = 4' "$panel"
     [ "$(grep -c 'max_conns_per_host 16' "$caddy")" -ge 2 ]
-    [ "$(grep -c 'olaylar' <<<"$(awk '/def gate\(self\):/,/return ACTOR/' "$panel")")" -eq 0 ]
+    [ "$(grep -c 'olaylar' <<<"$(awk '/def gate\(self\):/,/return True/' "$panel")")" -eq 0 ]
     # DD-267: the build is Konsol at the console's root; its hidden files are never placed and every file
     # not in this version is removed (the console folder test drives ensure_console_pages).
     grep -qF 'atomic_write "$CONSOLE_WEB_DIR/$rel" 0644 <"$f"' "$install"

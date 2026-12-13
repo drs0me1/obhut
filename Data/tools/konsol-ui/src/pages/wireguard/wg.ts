@@ -47,7 +47,7 @@ export function nextNetwork(state: WgState): number | null {
 }
 
 /** Who holds a UDP port already: a network's interface, "sunucu" for the base's own ports, or null. */
-export function portOwner(state: WgState, port: number): string | null {
+function portOwner(state: WgState, port: number): string | null {
   const n = state.networks.find((x) => x.port === port);
   if (n) return n.iface;
   return state.reserved.includes(port) ? "sunucu" : null;

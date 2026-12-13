@@ -191,21 +191,10 @@ def kur(env):
     if not pinned(env):
         image = master_indirme.pull({"INDIRME_IMAGE": channel(env)})
         master_settings.atomic(pin_file(env), "%s %s\n" % (channel(env), image), 0o600)
-    changed = False
-    for path, text in units(env).items():
-        try:
-            same = Path(path).read_text(encoding="utf-8") == text
-        except FileNotFoundError:
-            same = False
-        if not same:
-            master_settings.atomic(path, text, 0o644)
-            changed = True
-    if changed:
-        run(["systemctl", "daemon-reload"])
+    changed = master_indirme.write_units(env, units(env))
     active = run(["systemctl", "is-active", "--quiet", service(env)], check=False)[0] == 0
     if changed or not active:
-        run(["systemctl", "reset-failed", service(env)], check=False)
-        run(["systemctl", "restart", service(env)], timeout=300)
+        master_indirme.restart(env, service(env), 300)
 
 
 def repositories(env):

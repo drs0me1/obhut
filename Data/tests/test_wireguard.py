@@ -321,8 +321,6 @@ class ReadTests(Fixture):
             nets = self.p.wireguard.networks()
             self.assertEqual(nets, [{"iface": "wg0", "port": 61001, "label": "Ev ağı", "active": True,
                                      "server4": "10.8.0.1", "server6": "fdcc::1", "open": True}])
-            ports = self.p.ports(panel.read_env(str(self.state)), nets)
-        self.assertIn({"port": 61001, "proto": "udp", "scope": "internet", "vpn": True, "name": "WireGuard wg0 · Ev ağı"}, ports)
         self.stopped.write_text("wg0\n")
         with patch.object(self.p, "run_tool", side_effect=AssertionError("a stopped WireGuard is not asked")):
             self.assertEqual(self.p.wireguard.networks(), [])

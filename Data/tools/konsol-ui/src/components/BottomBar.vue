@@ -13,7 +13,7 @@ const current = (id: SectionId) => (route.name === id ? "page" : undefined);
   <nav class="bottom-bar" aria-label="Alt menü">
     <RouterLink v-for="s in SECTIONS" :key="s.id" :to="'/' + s.id" class="bb-item" :data-nav="s.id" :aria-current="current(s.id)">
       <Icon :name="s.icon" :size="22" />
-      <span>{{ s.short }}</span>
+      <span>{{ s.title }}</span>
     </RouterLink>
   </nav>
 </template>

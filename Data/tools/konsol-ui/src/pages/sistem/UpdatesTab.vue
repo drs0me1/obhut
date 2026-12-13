@@ -13,7 +13,7 @@ import StatusPill from "../../components/ui/StatusPill.vue";
 import type { Tone } from "../../components/ui/types";
 import { readUpdate, startUpdate } from "../../api/sistem";
 import { live, serverNow } from "../../live";
-import { UNKNOWN, dateTime, shortVersion, since } from "../../format";
+import { UNKNOWN, dateTime, errorText, shortVersion, since } from "../../format";
 import type { Guncelleme } from "../../api/sema";
 
 const g = computed(() => live.guncelleme);
@@ -29,7 +29,7 @@ async function load(fresh = false): Promise<Guncelleme | null> {
     readError.value = "";
     return value;
   } catch (err) {
-    readError.value = err instanceof Error ? err.message : String(err);
+    readError.value = errorText(err);
     return null;
   } finally {
     loading.value = false;
@@ -130,7 +130,7 @@ async function confirm(): Promise<void> {
     note.value = "Güncelleme başladı; bu sayfa açık kalabilir.";
     live.guncelleme = { ...r, is: { durum: "calisiyor", asama: "İndiriliyor", hedef: r.son, mesaj: "", bitis: null } };
   } catch (err) {
-    sendError.value = err instanceof Error ? err.message : String(err);
+    sendError.value = errorText(err);
     void load();
   } finally {
     sending.value = false;

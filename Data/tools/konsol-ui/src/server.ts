@@ -3,8 +3,8 @@
 import { computed } from "vue";
 import { checkLevel, live, type Level } from "./live";
 import { UNKNOWN, bytes, fold, shortVersion, uptime } from "./format";
+import { isNumber } from "./api/konsol";
 
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export const hostLine = computed(() => {
   const k = live.kaynaklar;
@@ -26,17 +26,17 @@ export const tailscale = computed<{ level: Level | "unknown"; text: string; deta
 
 export const cpu = computed(() => {
   const v = live.kaynaklar?.cpu;
-  return num(v) ? v : null;
+  return isNumber(v) ? v : null;
 });
-export const cores = computed(() => (num(live.kaynaklar?.cores) ? `${live.kaynaklar.cores} çekirdek` : UNKNOWN));
+export const cores = computed(() => (isNumber(live.kaynaklar?.cores) ? `${live.kaynaklar.cores} çekirdek` : UNKNOWN));
 export const memory = computed(() => {
   const m = live.kaynaklar?.mem;
-  if (!m || !num(m.total) || !num(m.used) || m.total <= 0) return null;
+  if (!m || !isNumber(m.total) || !isNumber(m.used) || m.total <= 0) return null;
   return { text: `${bytes(m.used)} / ${bytes(m.total)}`, value: (100 * m.used) / m.total };
 });
 export const disk = computed(() => {
   const d = live.kaynaklar?.disk;
-  if (!d || !num(d.total) || !num(d.free) || d.total <= 0) return null;
+  if (!d || !isNumber(d.total) || !isNumber(d.free) || d.total <= 0) return null;
   const used = Math.max(0, d.total - d.free);
   return { text: `${bytes(used)} / ${bytes(d.total)}`, value: (100 * used) / d.total };
 });

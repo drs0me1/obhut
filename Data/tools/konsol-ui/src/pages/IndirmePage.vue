@@ -22,7 +22,7 @@ import Switch from "../components/ui/Switch.vue";
 import { actIndirme, checkImage, readIndirme, readIndirmeLog, startImageUpdate } from "../api/indirme";
 import type { Indirme, IndirmeEylemi, IndirmeImaji } from "../api/sema";
 import { serverNow } from "../live";
-import { UNKNOWN, bytes, dateTime } from "../format";
+import { UNKNOWN, bytes, dateTime, errorText } from "../format";
 import { STATES, UNKNOWN_STATE } from "./indirme-durum";
 
 const view = ref<Indirme | null>(null);
@@ -38,7 +38,7 @@ async function load(): Promise<void> {
     view.value = await readIndirme();
     loadError.value = "";
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err);
+    loadError.value = errorText(err);
   } finally {
     loading = false;
   }
@@ -93,7 +93,7 @@ async function act(eylem: IndirmeEylemi["eylem"], area: Area): Promise<boolean> 
     note.value = DONE[eylem];
     return true;
   } catch (err) {
-    errors.value[area] = err instanceof Error ? err.message : String(err);
+    errors.value[area] = errorText(err);
     return false;
   } finally {
     busy.value = "";
@@ -140,7 +140,7 @@ async function runCheck(): Promise<void> {
     check.value = await checkImage();
   } catch (err) {
     check.value = null;
-    checkError.value = err instanceof Error ? err.message : String(err);
+    checkError.value = errorText(err);
   } finally {
     checking.value = false;
   }
@@ -206,7 +206,7 @@ async function confirmUpdate(): Promise<void> {
     note.value = "İmaj güncellemesi başladı.";
     if (view.value) view.value = { ...view.value, guncelleniyor: true };
   } catch (err) {
-    updateError.value = err instanceof Error ? err.message : String(err);
+    updateError.value = errorText(err);
   } finally {
     updateSending.value = false;
     void load();
@@ -229,7 +229,7 @@ async function loadLog(): Promise<void> {
     await nextTick();
     if (logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight;
   } catch (err) {
-    logError.value = err instanceof Error ? err.message : String(err);
+    logError.value = errorText(err);
   } finally {
     logLoading.value = false;
   }

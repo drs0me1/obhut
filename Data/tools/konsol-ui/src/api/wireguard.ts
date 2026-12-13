@@ -14,9 +14,8 @@ import {
   type WireGuardCihazi,
 } from "./sema";
 import { getBlob, getJson, postJson } from "./http";
-import { isObject, isText, shaped } from "./konsol";
+import { isNumber, isObject, isText, shaped } from "./konsol";
 
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const num = (v: unknown, fallback = 0) => (isNumber(v) ? v : fallback);
 

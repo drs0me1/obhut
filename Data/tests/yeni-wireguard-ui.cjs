@@ -264,7 +264,6 @@ h.dynamic.push([/^\/api\/konsol\/wireguard\/nets\/(wg\d)\/peers\/([^/]+)\/(remov
 // ---- helpers
 const url = (hash) => new URL("/" + hash, base).href;
 const WG = "#/baglanti?sekme=wireguard";
-const queryOf = async (page) => new URLSearchParams((await page.evaluate(() => location.hash)).split("?")[1] ?? "");
 const wgPosts = (suffix) => h.requests.filter((r) => r.method === "POST" && r.path === BASE + suffix).map((r) => r.body);
 const wgGets = (suffix) => h.requests.filter((r) => r.method === "GET" && r.path.startsWith(BASE) && r.path.endsWith(suffix)).length;
 const states = () => h.requests.filter((r) => r.method === "GET" && r.path === BASE + "/state").length;

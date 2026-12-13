@@ -482,7 +482,7 @@ class SettingsTests(Fixture):
         (self.root / "Caddyfile").write_text('(konsol) {\n\treverse_proxy x {\n\t\theader_up Host panel.ayc\n\t}\n}\n'
                                              'http://panel.ayc {\n respond "test"\n}\n# leave /some.ayc unchanged\n')
         (self.root / "caddy-modules").mkdir(exist_ok=True)
-        (self.root / "units/master-files-panel.service").write_text("[Service]\nExecStart=/bin/backend --domain=ayc --version=test\n")
+        (self.root / "units/master-files-panel.service").write_text("[Service]\nExecStart=/bin/backend --domain=ayc\n")
         # WebDAV's tailnet site, as Caddy reads it from its import folder.
         (self.root / "caddy-modules/paylasim.caddy").write_text('http://paylas.ayc, http://{$TAILSCALE_IPV4}:61010 {\n respond "test"\n}\n')
         (self.root / "dns/modul-paylasim.conf").write_text("interface-name=paylas.ayc,tailscale0/4\n")
@@ -500,7 +500,7 @@ class SettingsTests(Fixture):
         self.assertIn("/some.ayc", (self.root / "Caddyfile").read_text())
         self.assertIn("http://paylas.ev, http://{$TAILSCALE_IPV4}:61010", (self.root / "caddy-modules/paylasim.caddy").read_text())
         self.assertIn("interface-name=paylas.ev,", (self.root / "dns/modul-paylasim.conf").read_text())
-        self.assertIn("--domain=ev ", (self.root / "units/master-files-panel.service").read_text())
+        self.assertIn("--domain=ev\n", (self.root / "units/master-files-panel.service").read_text())
         self.assertIn("local=/ev/", Path(self.env["DNSMASQ_CONF_FILE"]).read_text())
         self.assertIn("interface-name=health.ev,tailscale0\n", Path(self.env["DNSMASQ_CONF_FILE"]).read_text())
         self.assertEqual(self.m.current()["dns"]["records"], [dict(name="nas.ev", target="192.0.2.8", enabled=False)])

@@ -2,9 +2,8 @@
 // journal. Paths and shapes come from sema.ts (generated from panel/master_api.py); a reply without its expected
 // shape is an error.
 import { YOLLAR, type Indirme, type IndirmeEylemi, type IndirmeImaji } from "./sema";
-import { ApiError, KONSOL_HEADERS, getJson, postJson } from "./http";
+import { getJson, getText, postJson } from "./http";
 import { isObject, isText, shaped } from "./konsol";
-import { errorOf } from "./sistem";
 
 /** The service, its address, the torrent port, the pinned image and the image update's state. */
 export async function readIndirme(): Promise<Indirme> {
@@ -38,7 +37,5 @@ export async function startImageUpdate(): Promise<void> {
 
 /** The service's journal, its last 400 lines: a plain-text reply. */
 export async function readIndirmeLog(): Promise<string> {
-  const res = await fetch(YOLLAR.indirme_gunlugu, { headers: KONSOL_HEADERS, credentials: "same-origin", cache: "no-store" });
-  if (!res.ok) throw new ApiError(res.status, await errorOf(res));
-  return res.text();
+  return getText(YOLLAR.indirme_gunlugu);
 }

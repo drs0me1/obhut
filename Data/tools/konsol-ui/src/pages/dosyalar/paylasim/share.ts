@@ -32,7 +32,7 @@ export function expiryText(c: Pick<Paylasim, "expires" | "expired">): string {
   return `${c.expired ? "Süresi doldu" : "Bitiş"} · ${dateTime(c.expires)}`;
 }
 
-export interface Endpoint {
+interface Endpoint {
   url: string;
   host: string;
   port: string;

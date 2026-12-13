@@ -17,7 +17,8 @@ network created in Konsol turns it on. "Stopped" is WG_STOPPED_FILE (master-wg d
 DD-229): the networks are down and the firewall drops their ports, forwarding and NAT.
 
 The backend gives the class three callables: env() → state.env as a dict; run(argv, binary, timeout)
-→ (rc, out, message); ports(env) → the port catalogue rows. Errors are WireGuardError(status, message). Python standard library only.
+→ (rc, out, message); ports(env) → the base's ports (ints). Errors are WireGuardError(status, message). Python
+standard library and master_tunel (the public name) only.
 """
 import hashlib
 import ipaddress
@@ -25,6 +26,8 @@ import os
 import re
 import threading
 import time
+
+from master_tunel import public_name
 
 IFACE_RE = re.compile(r"^wg[0-9]$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
@@ -60,18 +63,6 @@ class WireGuardError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
-
-
-def public_name(env):
-    """DD-305: the operator's public name (GENEL_AD in config.env), the devices' endpoint host when set."""
-    try:
-        with open(env.get("CONFIG_FILE") or "", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("GENEL_AD="):
-                    return line.strip().partition("=")[2]
-    except OSError:
-        pass
-    return ""
 
 
 def num_or(value, default):
@@ -486,7 +477,7 @@ class WireGuard:
                 del self.activity[key]
         # Yeni ağa önerilmeyecek portlar, master-wg net-add'in reddettikleri: temelin port kataloğu (DNS ve
         # HTTP master-wg'deki varsayılanlarıyla) ve kayıtlı ağların portları.
-        reserved = {p["port"] for p in self.ports(env) if p.get("port")}
+        reserved = set(self.ports(env))
         reserved |= {num_or(env.get("DNS_PORT"), 53), num_or(env.get("CADDY_HTTP_PORT"), 80)}
         reserved |= {n["port"] for n in networks if n["port"]}
         return {

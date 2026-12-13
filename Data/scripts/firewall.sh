@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host INPUT + VPN FORWARD/NAT politikası. Staging zincir, atomik swap.
-# Üçüncü taraf kurallar silinmez. Docker yoktur (DD-152): DOCKER-USER'a dokunulmaz.
+# Üçüncü taraf kurallar silinmez.
 # DD-272: WireGuard ağlarını bu betik kendisi okur (WG_NETWORKS_FILE) ve kuralları yalnız o
 # yazar ve denetler: her ağ için WAN UDP ucu, tailnet izni, internet-only yönlendirme (DD-177) ve
 # NAT. WireGuard durdurulmuşsa (WG_STOPPED_FILE, DD-229) hiçbiri yoktur; a network closed on its own
@@ -402,10 +402,8 @@ check_ts_input_precedence() {
     if ! "$bin" -w 5 -C INPUT -j ts-input 2>/dev/null; then
         return 0
     fi
-    ts_pos="$("$bin" -w 5 -L INPUT -n --line-numbers |
-        awk '$2 == "ts-input" { print $1; exit }')"
-    master_pos="$("$bin" -w 5 -L INPUT -n --line-numbers |
-        awk -v c="$CHAIN_INPUT" '$2 == c { print $1; exit }')"
+    ts_pos="$(input_line "$bin" ts-input)"
+    master_pos="$(input_line "$bin" "$CHAIN_INPUT")"
     [[ -n "$ts_pos" && -n "$master_pos" ]] ||
         die "$bin: ts-input / $CHAIN_INPUT satır numarası okunamadı"
     [[ "$ts_pos" -lt "$master_pos" ]] ||
@@ -734,29 +732,24 @@ startup_failure() {
     return "$rc"
 }
 
-if [[ -n "${RUNTIME_DIR:-}" ]]; then
-    mkdir -p "$RUNTIME_DIR"
-    exec 7>"$RUNTIME_DIR/firewall.lock"
-    flock -w 5 7 || die "başka bir firewall işlemi sürüyor"
-fi
+mkdir -p "${RUNTIME_DIR:?}"
+exec 7>"$RUNTIME_DIR/firewall.lock"
+flock -w 5 7 || die "başka bir firewall işlemi sürüyor"
 trap startup_failure EXIT
 container_dns_iface >/dev/null
 load_wireguard_rules
 resolve_wan_interface
 load_settings_rules
-if [[ -n "${KONTEYNER_NFT_TABLE:-}" ]]; then
-    # Netavark kendi NAT kurallarını tutar. Yalnız Konsol köprülerine gelen trafiğin
-    # kapsamını ayrı inet tablosuyla sınırlarız; başka yazılımın zincirine dokunulmaz.
-    if [[ "$MODE" == check ]]; then
-        python3 "${SBIN_DIR:?}/master_container_network.py" --state "$STATE_FILE" --check
-    else
-        python3 "${SBIN_DIR:?}/master_container_network.py" --state "$STATE_FILE" apply
-    fi
+# Netavark kendi NAT kurallarını tutar. Yalnız Konsol köprülerine gelen trafiğin
+# kapsamını ayrı inet tablosuyla sınırlarız; başka yazılımın zincirine dokunulmaz.
+if [[ "$MODE" == check ]]; then
+    python3 "${SBIN_DIR:?}/master_container_network.py" --state "$STATE_FILE" --check
+else
+    python3 "${SBIN_DIR:?}/master_container_network.py" --state "$STATE_FILE" apply
 fi
 trap - EXIT
 
 if [[ "$MODE" == check ]]; then
-    resolve_wan_interface
     check_input_chain iptables v4
     check_input_chain ip6tables v6
     check_forward_chain iptables
@@ -769,7 +762,6 @@ if [[ "$MODE" == check ]]; then
     exit 0
 fi
 
-resolve_wan_interface
 apply_input4
 ensure_ts_input_precedence iptables
 apply_input6

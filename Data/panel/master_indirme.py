@@ -246,10 +246,11 @@ def seed_config(env):
     master_settings.atomic(path, text, 0o640, owner)
 
 
-def write_units(env):
-    """True when a unit file changed (systemd then reads them again)."""
+def write_units(env, files=None):
+    """Writes the unit files (the download service's, or files: {path: text}); True when one changed (systemd
+    then reads them again)."""
     changed = False
-    for path, text in units(env).items():
+    for path, text in (files or units(env)).items():
         try:
             same = Path(path).read_text(encoding="utf-8") == text
         except FileNotFoundError:
@@ -282,9 +283,10 @@ def pin(env, image):
     master_settings.atomic(state_dir(env) / "imaj", image + "\n", 0o600)
 
 
-def restart(env):
-    run(["systemctl", "reset-failed", service(env)], check=False)
-    run(["systemctl", "restart", service(env)], timeout=240)
+def restart(env, name=None, timeout=240):
+    name = name or service(env)
+    run(["systemctl", "reset-failed", name], check=False)
+    run(["systemctl", "restart", name], timeout=timeout)
 
 
 def kur(env):

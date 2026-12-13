@@ -35,7 +35,7 @@ import type { AyarIstegi, AyarSonucu, WireGuard as WgState, WireGuardAgi as WgNe
 import { live } from "../live";
 import { updateQuery, useQueryParam } from "../query";
 import { systemRoute } from "../sections";
-import { UNKNOWN, bytes, since } from "../format";
+import { UNKNOWN, bytes, errorText, since } from "../format";
 
 const POLL_MS = 10000;
 const router = useRouter();
@@ -63,7 +63,7 @@ async function load(): Promise<void> {
     state.value = value;
     loadError.value = "";
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err);
+    loadError.value = errorText(err);
   } finally {
     loading = false;
   }
@@ -144,7 +144,7 @@ async function act(run: () => Promise<unknown>, done: () => string): Promise<boo
     note.value = done();
     return true;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = errorText(err);
     void load();
     return false;
   } finally {
@@ -248,7 +248,7 @@ async function openQr(n: WgNetwork, p: WgPeer, fresh = false): Promise<void> {
     qrUrl.value = URL.createObjectURL(blob);
     qrRevoked = false;
   } catch (err) {
-    if (mine === qrSeq) qrError.value = err instanceof Error ? err.message : String(err);
+    if (mine === qrSeq) qrError.value = errorText(err);
   }
 }
 
@@ -279,7 +279,7 @@ async function downloadProfile(iface: string, name: string): Promise<void> {
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = errorText(err);
   }
 }
 
@@ -437,7 +437,7 @@ async function submit(): Promise<void> {
       panelRequest.value = wgRequest({ eylem: "ag-ekle", ag: { port: Number(fPort.value.trim()), dns: fDns.value, ...(label ? { label } : {}) } });
     }
   } catch (err) {
-    panelError.value = err instanceof Error ? err.message : String(err);
+    panelError.value = errorText(err);
     void load();
   } finally {
     working.value = false;

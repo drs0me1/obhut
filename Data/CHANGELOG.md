@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.11.1] — 2026-12-13
+
+Build v2-296: a clean-up without new behaviour.
+
+- `master-wg` now sends a server without a WireGuard network to Konsol (Bağlantı → WireGuard → Aç) instead of
+  asking for the installer to be run again.
+- Leftovers of removed features are gone: Docker and htpasswd comments, an account parameter Konsol's backend
+  carried for every request, fields and options of the file backend nothing read, two command forms nobody
+  called, unused interface code and styles, and test fixtures nothing used. Repeated code in the installer, the
+  backends and Konsol is shared; the security headers, checks and replies are unchanged.
+- The backup file is flushed to disk before it is moved into place.
+- README, OKUBENI and the architecture notes name the Git server, the tunnel hub and its port, and Konsol's five
+  sections.
+
 ## [3.11.0] — 2026-12-13
 
 Build v2-295: `wireguard.command` is removed (DD-307).

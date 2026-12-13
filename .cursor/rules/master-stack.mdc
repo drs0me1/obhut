@@ -8,7 +8,7 @@ alwaysApply: true
 
 *Aktif ve düzenlenecek tek kural kaynağı bu dosyadır. Özgün RTF, içeriği değiştirilmeden `Data/docs/archive/master-stack-rules-source.rtf` altına arşivlendi; oraya yalnız tarihsel kayıt olarak bakılır, düzenlenmez ve buraya geri senkronlanmaz. Yapay zekâ yardımcısının çalışma kuralları (dil, `nrm` yetkisi, commit) `CLAUDE.md`'dedir.*
 
-Bu proje Debian 13 ve Ubuntu 24.04/26.04 LTS üzerinde çalışan kişisel bir sunucu kurulum sistemidir. Bugünkü yapı Obhut'un 3. neslidir (DD-295): tailnet'te tek amaçlı bir indirme sunucusu; sabit yerleşikler ve tabanın tek konteyneri qBittorrent. Uygulama motoru, internet adları ve Konsol hesabı yoktur. Planı `Data/docs/nesil-3.md`'dedir; 2. neslin nasıl kurulduğu `Data/docs/rebuild.md`'de, son hâli `main`'de 2.2.0'dadır.
+Bu proje Debian 13 ve Ubuntu 24.04/26.04 LTS üzerinde çalışan kişisel bir sunucu kurulum sistemidir. Bugünkü yapı Obhut'un 3. neslidir (DD-295): tailnet'te tek amaçlı bir indirme sunucusu; sabit yerleşikler; tabanın iki konteyneri qBittorrent ve Git sunucusu (Gitea, DD-301), tünel merkezi Transmitter (DD-299). Uygulama motoru, internet adları ve Konsol hesabı yoktur. Planı `Data/docs/nesil-3.md`'dedir; 2. neslin nasıl kurulduğu `Data/docs/rebuild.md`'de, son hâli `main`'de 2.2.0'dadır.
 
 Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tutmak; sözleşme (`Data/docs/contract.md`) dışına taşmadan davranışı korumaktır.
 
@@ -107,9 +107,9 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
   yalnız Tailscale'dendir; yeni kayıtlar açık, RO, 7 gün; RW aynı istekte açık onay ister.
   Parola/bağlantı sınırları ve klasör başına yetki denetimi zorunludur; arka uç
   soketleri ve dosya portu WAN'a açılmaz. Kayıt yalnız şema 5'tir; başka şema ya da bilinmeyen anahtar kapalı kalır.
-- DD-152: Docker kurulmaz (depo, paket, daemon.json, drop-in, zincir yok). DD-208: Podman tabanın parçasıdır (`podman netavark aardvark-dns catatonit`, önerisiz; daemon/API soketi/otomatik güncelleme açılmaz). Konteyner yalnız indirme servisinin çalışma ortamıdır.
-- İndirme servisi (DD-295): tabanın tek konteyneridir; uygulama motoru (Compose ya da Kubernetes okuyucusu, denetçi, üreteç) yoktur ve başka konteyner eklenemez. `Data/panel/master_indirme.py` sabit Quadlet birimlerini (`master-indirme.container`, `master-indirme.network`) yazar; systemd başlatır, Podman çalıştırır. İmaj ilk kurulumda bir kez çekilir, özetiyle sabitlenir (`Pull=never`) ve yalnız operatör Konsol → Servisler → İndirme'de onaylayınca güncellenir (DD-214). qBittorrent'in ayar dosyası yalnız yoksa yazılır.
-- Gönderilen ağaçta adı geçen tek uygulama indirme servisidir (qBittorrent); başka hiçbir uygulamaya özel mekanizma, varsayılan, kod yolu, fikstür adı ya da arayüz metni yoktur.
+- DD-152: Docker kurulmaz (depo, paket, daemon.json, drop-in, zincir yok). DD-208: Podman tabanın parçasıdır (`podman netavark aardvark-dns catatonit`, önerisiz; daemon/API soketi/otomatik güncelleme açılmaz). Konteyner yalnız indirme servisinin ve Git sunucusunun çalışma ortamıdır.
+- İndirme servisi (DD-295) ve Git sunucusu (DD-301, `Data/panel/master_git.py`, `git.<alan>`) tabanın iki konteyneridir; uygulama motoru (Compose ya da Kubernetes okuyucusu, denetçi, üreteç) yoktur ve başka konteyner eklenemez. `Data/panel/master_indirme.py` sabit Quadlet birimlerini (`master-indirme.container`, `master-indirme.network`) yazar; systemd başlatır, Podman çalıştırır. İmaj ilk kurulumda bir kez çekilir, özetiyle sabitlenir (`Pull=never`) ve yalnız operatör Konsol → Servisler → İndirme'de onaylayınca güncellenir (DD-214). qBittorrent'in ayar dosyası yalnız yoksa yazılır.
+- Gönderilen ağaçta adı geçen uygulamalar indirme servisi (qBittorrent) ve Git sunucusudur (Gitea); başka hiçbir uygulamaya özel mekanizma, varsayılan, kod yolu, fikstür adı ya da arayüz metni yoktur.
 - İndirme servisinin kendi köprüsü vardır (`ksl-indirme`); konteyner yalnız internete çıkar (DD-224), sunucunun kendisine yalnız köprü ağ geçidindeki DNS'e ulaşır (DD-229). Ayrıcalıklı kip, aygıt ve sunucu ad alanları yoktur. Yalnız `/srv/downloads` bağlanır, her açılışta tanıtıcıyla sabitlenir (DD-226) ve qBittorrent oraya indirme hesabının UID/GID'siyle yazar. Günlüğü parola geçebilecek satırlar olmadan gösterilir.
 - Paylaşım (DD-158): Python stdlib `master_webdav.py`, `master-paylasim.service` içinde indirme UID'siyle loopback'te çalışır. Root kayıt `webdav.json` 0600, yalnız scrypt özeti, `LoadCredential`; çöp/iç alanlar erişilemez. Klasör sınırı tanıtıcı tabanlı istek denetimiyle korunur. Ayrıntı: `Data/docs/folder-shares.md`.
 
@@ -124,7 +124,7 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
 - Otomatik yedek yoktur. Sunucunun yedeği elle alınır: `sudo obhut yedek`, `yedek.command` ya da Konsol → Sistem → Yedek (DD-306).
 - DD-177: WireGuard yalnız internete çıkar. UI/API/CLI erişim seçeneği yoktur; WG host trafiği ilk sırada düşürülür, özel hedefler ve diğer VPN ağları engellenir. WG özel port kuralı kabul edilmez; WAN/Tailscale kuralları ayrı kalır.
 - Konsol'un root arka ucu (`Data/panel/`): `master-panel` TCP portu açmaz; yalnız `/run/master-panel/api.sock` Unix soketini dinler (root ve Caddy grubu, DD-180) ve yalnız rota tablosundaki (`Data/panel/master_api.py`) `/api/konsol/*` isteklerini ve cihaz denetimini (`/cihaz-denetle`) yanıtlar; sayfa sunmaz. Caddy `panel.<alan>`'ı yalnız Tailscale'e açar. DD-295: Konsol'da hesap ve oturum yoktur; Caddy `forward_auth` `panel.` ve `indir.` adlarına gelen her istekte `/cihaz-denetle` ile istemcinin başka bir Tailscale cihazı olup olmadığını sorar (başka her istemci, sunucunun kendisi dahil, 403 alır). Host, `X-Konsol` ve değişikliklerde aynı kaynak denetimleri korunur. WireGuard işlemleri `master_wireguard.py` → `master-wg`, ayarlar `master_settings.py`, klasör hesapları `master_shares.py`, indirme servisi `master_indirme.py` üzerinden yürür.
-- Ağlar (DD-136/143): `master-wg net-add/net-remove` wg0…wg9 oluşturur (10.8.N.0/24, `…::N:0/112`), kayıt `/etc/wireguard/networks`; `master-wg --if wgN` peer komutlarını seçili ağda çalıştırır. Firewall bozuk kayıtta hiçbir zinciri değiştirmez; her ağ yalnız `wg-quick@` birimine sahiptir. `wireguard.command` da seçili ağla çalışır.
+- Ağlar (DD-136/143): `master-wg net-add/net-remove` wg0…wg9 oluşturur (10.8.N.0/24, `…::N:0/112`), kayıt `/etc/wireguard/networks`; `master-wg --if wgN` peer komutlarını seçili ağda çalıştırır. Firewall bozuk kayıtta hiçbir zinciri değiştirmez; her ağ yalnız `wg-quick@` birimine sahiptir.
 - NAT/FORWARD kuralları `master-firewall`'dadır (`MASTER-FORWARD`, `MASTER-NAT`); wg-quick `PostUp` kullanılmaz.
 
 ### Konsol ve dosya arka ucu (DD-139, DD-140)
@@ -150,7 +150,8 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
 - Public olarak yayınlanacak:
   - WireGuard (host çekirdeği, ağ başına wg-quick@wgN): yalnız UDP
   - Torrent portu: yalnız operatör açınca, `WAN_IPV4` üzerinde, konteyner korumasından geçerek (DD-217, DD-295).
-- İnternet adı, sertifika, genel site ve WAN'dan paylaşım yoktur; Konsol, indirme arayüzü ve WebDAV yalnız Tailscale'dedir.
+  - Tünel merkezinin ajan portu: TCP 443, `WAN_IPV4` üzerinde (DD-299).
+- İnternet adı (ajanların ve WireGuard cihazlarının bağlandığı isteğe bağlı genel ad dışında, DD-305), sertifika, genel site ve WAN'dan paylaşım yoktur; Konsol, indirme arayüzü ve WebDAV yalnız Tailscale'dedir.
 - Servis adları, portlar ve yollar tek bir yapılandırma kaynağından (`defaults.env`) yönetilmeli.
 
 ### dnsmasq
@@ -192,9 +193,10 @@ Ana hedef, `Data/` altındaki kurulum ağacını sade, okunabilir ve güvenli tu
 ### Caddy
 
 - DD-295: Caddy yalnız Tailscale adresinde site açar: `panel.<alan>` (Konsol), `indir.<alan>` (qBittorrent'in
-  arayüzü) ve `paylas.<alan>` ile `TAILSCALE_IPV4:SHARE_PORT` (WebDAV). İlk ikisinin önünde `forward_auth` cihaz
-  denetimi vardır; arka uca Host `panel.<alan>` yalnız Caddy'den gider. İnternet adı, sertifika, tünel,
-  `127.0.0.1` portu ya da Konsol soketi dışında upstream ve DNS yazımı yoktur.
+  arayüzü), `git.<alan>` (Gitea, DD-301) ve `paylas.<alan>` ile `TAILSCALE_IPV4:SHARE_PORT` (WebDAV). `panel.`,
+  `indir.` ve `git.` önünde `forward_auth` cihaz denetimi vardır; arka uca Host `panel.<alan>` yalnız Caddy'den gider. İnternet
+  adı, sertifika, `127.0.0.1` portu ya da Konsol soketi dışında upstream ve DNS yazımı yoktur; tünel merkezi Caddy'den
+  geçmez.
 - Caddy host üzerinde systemd servisi olarak çalışacak.
 - Yönetim ve yerel adlar yalnız `TAILSCALE_IPV4` üzerinde açıkça `http://`
   kullanır; Tailscale WebDAV `SHARE_PORT` değişmez. WireGuard web dinleyicisi yoktur.

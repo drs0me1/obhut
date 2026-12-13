@@ -13,7 +13,7 @@ import { reboot } from "../../api/sistem";
 import { getJson } from "../../api/http";
 import { YOLLAR } from "../../api/sema";
 import { live } from "../../live";
-import { UNKNOWN, shortVersion, uptime } from "../../format";
+import { UNKNOWN, errorText, shortVersion, uptime } from "../../format";
 
 const k = computed(() => live.kaynaklar);
 const text = (v: unknown) => (typeof v === "string" && v ? v : UNKNOWN);
@@ -68,7 +68,7 @@ async function confirm(): Promise<void> {
     phase.value = "bekliyor";
     poll();
   } catch (err) {
-    sendError.value = err instanceof Error ? err.message : String(err);
+    sendError.value = errorText(err);
   } finally {
     sending.value = false;
   }

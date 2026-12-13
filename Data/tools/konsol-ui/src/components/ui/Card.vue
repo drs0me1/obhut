@@ -3,20 +3,16 @@
 <script setup lang="ts">
 import { useId } from "vue";
 
-withDefaults(defineProps<{ title?: string; as?: "section" | "article" | "div"; level?: 2 | 3 }>(), {
-  title: undefined,
-  as: "section",
-  level: 2,
-});
+defineProps<{ title?: string }>();
 const titleId = useId();
 </script>
 
 <template>
-  <component :is="as" class="card" :aria-labelledby="title ? titleId : undefined">
+  <section class="card" :aria-labelledby="title ? titleId : undefined">
     <div v-if="title || $slots.actions" class="card-head">
-      <component :is="'h' + level" v-if="title" :id="titleId" class="card-title">{{ title }}</component>
+      <h2 v-if="title" :id="titleId" class="card-title">{{ title }}</h2>
       <div v-if="$slots.actions" class="card-actions"><slot name="actions" /></div>
     </div>
     <slot />
-  </component>
+  </section>
 </template>

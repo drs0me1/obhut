@@ -78,7 +78,7 @@ class TableTests(unittest.TestCase):
         for route in master_api.ROUTES:
             self.assertTrue(callable(getattr(panel.Handler, "api_" + route.name, None)), route.name)
             self.assertTrue(route.path.startswith("/api/konsol/"), route.path)
-            self.assertIs(master_api.find(route.method, concrete(route)), route)
+            self.assertIs(master_api.match(route.method, concrete(route))[0], route)
             self.assertTrue((route.reply is None) != (route.events is None), route.name)
             self.assertLessEqual(set(route.params), set(master_api.PATH_PARAMS), route.name)
         # A handler method without a route would be dead code, or a way in that the table does not show.
@@ -566,12 +566,12 @@ class OnlyTheTableAnswers(Fixture):
                   "/api/konsol/paylasim/wan")
         with patch.object(panel.subprocess, "run", side_effect=AssertionError("no handler may run")):
             for path in reads:
-                self.assertIsNone(master_api.find("GET", path), path)
+                self.assertIsNone(master_api.match("GET", path)[0], path)
                 for method in ("GET", "HEAD"):
                     with self.subTest(method=method, path=path):
                         self.assertEqual(self.request(method, path)[0], 404)
             for path in writes:
-                self.assertIsNone(master_api.find("POST", path), path)
+                self.assertIsNone(master_api.match("POST", path)[0], path)
                 with self.subTest(path=path):
                     self.assertEqual(self.request("POST", path, b'{"kullanici": "x", "parola": "y"}')[0], 404)
         for name in ("session", "auth", "public_open", "settings", "actions", "containers", "erisim"):

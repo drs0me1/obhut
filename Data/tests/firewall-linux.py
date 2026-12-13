@@ -95,9 +95,6 @@ def main():
                         "DNSMASQ_CONF_DIR", "WG_NETWORKS_FILE", "WG_STOPPED_FILE", "RUNTIME_DIR",
                         "UNIT_DIR", "SBIN_DIR", "SHARE_STATE_FILE", "SERVER_ROOT", "KONTEYNER_BIRIM_DIR"):
                 e[key] = str(root / key.lower())
-            # The container guard has its own suite (containers-network-linux.py); this one tests the firewall's
-            # chains, so the guard's table is left out of this run's state.
-            e["KONTEYNER_NFT_TABLE"] = ""
             e.update(LOCAL_DOMAIN="test", WAN_INTERFACE="eth0", TAILSCALE_IPV4="100.64.0.1",
                      WAN_IPV4="93.184.216.34", DOWNLOADS_PATH=str(Path(e["SERVER_ROOT"]) / "downloads"))
             for key in ("SBIN_DIR", "RUNTIME_DIR", "DNSMASQ_CONF_DIR"):
@@ -122,6 +119,9 @@ def main():
             # ports (DD-172).
             for module in sorted((DATA / "panel").glob("master_*.py")):
                 shutil.copy(module, Path(e["SBIN_DIR"]) / module.name)
+            # The container guard has its own suite (containers-network-linux.py); this one tests the firewall's
+            # chains, so the guard's helper is a stand-in that changes nothing.
+            (Path(e["SBIN_DIR"]) / "master_container_network.py").write_text("")
             worker = ["bash", str(DATA / "scripts/firewall.sh")]
             env = dict(os.environ, STATE_FILE=str(state), PATH=str(fake_bin) + ":" + os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"))
             def apply():

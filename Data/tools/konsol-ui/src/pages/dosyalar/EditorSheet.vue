@@ -16,9 +16,9 @@ import StatusPill from "../../components/ui/StatusPill.vue";
 import { ApiError } from "../../api/http";
 import { downloadUrl, readText, saveText, type Encoding, type TextFile } from "../../api/dosyalar";
 import { useLeaveGuard } from "../../leave";
-import { bytes } from "../../format";
+import { bytes, errorText } from "../../format";
 import { loadEditor, type EditorHandle } from "./editor";
-import { errorText, fullPath, joinPath } from "./files";
+import { fullPath, joinPath } from "./files";
 
 const props = defineProps<{ root: string; folder: string; name: string | null }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
@@ -221,7 +221,7 @@ function onBoxKeydown(event: KeyboardEvent): void {
               <option v-for="e in ENCODINGS" :key="e.id" :value="e.id">{{ e.label }}</option>
             </select>
           </label>
-          <span v-if="language" class="pill pill-neutral" data-testid="language">{{ language }}</span>
+          <StatusPill v-if="language" data-testid="language">{{ language }}</StatusPill>
           <StatusPill v-if="dirty" tone="warning" data-testid="dirty">Kaydedilmedi</StatusPill>
           <span v-if="editable" class="files-editor-pos" data-testid="position">{{ position }}</span>
         </div>

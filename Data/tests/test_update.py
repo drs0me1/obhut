@@ -341,7 +341,7 @@ class RouteTests(unittest.TestCase):
 
         class Handler(panel.Handler):
             def gate(self):
-                return panel.ACTOR
+                return True
 
         Handler.panel = FakePanel()
         _server, self.sock = test_resources.start_unix(self, Handler)

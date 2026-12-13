@@ -10,25 +10,29 @@
 
 **Obhut** (German for *safekeeping*) turns a clean Debian or Ubuntu LTS server into a download server on
 your tailnet: qBittorrent in a container, the downloads shared over WebDAV (for a player such as Infuse),
-a Tailscale exit node, WireGuard, local names, a persistent firewall and **Konsol**, a web console.
-Everything is reachable from your own devices over Tailscale only; the one thing the internet can reach,
-besides SSH and the VPN transports, is the torrent port, and only while you switch it on. The console and
+a Git server (Gitea), a tunnel hub for your own agents, a Tailscale exit node, WireGuard, local names, a
+persistent firewall and **Konsol**, a web console. Everything is reachable from your own devices over
+Tailscale only; from the internet the server admits SSH, the VPN transports, the tunnel hub's agent port
+(TCP 443) and, only while you switch it on, the torrent port. The console and
 the installer speak Turkish; the documentation is in English.
 
 ## What Obhut is
 
 Obhut is one fixed set of services, nothing to add or remove:
 
-- **İndirme:** qBittorrent, the server's one container, run by Podman under a fixed systemd unit. Its
+- **İndirme:** qBittorrent, one of the server's two containers, run by Podman under a fixed systemd unit. Its
   image is pinned by digest and updated only when you confirm; it saves into `/srv/downloads` as the same
   account the file services use, reaches only the internet, and its web interface is opened at
   `http://indir.<domain>` from your tailnet.
 - **Dosyalar:** the server's folders under `/srv` with a trash, a text editor and RAR extraction
   ("Buraya çıkar"), and per-folder **WebDAV** accounts (read-only or read-write, with expiry) for your
   players.
-- **VPN:** the server is a Tailscale exit node; WireGuard networks (installed turned off) give other
-  devices a way out to the internet; dnsmasq answers your local names.
-- **Konsol**, the firewall, Caddy and the health, repair and update tools around them.
+- **Git:** Gitea, the second container, pinned by digest like qBittorrent, at `http://git.<domain>` from
+  your tailnet.
+- **Bağlantı:** the server is a Tailscale exit node; WireGuard networks (installed turned off) give other
+  devices a way out to the internet; dnsmasq answers your local names; the tunnel hub (Transmitter) carries
+  your agents' tunnels, which can also reach the Git server.
+- **Konsol**, the firewall, Caddy, the encrypted backup and the health, repair and update tools around them.
 
 Generation 3 (this tree) installs only on a clean operating system; a server that ran an older Obhut,
 generation 2 included, must be reinstalled from scratch.
@@ -53,8 +57,8 @@ generation 2 included, must be reinstalled from scratch.
 
 ## What it does not do
 
-- No other applications: there is no app store, catalogue or Compose file; qBittorrent is the one
-  container.
+- No other applications: there is no app store, catalogue or Compose file; qBittorrent and Gitea are the
+  only containers.
 - No public names (except an optional name for the tunnel agents and WireGuard devices), certificates or
   sharing over the internet; no port forwarding through your router
   (qBittorrent's UPnP is off).
@@ -116,9 +120,10 @@ over SSH. Konsol can be installed as an app from the browser.
 
 | Section | What you do there |
 |---|---|
-| **İndirme** (Downloads) | qBittorrent: its state, start, stop, restart, the torrent port, the image and its update, the log, and the link to its own interface |
+| **Genel** (Overview) | What needs attention, the services, the shares, the connections and the server at a glance |
+| **Servisler** (Services) | İndirme (qBittorrent: state, start, stop, restart, the torrent port, the image and its update, the log, the link to its own interface) and Git (Gitea: state, start, stop, restart, the link) |
 | **Dosyalar** (Files) | Sunucu klasörleri (with "Buraya çıkar" on a RAR archive), Çöp kutusu, **Paylaşımlar** (one WebDAV account per folder, read-only or read-write, expiry), Depolama |
-| **VPN** | Tailscale, WireGuard (networks, devices, QR codes and profiles), Yerel adlar (local names and the domain), Genel ad (the public name tunnel agents and WireGuard devices dial), Tüneller |
+| **Bağlantı** (Connections) | Tailscale, WireGuard (networks, devices, QR codes and profiles), Yerel adlar (local names and the domain), Genel ad (the public name tunnel agents and WireGuard devices dial), Tüneller |
 | **Sistem** (System) | Sağlık (health and repair), Güncellemeler, Sunucu (with reboot), Yedek (take and download a backup) |
 
 ## Repository structure

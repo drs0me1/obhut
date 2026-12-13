@@ -3,15 +3,14 @@
 // files-panel/master-files-panel. A reply without its expected shape is an error, and a list item without its
 // expected fields is left out. Also the root backend's two reads Dosyalar joins with them: who uses which folder
 // (depolama) and the folder shares, for the marks in the folder list (paylasim).
-import { YOLLAR, type Depolama, type Paylasim } from "./sema";
+import { YOLLAR, type Depolama } from "./sema";
 import { ApiError, getJson, postJson } from "./http";
-import { isObject, isText, shaped } from "./konsol";
+import { isNumber, isObject, isText, shaped } from "./konsol";
 
 function at(route: string, params?: Record<string, string>): string {
   return "/api" + route + (params ? "?" + new URLSearchParams(params).toString() : "");
 }
 
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const numberOrNull = (v: unknown): number | null => (isNumber(v) ? v : null);
 
 export interface FilesState {
@@ -61,7 +60,7 @@ export interface TextFile {
   text: string;
 }
 
-export interface SavedText {
+interface SavedText {
   path: string;
   version: string;
   size: number;
@@ -160,7 +159,7 @@ export async function readTrash(): Promise<TrashItem[]> {
   return out;
 }
 
-export interface Restored {
+interface Restored {
   id: string;
   /** Where it went back to, relative to the root. */
   path: string;
@@ -216,7 +215,7 @@ export function downloadUrl(path: string): string {
 /** An upload the operator cancelled. */
 export class UploadCancelled extends Error {}
 
-export interface Sending {
+interface Sending {
   done: Promise<void>;
   abort(): void;
 }
@@ -257,10 +256,4 @@ export async function readStorage(): Promise<Depolama> {
     kullananlar: v.kullananlar.filter((u) => isObject(u) && isText(u.yol) && isText(u.id) && isText(u.ad) && isText(u.tur)),
     hatalar: Array.isArray(v.hatalar) ? v.hatalar.filter(isText) : [],
   };
-}
-
-/** The folder shares (DD-192), for the marks in the folder list; their page is Paylaşımlar. */
-export async function readShares(): Promise<Paylasim[]> {
-  const v = shaped<{ items: unknown }>(await getJson(YOLLAR.paylasimlar), (s) => Array.isArray(s.items));
-  return (v.items as unknown[]).filter((s): s is Paylasim => isObject(s) && isText(s.id) && isText(s.path) && typeof s.active === "boolean");
 }

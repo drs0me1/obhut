@@ -8,8 +8,6 @@ export type SectionId = "genel" | "servisler" | "dosyalar" | "baglanti" | "siste
 export interface Section {
   id: SectionId;
   title: string;
-  /** The label under the icon in the phone's bottom bar. */
-  short: string;
   description: string;
   icon: IconName;
   /** Extra words the command palette matches. */
@@ -20,7 +18,6 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "genel",
     title: "Genel",
-    short: "Genel",
     description: "Sunucunun bir bakışta durumu: dikkat isteyenler, indirme, paylaşımlar, bağlantılar.",
     icon: "home",
     keywords: "genel bakış özet durum dikkat sorun kaynak işlemci bellek disk",
@@ -28,7 +25,6 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "servisler",
     title: "Servisler",
-    short: "Servisler",
     description: "İndirme ve Git: sunucuda çalışan iki servis.",
     icon: "apps",
     // İndirme is the section's own page in the palette (the first tab), so its words are the section's too.
@@ -37,7 +33,6 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "dosyalar",
     title: "Dosyalar",
-    short: "Dosyalar",
     description: "Sunucunun klasörleri ve paylaşımları.",
     icon: "folder",
     keywords: "klasör dosya depolama disk paylaşım çöp kutusu",
@@ -45,7 +40,6 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "baglanti",
     title: "Bağlantı",
-    short: "Bağlantı",
     description: "Tailscale, WireGuard, yerel adlar, genel ad ve tüneller.",
     icon: "shield",
     keywords: "vpn tailscale wireguard ağ cihaz peer qr profil anahtar dns yerel ad alan adı tünel transmitter",
@@ -53,7 +47,6 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "sistem",
     title: "Sistem",
-    short: "Sistem",
     description: "Obhut'un kendisi: sağlık, sürüm, sunucu ve yedek.",
     icon: "server",
     keywords: "sağlık onarım kaydı güncelleme sürüm sunucu yeniden başlat",

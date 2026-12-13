@@ -1,6 +1,6 @@
 [Unit]
 Description=Master stack firewall
-# Host INPUT en erken anda otursun (DD-94). Docker yok (DD-152); tailscaled yeniden
+# Host INPUT en erken anda otursun (DD-94); tailscaled yeniden
 # başlayınca politika yeniden uygulanır (ts-input sırası).
 After=network-online.target tailscaled.service
 Wants=network-online.target

@@ -117,7 +117,7 @@ class ExtractTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in (self.root / "indirilen").iterdir()), ["Film.rar"])
 
     def test_one_job_at_a_time_and_its_result_is_the_job_state(self):
-        panel = fp.Panel(types.SimpleNamespace(root=str(self.root), trash=".cop", domain="", version="test"))
+        panel = fp.Panel(types.SimpleNamespace(root=str(self.root), trash=".cop", domain=""))
         audits = []
         hold = {"wait": True}
         real = self.unpack

@@ -3987,7 +3987,7 @@ separate document with its own numbering.
 ### DD-80: `refresh-tailnet-config` waits with `tailscale wait` (2026-08-09)
 
 - **Decision:** Before reading `tailscale0` addresses, the helper runs
-  `tailscale wait --timeout=${REFRESH_TAILNET_WAIT_TIMEOUT:-120s}` when the
+  `tailscale wait --timeout=120s` when the
   CLI supports it. On timeout it soft-exits 0 (timer retries). The unit sets
   `TimeoutStartSec=150s` so systemd does not kill the wait. The 5-minute
   timer and `WantedBy=tailscaled` both stay.

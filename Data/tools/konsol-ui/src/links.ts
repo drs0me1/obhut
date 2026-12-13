@@ -6,7 +6,7 @@
 // "://", spelt out so that no "http(s)://…" text ends up in the bundle.
 const SEPARATOR = String.fromCharCode(58, 47, 47);
 
-export function address(scheme: "http" | "https", host: string, path = "/"): string {
+function address(scheme: "http" | "https", host: string, path = "/"): string {
   return scheme + SEPARATOR + host + path;
 }
 

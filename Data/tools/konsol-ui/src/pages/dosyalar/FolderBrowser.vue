@@ -15,19 +15,19 @@ import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from "vue-rout
 import { Icon } from "../../components/icons";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import {
-  downloadUrl, readExtract, readListing, readShares, readState, startExtract, type Entry, type ExtractJob, type FilesState, type Listing,
+  downloadUrl, readExtract, readListing, readState, startExtract, type Entry, type ExtractJob, type FilesState, type Listing,
 } from "../../api/dosyalar";
 import { ApiError } from "../../api/http";
+import { readShares } from "../../api/paylasim";
 import type { Paylasim } from "../../api/sema";
 import { useLeaveGuard } from "../../leave";
 import { useQueryParam } from "../../query";
-import { bytes, fold } from "../../format";
+import { bytes, errorText, fold } from "../../format";
 import { filesRoute } from "../../sections";
 import {
   TYPE_TEXT,
   canEdit,
   countText,
-  errorText,
   fullPath,
   isTextName,
   isoTime,
@@ -66,7 +66,7 @@ const root = computed(() => state.value?.root ?? "/srv");
 const shares = ref<Paylasim[] | null>(null);
 async function loadShares(): Promise<void> {
   try {
-    shares.value = await readShares();
+    shares.value = (await readShares()).items;
   } catch {
     shares.value = null;
   }

@@ -10,7 +10,7 @@ import type { Tone } from "./types";
 import type { AyarPlani, PlanDegisikligi, PlanUyarisi } from "../../api/sema";
 import { countdown } from "../../format";
 
-const props = withDefaults(defineProps<{ plan: AyarPlani; heading?: 2 | 3 }>(), { heading: 3 });
+const props = defineProps<{ plan: AyarPlani }>();
 
 const AREAS: Record<PlanDegisikligi["alan"], string> = {
   dns: "Yerel adlar (DNS)",
@@ -57,7 +57,7 @@ const count = computed(() => props.plan.degisiklikler.length);
       <span v-else>Hemen kaydedilir; onay beklenmez.</span>
     </p>
     <section v-for="g in groups" :key="g.alan" class="plan-group" :data-alan="g.alan" :aria-label="g.title">
-      <component :is="'h' + heading" class="plan-title">{{ g.title }}</component>
+      <h3 class="plan-title">{{ g.title }}</h3>
       <ul class="plan-items">
         <li v-for="(i, n) in g.items" :key="n" class="plan-item" :data-islem="i.islem">
           <div class="plan-item-head">
@@ -74,7 +74,7 @@ const count = computed(() => props.plan.degisiklikler.length);
     </section>
     <p class="sr-only">{{ count }} değişiklik</p>
     <section v-if="plan.etkiler.length" class="plan-group" aria-label="Etkiler">
-      <component :is="'h' + heading" class="plan-title">Ne olur</component>
+      <h3 class="plan-title">Ne olur</h3>
       <ul class="plan-effects">
         <li v-for="(e, n) in plan.etkiler" :key="n"><Icon name="refresh" :size="16" /><span>{{ e }}</span></li>
       </ul>

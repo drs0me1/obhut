@@ -33,7 +33,7 @@ export function updateQuery(router: Router, changes: Record<string, string | nul
 }
 
 /** A value, or a getter for one that changes (the networks of a page that adds and removes them). */
-export type Live<T> = T | (() => T);
+type Live<T> = T | (() => T);
 const now = <T>(value: Live<T>): T => (typeof value === "function" ? (value as () => T)() : value);
 
 /** A query parameter limited to `allowed` (any text when null), `fallback` when absent or not allowed. Both

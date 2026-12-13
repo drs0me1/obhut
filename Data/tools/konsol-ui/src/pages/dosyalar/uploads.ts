@@ -6,9 +6,9 @@
 // removed.
 import { reactive } from "vue";
 import { sendFile, UploadCancelled } from "../../api/dosyalar";
-import { errorText } from "./files";
+import { errorText } from "../../format";
 
-export type UploadState = "sirada" | "yukleniyor" | "atlandi" | "hata";
+type UploadState = "sirada" | "yukleniyor" | "atlandi" | "hata";
 
 export interface UploadItem {
   id: number;

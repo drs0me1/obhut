@@ -10,7 +10,7 @@ import Field from "../../components/ui/Field.vue";
 import Modal from "../../components/ui/Modal.vue";
 import { backupUrl, readBackups, startBackup } from "../../api/sistem";
 import { live, serverNow } from "../../live";
-import { UNKNOWN, bytes, dateTime, since } from "../../format";
+import { UNKNOWN, bytes, dateTime, errorText, since } from "../../format";
 import type { Yedek } from "../../api/sema";
 
 const MIN = 12;
@@ -23,7 +23,7 @@ async function load(): Promise<void> {
     data.value = await readBackups();
     readError.value = "";
   } catch (err) {
-    readError.value = err instanceof Error ? err.message : String(err);
+    readError.value = errorText(err);
   }
 }
 
@@ -87,7 +87,7 @@ async function submit(): Promise<void> {
     note.value = "Yedek alınıyor; bu sayfa açık kalabilir.";
     void load();
   } catch (err) {
-    sendError.value = err instanceof Error ? err.message : String(err);
+    sendError.value = errorText(err);
   } finally {
     sending.value = false;
   }

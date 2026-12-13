@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ortak yardımcılar — kısa ve tekrar kullanılanlar.
-# Docker / Tailscale / firewall bilmez. Production: Bash 5.x
+# Tailscale / firewall bilmez. Production: Bash 5.x
 # (Debian 13 / Ubuntu 24.04 / Ubuntu 26.04).
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

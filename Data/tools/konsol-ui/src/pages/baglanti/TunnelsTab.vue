@@ -16,9 +16,8 @@ import Switch from "../../components/ui/Switch.vue";
 import type { Tone } from "../../components/ui/types";
 import { addAgent, addRule, labelAgent, probeAgent, readTunel, reinstallAgent, removeAgent, removeRule, scanAgent, updateRule } from "../../api/tunel";
 import type { Tunel, TunelAjani, TunelKuralGorunumu, TunelKuralIstegi, TunelKurulum, TunelServisi } from "../../api/sema";
-import { UNKNOWN, clock, since } from "../../format";
+import { UNKNOWN, clock, errorText, since } from "../../format";
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const seconds = (iso: string | undefined) => (iso ? Date.parse(iso) / 1000 : null);
 
 // ---- the view
@@ -39,7 +38,7 @@ async function load(): Promise<void> {
     view.value = value;
     loadError.value = "";
   } catch (err) {
-    if (mine === seq) loadError.value = message(err);
+    if (mine === seq) loadError.value = errorText(err);
   }
 }
 
@@ -86,7 +85,7 @@ async function write(run: () => Promise<unknown>, done: string): Promise<boolean
     note.value = done;
     return true;
   } catch (err) {
-    error.value = message(err);
+    error.value = errorText(err);
     return false;
   } finally {
     busy.value = false;
@@ -174,7 +173,7 @@ async function probe(a: TunelAjani, s: TunelServisi): Promise<void> {
     const r = await probeAgent(a.name, s.addr);
     probes.value = { ...probes.value, [key]: [r.kind, r.detail].filter(Boolean).join(" · ") || "tanınmadı" };
   } catch (err) {
-    probes.value = { ...probes.value, [key]: message(err) };
+    probes.value = { ...probes.value, [key]: errorText(err) };
   }
 }
 const serviceText = (s: TunelServisi) => [s.label, s.container ? "kapsayıcı " + s.container : "", s.process].filter(Boolean).join(" · ") || s.proto;

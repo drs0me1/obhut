@@ -21,7 +21,7 @@ import { getJson } from "./api/http";
 import { isObject, isText } from "./api/konsol";
 import { openEvents } from "./api/olaylar";
 
-export type Connection = "baslangic" | "canli" | "yeniden" | "yoklama";
+type Connection = "baslangic" | "canli" | "yeniden" | "yoklama";
 export type Level = "ok" | "warning" | "danger";
 
 export const live = reactive({

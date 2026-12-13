@@ -11,10 +11,9 @@ import {
   type Tamam,
 } from "./sema";
 import { getJson, postJson } from "./http";
-import { isObject, isText, shaped } from "./konsol";
+import { isNumber, isObject, isText, shaped } from "./konsol";
 
 const isList = Array.isArray;
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
 function isPlan(v: unknown): v is AyarPlani {

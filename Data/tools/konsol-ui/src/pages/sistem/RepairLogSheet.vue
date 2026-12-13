@@ -7,6 +7,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import Modal from "../../components/ui/Modal.vue";
 import CopyButton from "../../components/ui/CopyButton.vue";
 import { readRepairLog } from "../../api/sistem";
+import { errorText } from "../../format";
 
 const props = defineProps<{ span: "" | "72s" | "7g" }>();
 const emit = defineEmits<{ span: [value: "72s" | "7g"]; close: [] }>();
@@ -32,7 +33,7 @@ async function load(span: "72s" | "7g"): Promise<void> {
     await nextTick();
     if (box.value) box.value.scrollTop = box.value.scrollHeight;
   } catch (err) {
-    if (mine === seq) error.value = err instanceof Error ? err.message : String(err);
+    if (mine === seq) error.value = errorText(err);
   }
 }
 

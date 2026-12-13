@@ -11,7 +11,7 @@ import Modal from "../../components/ui/Modal.vue";
 import StatusPill from "../../components/ui/StatusPill.vue";
 import { readPublicName, setPublicName } from "../../api/tunel";
 import { baglantiRoute } from "../../sections";
-import { UNKNOWN } from "../../format";
+import { UNKNOWN, errorText } from "../../format";
 import type { GenelAd } from "../../api/sema";
 
 const data = ref<GenelAd | null>(null);
@@ -24,7 +24,7 @@ async function load(): Promise<void> {
     data.value = await readPublicName();
     readError.value = "";
   } catch (err) {
-    readError.value = err instanceof Error ? err.message : String(err);
+    readError.value = errorText(err);
   }
 }
 
@@ -56,7 +56,7 @@ async function apply(): Promise<void> {
       ? "Değişiklik yok."
       : `${r.ad ? `Genel ad ${r.ad} oldu` : "Genel ad kaldırıldı"}. Tünel merkezi yeniden başladı; sunucudaki ${r.profiller} WireGuard profili güncellendi.`;
   } catch (err) {
-    sendError.value = err instanceof Error ? err.message : String(err);
+    sendError.value = errorText(err);
   } finally {
     sending.value = false;
   }

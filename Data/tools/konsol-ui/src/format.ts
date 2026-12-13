@@ -1,7 +1,7 @@
 // Small formatting helpers. Unknown values are "—", never 0.
-export const UNKNOWN = "—";
+import { isNumber } from "./api/konsol";
 
-const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+export const UNKNOWN = "—";
 
 /** "2026.08.06-v2-242" → "v2-242"; anything else as it is. */
 export function shortVersion(version: string | null | undefined): string {
@@ -30,14 +30,6 @@ export function clock(unixSeconds: number | null | undefined): string {
 export function dateTime(unixSeconds: number | null | undefined): string {
   if (!isNumber(unixSeconds) || unixSeconds <= 0) return UNKNOWN;
   return dateTimeFormat.format(new Date(unixSeconds * 1000));
-}
-
-const dateFormat = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" });
-
-/** Unix seconds as "8 Kasım 2026". */
-export function date(unixSeconds: number | null | undefined): string {
-  if (!isNumber(unixSeconds) || unixSeconds <= 0) return UNKNOWN;
-  return dateFormat.format(new Date(unixSeconds * 1000));
 }
 
 /** Turkish-aware lower case: "İ" → "i", "I" → "ı". */
@@ -80,4 +72,9 @@ export function since(unixSeconds: number | null | undefined, now: number): stri
   if (age < 7200) return `${Math.floor(age / 60)} dakika önce`;
   if (age < 172800) return `${Math.floor(age / 3600)} saat önce`;
   return `${Math.floor(age / 86400)} gün önce`;
+}
+
+/** A caught error's message. */
+export function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

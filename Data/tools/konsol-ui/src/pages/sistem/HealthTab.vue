@@ -16,7 +16,7 @@ import RepairLogSheet from "./RepairLogSheet.vue";
 import { readRepairReport, startRepairRun } from "../../api/sistem";
 import { checkLevel, live, serverNow, type Level } from "../../live";
 import { useQueryParam } from "../../query";
-import { UNKNOWN, clock, dateTime, since } from "../../format";
+import { UNKNOWN, clock, dateTime, errorText, since } from "../../format";
 import type { Onarim, OnarimAdimi } from "../../api/sema";
 
 // ---- the checks
@@ -114,7 +114,7 @@ async function start(kip: "onar" | "denetle"): Promise<void> {
     schedule();
     void loadRepair();
   } catch (err) {
-    startError.value = err instanceof Error ? err.message : String(err);
+    startError.value = errorText(err);
   } finally {
     starting.value = "";
   }

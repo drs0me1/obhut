@@ -15,7 +15,7 @@ import { readNames } from "../../api/ayarlar";
 import { live } from "../../live";
 import { useLeaveGuard } from "../../leave";
 import { tailnetKonsol, tailscaleAdmin } from "../../links";
-import { UNKNOWN } from "../../format";
+import { UNKNOWN, errorText } from "../../format";
 import { baglantiRoute } from "../../sections";
 import type { Adlar, AyarIstegi, DnsKaydi, DnsTaslagi } from "../../api/sema";
 
@@ -30,7 +30,7 @@ async function loadNames(): Promise<void> {
     names.value = await readNames();
     namesError.value = "";
   } catch (err) {
-    namesError.value = err instanceof Error ? err.message : String(err);
+    namesError.value = errorText(err);
   }
 }
 
