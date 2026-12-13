@@ -2484,7 +2484,8 @@ builtin_harness() {
     DOWNLOADS_UID="$(id -u)" DOWNLOADS_GID="$(id -g)"
     stage_3
     [ -d "$SERVER_ROOT/downloads" ]
-    [ -d "$SERVER_ROOT/media/movies" ]
+    [ -d "$SERVER_ROOT/downloads/media/movies" ]
+    [ ! -e "$SERVER_ROOT/media" ]
     [ -d "$SERVER_ROOT/.cop" ]
     run ! grep -rq --exclude-dir=__pycache__ 'SHARE_DIR' "$V2_ROOT/config/defaults.env" "$V2_ROOT/scripts" "$V2_ROOT/systemd" "$V2_ROOT/templates"
 }
@@ -2499,8 +2500,8 @@ builtin_harness() {
     SERVER_ROOT="$TMP/root" DOWNLOADS_PATH="$TMP/root/downloads" MEDIA_SUBDIR=media
     FILES_PANEL_TRASH=.cop
     DOWNLOADS_UID="$(id -u)" DOWNLOADS_GID="$(id -g)"
-    mkdir -p "$SERVER_ROOT" "$TMP/outside"
-    ln -s "$TMP/outside" "$SERVER_ROOT/media"
+    mkdir -p "$DOWNLOADS_PATH" "$TMP/outside"
+    ln -s "$TMP/outside" "$DOWNLOADS_PATH/media"
     # Match the installer's errexit semantics; never source its stage dispatcher.
     run -- bash -c 'set -Eeuo pipefail; eval "$1"; eval "$2"; stage_3' _ \
         "$(declare -f stage_3 ensure_downloads_tree detect_wan detect_tailscale write_state log die)" \
@@ -2509,7 +2510,7 @@ builtin_harness() {
     case "$output" in *"güvenli onarılamadı"*) ;; *) false ;; esac
     [ ! -e "$TMP/outside/movies" ]
     [ ! -e "$TMP/outside/series" ]
-    [ -L "$SERVER_ROOT/media" ]
+    [ -L "$DOWNLOADS_PATH/media" ]
 }
 
 @test "wg panel passes each network's peer actions to master-wg; the planned actions have no route (DD-275)" {

@@ -38,7 +38,7 @@ class Fixture(unittest.TestCase):
             "SBIN_DIR": str(self.root / "bin"), "DNS_PORT": "53", "CADDY_HTTP_PORT": "80",
             "CADDYFILE": str(self.root / "Caddyfile"), "CADDY_MODULES_DIR": str(self.root / "caddy-modules"),
         }
-        for rel in ("dns", "srv/downloads", "srv/media/movies", "srv/.cop", "units", "run"):
+        for rel in ("dns", "srv/downloads", "srv/downloads/media/movies", "srv/.cop", "units", "run"):
             (self.root / rel).mkdir(parents=True, exist_ok=True)
         (self.root / "dns/base.conf").write_text("interface=lo\ninterface=tailscale0\nno-resolv\nlocal=/ayc/\ninterface-name=panel.ayc,tailscale0\ninterface-name=health.ayc,tailscale0\n")
         self.state = self.root / "state.env"

@@ -147,7 +147,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-141 | Share links over one read-only WebDAV, built from symlinks | superseded by DD-158 | archive/design-decisions-retired.md |
 | DD-142 | One rclone; the downloads folder is never published | superseded by DD-158, DD-152 | archive/design-decisions-retired.md |
 | DD-143 | The installer prepares WireGuard; Konsol creates it | live; amended by DD-306; amended by DD-307 | design-decisions.md |
-| DD-144 | The user area is a fixed /srv, not an asked-for path | live; amended by DD-269 | design-decisions.md |
+| DD-144 | The user area is a fixed /srv, not an asked-for path | live; amended by DD-269; amended by DD-310 | design-decisions.md |
 | DD-145 | The console uploads into the list; no separate upload area | live; amended by DD-267 | design-decisions.md |
 | DD-146 | Retire FileBrowser; Konsol is the file manager | historical | archive/design-decisions-retired.md |
 | DD-147 | Konsol without a password; Tailscale joins by link only | live; partly superseded by DD-194 until DD-295 removed the account | design-decisions.md |
@@ -237,6 +237,7 @@ Entries generation 3 retired say "retired by DD-295 (generation 3)"; live entrie
 | DD-231 | Home widgets in 1×1 and 2×2 cells; live rates split from application traffic | superseded by DD-267 | archive/design-decisions-retired.md |
 | DD-233 | Konsol "Güncelle" button: GitHub version check, pinned commit, unattended re-run in its own unit | v2-212; amended by DD-267; amended by DD-272; amended by DD-277; amended by DD-295 | design-decisions.md |
 | DD-232 | Finder-style Files window (icons, right-hand places/detail column, no dock) and a two-card sidebar | superseded by DD-267 | archive/design-decisions-retired.md |
+| DD-310 | The library folder `media` (movies, series) is inside `downloads`, not beside it | v2-298, 3.13.0 | design-decisions.md |
 | DD-309 | Konsol's larger panels open as centred windows (phones: from the bottom); share cards are one block | v2-297, 3.12.0 | design-decisions.md |
 | DD-308 | İndirme reads qBittorrent's own speeds and session totals (`/api/v2/transfer/info` on loopback) every 2 s; the sidebar's server card is removed | v2-297, 3.12.0 | design-decisions.md |
 | DD-307 | `wireguard.command` is retired; Konsol's Bağlantı → WireGuard manages the devices, `master-wg` unchanged | v2-295, 3.11.0 | design-decisions.md |

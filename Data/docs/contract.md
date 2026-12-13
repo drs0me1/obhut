@@ -250,8 +250,8 @@ Nothing is repaired silently and nothing is retried forever: every wait has a de
 ### 3.3 The user area
 
 - `SERVER_ROOT` is `/srv` (**DD-144**). The installer creates, when absent, `downloads`
-  (`DOWNLOADS_PATH`, where qBittorrent saves), `media`, `media/movies`, `media/series` and the trash
-  `.cop` (`FILES_PANEL_TRASH`), all opened through pinned descriptors (**DD-187**).
+  (`DOWNLOADS_PATH`, where qBittorrent saves), the library `downloads/media` with `movies` and `series`
+  inside it (**DD-310**) and the trash `.cop` (`FILES_PANEL_TRASH`), all opened through pinned descriptors (**DD-187**).
 - On every run the tree's owner and mode are repaired selectively: only directories and single-link
   regular files whose owner differs from `DOWNLOADS_UID:DOWNLOADS_GID` or whose mode differs from
   0775/0664 change; nothing is followed through a symlink and links and special files are skipped

@@ -31,6 +31,15 @@ Erişim, Uygulamalar and Genel Bakış sections; qBittorrent is the base's one
 container. Entries that only described those moved to the archive in its phase 6;
 live entries that still mention them end with a "Generation 3 (DD-295)" note.
 
+### DD-310: The library folder is inside the downloads (v2-298, 3.13.0)
+
+- **Why:** the operator moved `media` into `downloads` so that finished downloads move into the library in one
+  step, in Dosyalar and in qBittorrent, which sees only `/srv/downloads` (2026-12-13). A re-run made `/srv/media`
+  again because stage 3 creates it when absent.
+- **What:** stage 3 creates `DOWNLOADS_PATH/MEDIA_SUBDIR` with `movies` and `series`; `SERVER_ROOT/MEDIA_SUBDIR` is
+  no longer made. An existing `/srv/media` is not moved or removed (no migration code, contract 3.3).
+- **Amends:** DD-144 (the layout's siblings).
+
 ### DD-309: Konsol's larger panels open as centred windows; share cards are one block (v2-297, 3.12.0)
 
 - **Why:** the operator found the panels sliding in from the screen's edge and the nested boxes of a share card out
@@ -6471,6 +6480,7 @@ failure with an early, named one.
   `/downloads` is moved by hand (fresh-install rule). The operator must delete
   the `DOWNLOADS_PATH` line from `kurulum/kurulum.env`.
 - **Amended by DD-269 (v2-253):** the `/data` allowance is gone; the user area is `/srv` only.
+- **Note (DD-310, 2026-12-13):** `media/{movies,series}` is now inside `downloads/`.
 
 ### DD-143: The installer prepares WireGuard; Konsol creates it (2026-09-16)
 

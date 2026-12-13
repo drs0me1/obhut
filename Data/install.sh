@@ -5,10 +5,10 @@
 set -Eeuo pipefail
 umask 077
 
-V2_VERSION="2026.12.13-v2-297"
+V2_VERSION="2026.12.13-v2-298"
 # DD-260, DD-292: insanların gördüğü sürüm; her yeni yapıyla artar (yalnız düzeltme → son hane, yeni ya da değişen
 # davranış → orta hane; ilk hane nesildir). V2_VERSION yapı numarasıdır: sunucular güncellemede onu karşılaştırır.
-OBHUT_SURUM="3.12.0"
+OBHUT_SURUM="3.13.0"
 # DD-271: kurulumun nesli. Bu nesil yalnız temiz bir işletim sistemine kurulur (aşama 0'ın kapısı);
 # Konsol yalnız aynı nesildeki yapıları güncelleme olarak önerir.
 OBHUT_NESIL="3"
@@ -807,13 +807,13 @@ stage_3() {
     [[ "${V2_LAST_ATOMIC_CHANGED:-0}" -eq 1 ]] && FIREWALL_NEEDS_RESTART=1
 
     local d
-    # DD-144: downloads, media and trash are siblings.
+    # DD-144: downloads and trash are siblings; DD-310: the library is inside downloads.
     for d in \
         "$SERVER_ROOT" \
         "$DOWNLOADS_PATH" \
-        "$SERVER_ROOT/$MEDIA_SUBDIR" \
-        "$SERVER_ROOT/$MEDIA_SUBDIR/movies" \
-        "$SERVER_ROOT/$MEDIA_SUBDIR/series" \
+        "$DOWNLOADS_PATH/$MEDIA_SUBDIR" \
+        "$DOWNLOADS_PATH/$MEDIA_SUBDIR/movies" \
+        "$DOWNLOADS_PATH/$MEDIA_SUBDIR/series" \
         "$SERVER_ROOT/$FILES_PANEL_TRASH"; do
         python3 "$V2_ROOT/panel/master_permissions.py" --mkdir "$d" "$DOWNLOADS_UID" "$DOWNLOADS_GID"
     done
@@ -1625,7 +1625,7 @@ print_summary() {
 WAN:          $WAN_INTERFACE $WAN_IPV4 ${WAN_IPV6:-"(IPv6 yok)"}
 Tailscale:    $TAILSCALE_IPV4 ${TAILSCALE_IPV6:-"(IPv6 yok)"}
 Domain:       $LOCAL_DOMAIN
-Kullanıcı alanı: $SERVER_ROOT (indirmeler $DOWNLOADS_PATH, kütüphane $SERVER_ROOT/$MEDIA_SUBDIR)
+Kullanıcı alanı: $SERVER_ROOT (indirmeler $DOWNLOADS_PATH, kütüphane $DOWNLOADS_PATH/$MEDIA_SUBDIR)
 State:        $STATE_FILE
 Log:          $V2_LOG_FILE
 

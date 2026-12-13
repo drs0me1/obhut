@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.13.0] — 2026-12-13
+
+Build v2-298: the library folder is inside the downloads (DD-310).
+
+- The installer creates `media` (with `movies` and `series`) inside `/srv/downloads` instead of beside it, so a
+  finished download moves into the library at once (same disk, same container mount). A re-run no longer creates
+  `/srv/media`; an existing one is left as it is.
+
 ## [3.12.0] — 2026-12-13
 
 Build v2-297: İndirme shows qBittorrent's own figures; the sidebar keeps only the resources (DD-308); windows open in
